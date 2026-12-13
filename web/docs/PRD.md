@@ -38,7 +38,7 @@ Confirmed by the GM:
 
 1. **VDO.Ninja is the base.** Calls, video, audio and the room stay in VDO.Ninja. The web tool embeds it and adds to it; it does not replace it. Existing VDO.Ninja URL options keep working.
 2. **No server.** Static files only. State travels between browsers over the VDO.Ninja data channel.
-3. **Reuse before building.** Use mature open-source pieces (Excalidraw for the board) instead of writing editors from scratch.
+3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.*
 4. **Simplicity over power.** Same preference as the launcher (launcher PRD §17.1): fewer moving parts, even if a manual step remains.
 5. **GM-only stays GM-only.** Director links, room passwords and hidden rolls never reach a player's page.
 6. **Each player keeps a fixed personal link.** As today; the link now points to the player page.

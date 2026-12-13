@@ -106,6 +106,7 @@ The steps the GM still performs by hand each session (sharing the music tab, mut
 6. **Explicit readiness, not false guarantees.** Opening a program is not equivalent to verifying the microphone, shared screen, or recording. Clearly distinguish automated checks from checks that still require the GM or participants.
 7. **Safe, understandable operation.** Do not silently override existing user settings, share GM-only links, start unwanted recordings, or disrupt unrelated applications.
 8. **Small MVP, extensible scope.** Optimize for making the existing workflow easy to launch, not for designing a universal orchestration platform.
+9. **Reuse open projects only when they simplify.** Prefer an existing project over writing one, but only when it is good, fully open (an OSI licence, so the GM can fork and tweak it if really needed) and truly fits, making the launcher simpler rather than more complicated. *Stated by the GM on 2026-12-13.*
 
 ## 5. Users and usage scenarios
 
@@ -524,7 +525,7 @@ Stated by the GM during the design discussion. Treat them as constraints when ma
 - **Each player always gets the same personal link.** Player names are fixed in the game preset.
 - **Game pages open in their own browser profile,** separate from everyday browsing.
 - **The code must stay extendable.** New kinds of things to launch are added as modules, without reworking the launcher.
-- **Work is committed to a local git repository.** There is no remote yet.
+- **Work is committed to a local git repository.** There was no remote on 2026-11-11; a GitHub remote has been added since.
 - **Left out on purpose:** the Google Drive folder of game files, and Roll20, which is no longer used.
 - **Planned by the GM:** Excalidraw in place of Draw.io, and EasyEffects voice effects for NPCs.
 
