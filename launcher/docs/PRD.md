@@ -555,7 +555,7 @@ Stated by the GM during the design discussion. Treat them as constraints when ma
 - **Format:** TOML, read at launch. No rebuild after an edit.
 - **Layers:** the effective game is the game file with the machine's overrides for that game merged on top. Entries are named (for example a page called `music`), so an override can change one entry and inherit the rest. Session overrides (Milestone D) will be one more layer of the same kind.
 - **URLs:** used exactly as written. The launcher never parses or rewrites them.
-- **Where they live:** in a directory given by `--presets`, by `$RPG_LAUNCHER_PRESETS`, or by default `~/.config/rpg-launcher`. On the main desktop they are in `presets/` inside the launcher checkout. That directory is ignored by the launcher's git repository and is its own local git repository.
+- **Where they live:** in a directory given by `--presets`, by `$RPG_LAUNCHER_PRESETS`, or by default `~/.config/rpg-launcher`. On the main desktop they are in `presets/` at the root of the repository checkout (next to `launcher/`). That directory is ignored by the repository and is its own local git repository.
 - **Examples:** `examples/presets` holds two games and two machines with placeholder links. Real links never go there.
 
 ### 17.4 The main desktop, as found on 2026-11-11

@@ -14,7 +14,7 @@
     in
     {
       packages = forEachSystem (pkgs: rec {
-        rpg-launcher = pkgs.callPackage ./nix/package.nix { };
+        rpg-launcher = pkgs.callPackage ./launcher/nix/package.nix { };
         default = rpg-launcher;
       });
 
@@ -27,12 +27,12 @@
         default = pkgs.mkShell {
           packages = [ pkgs.python3 ];
           shellHook = ''
-            export PYTHONPATH="$PWD/src''${PYTHONPATH:+:$PYTHONPATH}"
+            export PYTHONPATH="$PWD/launcher/src''${PYTHONPATH:+:$PYTHONPATH}"
           '';
         };
       });
 
       # NixOS: installs the launcher together with the applications it starts.
-      nixosModules.default = import ./nix/module.nix;
+      nixosModules.default = import ./launcher/nix/module.nix;
     };
 }
