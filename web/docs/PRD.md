@@ -38,11 +38,18 @@ Confirmed by the GM:
 
 1. **VDO.Ninja is the base.** Calls, video, audio and the room stay in VDO.Ninja. The web tool embeds it and adds to it; it does not replace it. Existing VDO.Ninja URL options keep working.
 2. **No server.** Static files only. State travels between browsers over the VDO.Ninja data channel.
-3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.*
+3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.* One accepted exception: Obsidian itself is closed source, and the GM is fine with using it as a host application (§5.1, option 3); plugins used inside it must still be open.
 4. **Simplicity over power.** Same preference as the launcher (launcher PRD §17.1): fewer moving parts, even if a manual step remains.
 5. **GM-only stays GM-only.** Director links, room passwords and hidden rolls never reach a player's page.
 6. **Each player keeps a fixed personal link.** As today; the link now points to the player page.
 7. **Nothing is lost.** Today's tab sharing remains available as a fallback for anything the board cannot do.
+
+Goals stated by the GM on 2026-12-13:
+
+8. **Rich for the GM, light for players.** The GM side carries the features (board, art, hidden rolls, music, voice, notes). Players get a simple page with small extras such as dice.
+9. **As few moving parts as possible.** Count every app, plugin, server, window and manual step the GM must start or keep alive. Prefer the option with fewer of them, even at some cost in features.
+10. **Smooth experience.** No per-session setup prompts once configured; a reload or late join restores the current state; switching what players see is one action.
+11. **Multi-monitor GM UI.** The GM side can be split across several windows on several screens (for example board on one screen, dice, music and notes on another), and the layout is remembered between sessions.
 
 ## 4. Users and scenarios
 
@@ -114,6 +121,19 @@ Assessment as of 2026-12-13. Items marked **to verify** are from documentation o
 **Risks.** Depends on two third-party plugins' APIs staying stable; Excalidraw element compatibility between the plugin's fork and the plain Excalidraw on the player page (**to verify**); music path.
 
 **Suggested next step, not decided:** a spike in a test vault: the bridge joins the room data-only and sends one Excalidraw change and one dice roll to a bare player page.
+
+### 5.3 Multiple windows and screens per option
+
+Requirement: principle 11. Assessment as of 2026-12-13.
+
+| Option | How the GM UI splits across windows | Effort and moving parts |
+|---|---|---|
+| **1. One browser window** | Each panel can be opened as its own browser window. One window (the hub) holds the VDO.Ninja connection; the others talk to it through `BroadcastChannel`, which works between same-origin windows with no server. Chromium's Window Management API can place windows on chosen screens and restore the layout, after a one-time permission. | Own code for the hub, panel windows and layout memory. If the hub window is closed, the others lose the room until it is reopened. Few moving parts: one browser, one site. |
+| **2. Two windows** | Obsidian on one screen, the console on another. Splitting the console further needs the same work as option 1. | Covers two screens for free; more needs option 1's work. |
+| **3. Inside Obsidian** | Built in: any Obsidian tab can be popped out into its own window and placed on another screen, and the core Workspaces plugin saves and restores layouts. The bridge's own panels (dice log, now playing) are normal Obsidian views and pop out the same way, as long as the plugin is written for pop-out windows. | Multi-window costs almost nothing. Moving parts: Obsidian, the Excalidraw plugin, a dice plugin or own dice code, the bridge, and Chromium for camera, microphone, music and screen sharing. |
+| **4. Desktop app (Tauri)** | Native multi-window with full control of placement. | Most work. |
+
+**Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers, and keeps media in Chromium either way. **Nothing decided.**
 
 ## 6. Scope
 
