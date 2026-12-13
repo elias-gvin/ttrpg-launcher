@@ -97,7 +97,7 @@ The order is the build order (§11).
 ### 6.2 Later
 
 - Local music files published through the SDK as a clean audio stream (no tab sharing).
-- In-browser voice effects for NPCs.
+- Voice effects controlled from the console (§7.6, open).
 - Session log export (rolls, tracks played, board snapshots) for the recording.
 - Player-side board pointers or annotations.
 
@@ -151,9 +151,19 @@ The GM can still share any window or tab (Draw.io, a website, a PDF) through VDO
 - **Audio path (MVP):** as today. The GM shares the console tab's audio through VDO.Ninja and mutes it locally. An embedded YouTube player cannot be captured directly into a stream by the page, so YouTube stays on tab sharing.
 - **Later:** local files played through Web Audio and published as their own stream through the VDO.Ninja SDK, with the banner showing their titles. Would remove the share-tab step for local music.
 
-### 7.6 Voice — Decided: outside the web tool for now
+### 7.6 Voice — **Open: nothing decided**
 
-EasyEffects keeps handling voice effects at system level; VDO.Ninja picks up the processed microphone with no changes. In-browser NPC voice effects are a later option (§6.2).
+**Current default:** EasyEffects keeps handling voice effects outside the web tool, at system level. VDO.Ninja picks up the processed microphone with no changes. This stays the default until the GM chooses otherwise.
+
+Options under consideration. None is chosen; they are not mutually exclusive.
+
+| Option | What it is | For | Against |
+|---|---|---|---|
+| **A. Local helper** | The launcher gets a `serve` mode on localhost. The GM console calls it to start EasyEffects and switch presets (`easyeffects -l <preset>`, **to verify**). | Keeps EasyEffects quality; NPC presets switchable from the console. | A local process to run; the browser must be allowed to reach localhost; ties the web tool to the launcher. |
+| **B. URL scheme handler** | A `ttrpg://` link registered on the desktop that only launches EasyEffects (or a preset). | Very small; no server. | One-way: no status back; each click may show a browser prompt; desktop-specific setup. |
+| **C. In-browser voice panel** | Web Audio with [Tone.js](https://github.com/Tonejs/Tone.js) (MIT) on the GM console: presets such as pitch shift, distortion, radio, reverb, plus a soundboard; the processed microphone is sent into VDO.Ninja. | Nothing to install; works on any machine; soundboard in the same panel. | Pitch shifting sounds more robotic than EasyEffects; adds some latency; the processed stream must be published to VDO.Ninja (SDK or similar, **to verify**). |
+
+Suggested approach, **not decided**: keep EasyEffects for now; after the MVP, try option C in a real session and compare it with EasyEffects before choosing.
 
 ### 7.7 GM console layout — Proposed
 
@@ -213,4 +223,5 @@ The first real session can use the tool after step 3, with tab sharing as the fa
 - Whether Stage stays a separate mode.
 - Whether the GM joins as VDO.Ninja director inside the console or keeps the director page separate.
 - Whether board tabs are prepared per game, per session, or both.
+- Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.6).
 - Build tooling (plain ES modules with Excalidraw from a CDN, or a small bundler setup).

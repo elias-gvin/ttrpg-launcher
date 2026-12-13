@@ -621,6 +621,7 @@ In the order of the table in §13.
 - **Synchronising presets between machines.**
 - **OBS settings on a second machine:** each machine needs scenes with the same names; nothing creates them yet.
 - **End-to-end verification** of sound and recording (§10), after the MVP.
+- **Voice effects from the web tool (added 2026-12-13, nothing decided).** If the web tool controls voice effects through the launcher, the launcher would get a `serve` mode on localhost that starts EasyEffects and loads presets, or a `ttrpg://` URL scheme that launches it. An in-browser alternative needs no launcher changes. See the web tool PRD, §7.6.
 
 ### 17.9 What has been built and tried
 
