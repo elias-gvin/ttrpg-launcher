@@ -82,6 +82,39 @@ VDO.Ninja capabilities this relies on (from its documentation, **to verify** in 
 
 All messages are namespaced (for example under a `ttrpg` key) so they do not collide with VDO.Ninja's own traffic.
 
+### 5.1 Shape of the GM side — **Open: nothing decided**
+
+The player page is a static web page in every option below: players never need Obsidian or an install. The options differ only in where the GM works. Added 2026-12-13.
+
+| Option | What it is | Assessment |
+|---|---|---|
+| **1. One browser window** | The GM console is one page with docked panels: board, dice, music, voice, notes. Notes are read from the vault folder through Chromium's File System Access API (read-only, search and display), with `obsidian://` links to edit. | Everything in one place, no install. The notes panel is new code and will always be weaker than Obsidian. |
+| **2. Two windows** | The GM console holds everything except notes; Obsidian stays beside it as today. `obsidian://` links can jump to a scene's note. | Simplest. No notes code at all. Two windows to juggle. |
+| **3. Inside Obsidian** | Obsidian is the GM console. A small custom plugin (a "bridge") joins the room and sends board, dice and now-playing to the player page. Existing plugins supply the board and dice. | Strong candidate; see §5.2. The GM accepts that Obsidian itself is closed source (2026-12-13). |
+| **4. Desktop app (Tauri)** | The web console wrapped as a native app with file and process access. | Most power, most work. Overkill for now. |
+
+### 5.2 Option 3 in detail — Obsidian as the GM console
+
+Assessment as of 2026-12-13. Items marked **to verify** are from documentation or forum reports, not tried.
+
+**What is reused.** The GM vault (`remote_notes/`) already holds the campaign notes and art. It does not have the Excalidraw or dice plugins installed yet.
+
+| Need | How it would work | Notes |
+|---|---|---|
+| Board | The [Obsidian Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) (MIT). Each prepared board is an Excalidraw file in the campaign folder; **switching files is switching tabs**, so tabs come for free and live with the notes. | Since plugin version 2.25 a script or plugin can subscribe to scene changes in a view through ExcalidrawAutomate (**to verify**: exact API). The bridge forwards changed elements; the player page renders them with plain Excalidraw in view mode. Obsidian-only elements (embedded notes, links to vault files) would not render for players. |
+| Images on the board | Images are vault files, so players' browsers cannot load them by link. The bridge must send image files over the data channel in chunks, once per session or on first use. | This moves "images over the data channel" (§7.1, later step) into the first board step. |
+| Dice | An open dice plugin with an API for other plugins, for example [Dice+](https://community.obsidian.md/plugins/dice-plus) (MIT, emits an event per roll), or a few lines of own code. | **Hidden GM rolls are the natural default:** a roll in Obsidian stays local unless the GM sends it. The bridge offers "roll for everyone", "roll in secret" (optional notice) and "reveal". Players still roll on the player page; roll-to-GM results show in the bridge's log. |
+| VDO.Ninja | The bridge joins the room as a **data-only peer** (VDO.Ninja `&dataonly`, **to verify** inside Obsidian). The GM's camera, microphone and screen sharing stay in Chromium as today. | Avoids media in Obsidian: forum reports say `getDisplayMedia` (screen sharing) fails inside Obsidian, and camera or microphone in embedded pages is unreliable. |
+| Music | YouTube can play in an Obsidian pane, but its sound cannot be shared to VDO.Ninja from there. So either music stays in Chromium as today (now-playing then comes from a small Chromium page or a field the GM types), or Obsidian's sound is routed to VDO.Ninja through a PipeWire virtual device (launcher PRD §17.8, untested). | Weakest point of option 3. |
+| Voice | A plugin runs with Node access, so the bridge can start EasyEffects and load presets directly (`easyeffects -l <preset>`, **to verify**). | Option A of §7.6 without a separate helper or localhost server. |
+| Tab-share fallback | Stays in Chromium. | Unchanged. |
+
+**Work.** The player page is the same as in the other options. The GM side is one TypeScript Obsidian plugin (the bridge) instead of a whole console, plus image transfer. Board editing, tabs, note-taking and dice UI come from Obsidian and its plugins.
+
+**Risks.** Depends on two third-party plugins' APIs staying stable; Excalidraw element compatibility between the plugin's fork and the plain Excalidraw on the player page (**to verify**); music path.
+
+**Suggested next step, not decided:** a spike in a test vault: the bridge joins the room data-only and sends one Excalidraw change and one dice roll to a bare player page.
+
 ## 6. Scope
 
 ### 6.1 MVP
@@ -218,6 +251,7 @@ The first real session can use the tool after step 3, with tab sharing as the fa
 ## 12. Open questions
 
 - Launcher, web tool, or both in the long run.
+- Shape of the GM side: one browser window, two windows, inside Obsidian, or a desktop app (§5.1).
 - Where the site is hosted (local, a static host, the GM's own domain).
 - Where the art lives and how players' browsers reach it.
 - Whether Stage stays a separate mode.
