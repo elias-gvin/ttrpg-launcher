@@ -50,6 +50,7 @@ Goals stated by the GM on 2026-12-13:
 9. **As few moving parts as possible.** Count every app, plugin, server, window and manual step the GM must start or keep alive. Prefer the option with fewer of them, even at some cost in features.
 10. **Smooth experience.** No per-session setup prompts once configured; a reload or late join restores the current state; switching what players see is one action.
 11. **Multi-monitor GM UI.** The GM side can be split across several windows on several screens (for example board on one screen, dice, music and notes on another), and the layout is remembered between sessions.
+12. **Extendable without touching the core** (*soft goal, tentative: "if it fits"*). New capabilities are added as modules; the core does not change. Same idea as the launcher's components (launcher PRD §17.5). See §5.4.
 
 ## 4. Users and scenarios
 
@@ -134,6 +135,46 @@ Requirement: principle 11. Assessment as of 2026-12-13.
 | **4. Desktop app (Tauri)** | Native multi-window with full control of placement. | Most work. |
 
 **Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers, and keeps media in Chromium either way. **Nothing decided.**
+
+### 5.4 Features as modules — **Tentative**
+
+A sketch, added 2026-12-13 for principle 12. Kept only if it stays this small.
+
+**Core.** The core does three things and nothing else: holds the VDO.Ninja connection (on the GM side the bridge, on the player side the player page), routes messages, and gives late joiners the current state. It knows no feature by name.
+
+**Module.** Each feature (board, dice, now playing, stage, later voice or a soundboard) is one plain JavaScript module that registers:
+
+- its **message types**, namespaced (`dice.roll`, `dice.reveal`, `board.update`, `music.nowPlaying`), with a handler for each;
+- its **UI**: a panel for the GM side and, if players need one, a panel for the player page;
+- optionally a **snapshot** function, so the core can hand its current state to a late joiner.
+
+Sketch of the whole interface:
+
+```js
+export default {
+  id: "dice",
+  messages: {
+    "dice.roll":   (msg, ctx) => { /* add to the log */ },
+    "dice.reveal": (msg, ctx) => { /* show a hidden roll */ },
+  },
+  gmPanel(el, ctx) { /* build the GM controls */ },
+  playerPanel(el, ctx) { /* build the player view */ },
+  snapshot(ctx) { return { recentRolls: [] }; },
+};
+// ctx.send(type, payload, {to}) sends to everyone or one peer;
+// ctx.isGM says which side the module runs on.
+```
+
+The core loads a fixed list of modules (one line per module), like the launcher's `components/__init__.py`. No framework, no dynamic loading from outside the repository, no versioning scheme until a second author needs one.
+
+**In Obsidian (option 3).** Obsidian is already a plugin system, so the GM-side split can be either:
+
+- one bridge plugin that contains the modules above (simplest; one thing to install), or
+- the bridge as the core plugin, exposing `register(module)` to other small Obsidian plugins (more moving parts; only worth it if modules are shared or installed separately).
+
+The first is the default. The player page uses the same modules in either case, so a feature is written once for both sides.
+
+**Open:** whether this is worth having in the MVP, or added once there are three or more features.
 
 ## 6. Scope
 
@@ -272,6 +313,7 @@ The first real session can use the tool after step 3, with tab sharing as the fa
 
 - Launcher, web tool, or both in the long run.
 - Shape of the GM side: one browser window, two windows, inside Obsidian, or a desktop app (§5.1).
+- Whether features are modules from the start (§5.4).
 - Where the site is hosted (local, a static host, the GM's own domain).
 - Where the art lives and how players' browsers reach it.
 - Whether Stage stays a separate mode.
