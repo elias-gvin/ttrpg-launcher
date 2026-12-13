@@ -38,7 +38,7 @@ Confirmed by the GM:
 
 1. **VDO.Ninja is the base.** Calls, video, audio and the room stay in VDO.Ninja. The web tool embeds it and adds to it; it does not replace it. Existing VDO.Ninja URL options keep working.
 2. **No server.** Static files only. State travels between browsers over the VDO.Ninja data channel.
-3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.* One accepted exception: Obsidian itself is closed source, and the GM is fine with using it as a host application (§5.1, option 3); plugins used inside it must still be open.
+3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.* One accepted exception: Obsidian itself is closed source; the GM keeps using it as the notes editor and would accept it as a host application (§5.3). Anything built into this project must still be open.
 4. **Simplicity over power.** Same preference as the launcher (launcher PRD §17.1): fewer moving parts, even if a manual step remains.
 5. **GM-only stays GM-only.** Director links, room passwords and hidden rolls never reach a player's page.
 6. **Each player keeps a fixed personal link.** As today; the link now points to the player page.
@@ -50,7 +50,7 @@ Goals stated by the GM on 2026-12-13:
 9. **As few moving parts as possible.** Count every app, plugin, server, window and manual step the GM must start or keep alive. Prefer the option with fewer of them, even at some cost in features.
 10. **Smooth experience.** No per-session setup prompts once configured; a reload or late join restores the current state; switching what players see is one action.
 11. **Multi-monitor GM UI.** The GM side can be split across several windows on several screens (for example board on one screen, dice, music and notes on another), and the layout is remembered between sessions.
-12. **Extendable without touching the core** (*soft goal, tentative: "if it fits"*). New capabilities are added as modules; the core does not change. Same idea as the launcher's components (launcher PRD §17.5). See §5.4.
+12. **Extendable without touching the core** (*soft goal, tentative: "if it fits"*). New capabilities are added as modules; the core does not change. Same idea as the launcher's components (launcher PRD §17.5). See §5.5.
 
 ## 4. Users and scenarios
 
@@ -90,20 +90,53 @@ VDO.Ninja capabilities this relies on (from its documentation, **to verify** in 
 
 All messages are namespaced (for example under a `ttrpg` key) so they do not collide with VDO.Ninja's own traffic.
 
-### 5.1 Shape of the GM side — **Open: nothing decided**
+### 5.1 Shape of the GM side — **Lead option chosen; details open**
 
-The player page is a static web page in every option below: players never need Obsidian or an install. The options differ only in where the GM works. Added 2026-12-13.
+The player page is a static web page in every option below: players never need Obsidian or an install. The options differ only in where the GM works.
 
-| Option | What it is | Assessment |
+**Lead (GM's preference, 2026-12-13): the GM's own app that shows the Obsidian notes** (option 1 below, §5.2). Obsidian's window cannot be embedded in another app, so the app reads the vault's Markdown itself and renders it; Obsidian stays the editor.
+
+| Option | What it is | Status |
 |---|---|---|
-| **1. One browser window** | The GM console is one page with docked panels: board, dice, music, voice, notes. Notes are read from the vault folder through Chromium's File System Access API (read-only, search and display), with `obsidian://` links to edit. | Everything in one place, no install. The notes panel is new code and will always be weaker than Obsidian. |
-| **2. Two windows** | The GM console holds everything except notes; Obsidian stays beside it as today. `obsidian://` links can jump to a scene's note. | Simplest. No notes code at all. Two windows to juggle. |
-| **3. Inside Obsidian** | Obsidian is the GM console. A small custom plugin (a "bridge") joins the room and sends board, dice and now-playing to the player page. Existing plugins supply the board and dice. | Strong candidate; see §5.2. The GM accepts that Obsidian itself is closed source (2026-12-13). |
-| **4. Desktop app (Tauri)** | The web console wrapped as a native app with file and process access. | Most power, most work. Overkill for now. |
+| **1. Own GM app** | One app with board, dice, music, voice and a notes panel, split across windows as the GM likes. Notes are read from the vault and rendered with wikilinks, images and search, with an "open in Obsidian" (`obsidian://`) button for editing. | **Lead.** §5.2 |
+| **2. Own app beside Obsidian** | The same app without a notes panel; Obsidian open next to it. | Stepping stone: the notes panel can come after the other features. |
+| **3. Inside Obsidian** | Obsidian is the console, extended by a bridge plugin. | Alternative. §5.3 |
+| **4. Desktop wrapper** | Option 1 wrapped as a native app. | Only if the browser falls short; see §5.2 on Tauri. |
 
-### 5.2 Option 3 in detail — Obsidian as the GM console
+### 5.2 Lead: the GM's own app
 
-Assessment as of 2026-12-13. Items marked **to verify** are from documentation or forum reports, not tried.
+**Where it runs. Proposed: an installed Chromium web app** (Chromium's "Install app", which gives it its own windows with no browser tabs or address bar). Reasons:
+
+- Chromium has the best WebRTC, which VDO.Ninja needs.
+- An installed app keeps folder access between sessions: once the GM picks the vault folder, Chromium's File System Access API remembers it with no prompt each time (Chrome 122 and later; <https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api>).
+- No install step beyond Chromium, which is already used. Still a static site, no server (principle 2).
+
+**Desktop wrappers.** Tauri uses WebKitGTK on Linux, where WebRTC is off by default and needs a custom build (**to verify**, as of 2026; <https://github.com/tauri-apps/tauri/discussions/8426>), so VDO.Ninja inside a Tauri app is a real risk. If a wrapper is ever needed, Electron (bundles Chromium, MIT) avoids that, at the cost of size. Neither is planned.
+
+**Notes panel.**
+
+- Reads the vault folder (read-only). Builds an index of note names so `[[wikilinks]]` resolve the way Obsidian resolves them (by note name, anywhere in the vault).
+- Renders Obsidian-flavoured Markdown: wikilinks, embedded images (`![[image.png]]`), embedded notes, callouts, tables, frontmatter hidden or shown as properties.
+- Search across notes in the browser.
+- "Open in Obsidian" button per note (`obsidian://open?vault=…&file=…`).
+- A note's image can be sent to the board or stage in one action (scenario A).
+- Read-only by design: Obsidian stays the only editor, so there is no risk of two programs writing the same files.
+
+**Renderer. Proposed, under principle 3:**
+
+| Piece | Choice | Why |
+|---|---|---|
+| Markdown core | [unified / remark](https://github.com/remarkjs/remark) with remark-gfm and rehype (MIT) | Mature, widely used, plugin-based; Obsidian syntax is added as plugins rather than a fork. |
+| Obsidian syntax | One of [remark-obsidian-md](https://www.pkgstats.com/pkg:remark-obsidian-md) (wikilinks, embeds, callouts, highlights) or [remark-obsidian](https://awesome.ecosyste.ms/projects/github.com%2Fheavycircle%2Fremark-obsidian) (callouts, links, embeds), plus [remark-obsidian-callout](https://www.github.com/escwxyz/remark-obsidian-callout) if callouts need more | Small packages, single maintainers: **to verify** licence, maintenance and output on the GM's real notes before choosing. If none fits, a small own plugin for wikilinks and embeds (link resolution against the vault index is the app's job anyway). |
+| Search | [MiniSearch](https://github.com/lucaong/minisearch) (MIT) | Small, in-browser full-text search; no server. |
+
+Rejected: full Obsidian publishing tools such as Quartz (a whole static-site generator; too much for a panel) and Obsidian itself (cannot be embedded).
+
+**Multiple windows.** Own work in this option (§5.4): one hub window holds the VDO.Ninja connection, panel windows talk to it through `BroadcastChannel`, and Chromium's Window Management API places them on screens and restores the layout.
+
+### 5.3 Alternative: inside Obsidian
+
+Was the leading candidate until the GM chose their own app (2026-12-13). Kept as the fallback if the own app proves too much work. Items marked **to verify** are from documentation or forum reports, not tried.
 
 **What is reused.** The GM vault (`remote_notes/`) already holds the campaign notes and art. It does not have the Excalidraw or dice plugins installed yet.
 
@@ -123,20 +156,20 @@ Assessment as of 2026-12-13. Items marked **to verify** are from documentation o
 
 **Suggested next step, not decided:** a spike in a test vault: the bridge joins the room data-only and sends one Excalidraw change and one dice roll to a bare player page.
 
-### 5.3 Multiple windows and screens per option
+### 5.4 Multiple windows and screens per option
 
 Requirement: principle 11. Assessment as of 2026-12-13.
 
 | Option | How the GM UI splits across windows | Effort and moving parts |
 |---|---|---|
-| **1. One browser window** | Each panel can be opened as its own browser window. One window (the hub) holds the VDO.Ninja connection; the others talk to it through `BroadcastChannel`, which works between same-origin windows with no server. Chromium's Window Management API can place windows on chosen screens and restore the layout, after a one-time permission. | Own code for the hub, panel windows and layout memory. If the hub window is closed, the others lose the room until it is reopened. Few moving parts: one browser, one site. |
-| **2. Two windows** | Obsidian on one screen, the console on another. Splitting the console further needs the same work as option 1. | Covers two screens for free; more needs option 1's work. |
+| **1. Own GM app (lead)** | Each panel can be opened as its own browser window. One window (the hub) holds the VDO.Ninja connection; the others talk to it through `BroadcastChannel`, which works between same-origin windows with no server. Chromium's Window Management API can place windows on chosen screens and restore the layout, after a one-time permission. | Own code for the hub, panel windows and layout memory. If the hub window is closed, the others lose the room until it is reopened. Few moving parts: one browser, one site. |
+| **2. Own app beside Obsidian** | Obsidian on one screen, the app on another. Splitting the console further needs the same work as option 1. | Covers two screens for free; more needs option 1's work. |
 | **3. Inside Obsidian** | Built in: any Obsidian tab can be popped out into its own window and placed on another screen, and the core Workspaces plugin saves and restores layouts. The bridge's own panels (dice log, now playing) are normal Obsidian views and pop out the same way, as long as the plugin is written for pop-out windows. | Multi-window costs almost nothing. Moving parts: Obsidian, the Excalidraw plugin, a dice plugin or own dice code, the bridge, and Chromium for camera, microphone, music and screen sharing. |
 | **4. Desktop app (Tauri)** | Native multi-window with full control of placement. | Most work. |
 
-**Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers, and keeps media in Chromium either way. **Nothing decided.**
+**Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers. The GM chose option 1 (2026-12-13) and accepts building the multi-window part.
 
-### 5.4 Features as modules — **Tentative**
+### 5.5 Features as modules — **Tentative**
 
 A sketch, added 2026-12-13 for principle 12. Kept only if it stays this small.
 
@@ -167,12 +200,14 @@ export default {
 
 The core loads a fixed list of modules (one line per module), like the launcher's `components/__init__.py`. No framework, no dynamic loading from outside the repository, no versioning scheme until a second author needs one.
 
-**In Obsidian (option 3).** Obsidian is already a plugin system, so the GM-side split can be either:
+**If the GM side moves into Obsidian (§5.3).** Obsidian is already a plugin system, so the GM-side split can be either:
 
 - one bridge plugin that contains the modules above (simplest; one thing to install), or
 - the bridge as the core plugin, exposing `register(module)` to other small Obsidian plugins (more moving parts; only worth it if modules are shared or installed separately).
 
 The first is the default. The player page uses the same modules in either case, so a feature is written once for both sides.
+
+**Example of a module, not part of the system: chat with GM notes.** To show that a whole new capability fits without touching the core, a module could let the GM ask questions about their notes ("what does the Samosbor elder know about the cellar?"). It would use the notes panel's index to find relevant notes and send them with the question to an LLM (a cloud API with the GM's own key, or a local model), showing the answer with links to the notes used. It is GM-only and sends nothing to players. Sending notes to a cloud LLM means they leave the machine. **This is only an illustration of the module system: it is not a goal, not in the MVP, and the core does not depend on it.**
 
 **Open:** whether this is worth having in the MVP, or added once there are three or more features.
 
@@ -312,8 +347,9 @@ The first real session can use the tool after step 3, with tab sharing as the fa
 ## 12. Open questions
 
 - Launcher, web tool, or both in the long run.
-- Shape of the GM side: one browser window, two windows, inside Obsidian, or a desktop app (§5.1).
-- Whether features are modules from the start (§5.4).
+- GM side: own app is the lead (§5.1); open whether the notes panel comes in the MVP or after (option 2 first).
+- Which Obsidian-syntax renderer plugin, after testing on the real notes (§5.2).
+- Whether features are modules from the start (§5.5).
 - Where the site is hosted (local, a static host, the GM's own domain).
 - Where the art lives and how players' browsers reach it.
 - Whether Stage stays a separate mode.
