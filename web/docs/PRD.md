@@ -1,0 +1,216 @@
+# TTRPG Web Table — Product Requirements Document
+
+**Status:** Proposed. Shape agreed in discussion with the GM on 2026-12-13; nothing built yet  
+**Version:** 0.1  
+**Date:** 2026-12-13  
+**Product type:** Browser tool for running online tabletop RPG sessions on top of VDO.Ninja  
+**Primary user:** Game Master (GM) running online tabletop RPG sessions; players as viewers and dice rollers
+
+> **Document intent:** Describe **what** the web tool should do and **why**. Items labeled **Decided** were agreed with the GM; **Proposed** items need validation; **Open** items are unknowns. Technical findings that have not been tried yet are marked **To verify**.
+>
+> **No real links or passwords belong in this document.** Room names and passwords stay in the GM's private configuration, as they do for the launcher.
+
+---
+
+## 1. Summary
+
+The [launcher](../../launcher/docs/PRD.md) starts the applications a session needs. It cannot help *during* the session: showing art, rolling dice, playing music and telling players what is playing all still happen in separate tools (a shared Draw.io or Excalidraw tab, a Discord dice bot, a YouTube tab shared through a second VDO.Ninja link).
+
+The web tool brings those into one place. It is two web pages built on VDO.Ninja:
+
+- a **GM console** the GM opens, and
+- a **player page** each player opens in place of their current VDO.Ninja link.
+
+The player page embeds the same VDO.Ninja room the group uses today and adds a board for art, a dice roller with a shared log, and a "now playing" banner. The pages talk to each other over VDO.Ninja's peer-to-peer data channel, so there is **no server to run**.
+
+The launcher is kept. The two can be used together (the launcher opens the GM console and OBS) or separately. Which one the GM ends up relying on is **Open** (§12).
+
+## 2. Problem
+
+Confirmed by the GM:
+
+- **Art.** Art and maps are shown by streaming a Draw.io or Excalidraw tab. Players see a video of the tab, not the images themselves, and often several images are needed at once.
+- **Dice.** Rolls happen in Discord, a separate app players must keep open. The GM also needs **hidden rolls** that players do not see.
+- **Music.** Music comes from YouTube and reaches players through a second VDO.Ninja link that shares the YouTube tab. Players cannot see what is playing; the GM wants to show the current song.
+- **Voice.** The GM would like to change their voice for NPCs.
+
+## 3. Principles
+
+1. **VDO.Ninja is the base.** Calls, video, audio and the room stay in VDO.Ninja. The web tool embeds it and adds to it; it does not replace it. Existing VDO.Ninja URL options keep working.
+2. **No server.** Static files only. State travels between browsers over the VDO.Ninja data channel.
+3. **Reuse before building.** Use mature open-source pieces (Excalidraw for the board) instead of writing editors from scratch.
+4. **Simplicity over power.** Same preference as the launcher (launcher PRD §17.1): fewer moving parts, even if a manual step remains.
+5. **GM-only stays GM-only.** Director links, room passwords and hidden rolls never reach a player's page.
+6. **Each player keeps a fixed personal link.** As today; the link now points to the player page.
+7. **Nothing is lost.** Today's tab sharing remains available as a fallback for anything the board cannot do.
+
+## 4. Users and scenarios
+
+**GM.** Opens the GM console before the session, controls what players see, rolls dice openly or in secret, runs music.
+
+**Players.** Open their personal link, see and hear everyone as today, see the board, roll dice, see what music is playing. They do not edit the board.
+
+**OBS.** Records a dedicated view of the same session (§7.8).
+
+Core scenarios:
+
+- **A. Show art.** The GM drops three images on a board tab and arranges them; every player sees exactly that arrangement, sharp, within a second.
+- **B. Explain with a sketch.** The GM draws a quick map with a brush on a tab; players watch it appear.
+- **C. Prepare tabs.** The GM has tabs prepared per scene ("Tavern", "Map", "Suspects") and switches between them during the game.
+- **D. Roll in the open.** A player rolls 2d6+1; everyone sees the result in the log.
+- **E. Roll in secret.** The GM rolls a hidden check. Players see nothing, or only that the GM rolled. The GM may reveal the result later.
+- **F. Roll to the GM.** A player rolls something only the GM should see.
+- **G. Music.** The GM starts a YouTube track; players hear it and see "Now playing: <title>".
+
+## 5. Architecture — Decided at the level of shape
+
+| Part | What it is |
+|---|---|
+| Hosting | Static site. Any static host or a local file server. **Open:** where (§12). |
+| GM console | A page that embeds the VDO.Ninja room as the GM (director or guest), holds the board editor, dice and music controls. |
+| Player page | A page that embeds the VDO.Ninja room as that player and shows the board (view-only), the dice log and the music banner. |
+| Recording view | A page for an OBS browser source: video grid, current board and music banner, no controls. |
+| Transport | VDO.Ninja peer-to-peer data channel, through the IFRAME API (`sendData`) or the VDO.Ninja SDK. Messages go to everyone or to one peer. |
+| Configuration | Room and personal links are given to each page the same way they are given to VDO.Ninja today: in the link. They are never stored in the repository. **Proposed:** the player page takes the player's existing VDO.Ninja parameters and passes them through unchanged. |
+
+VDO.Ninja capabilities this relies on (from its documentation, **to verify** in practice):
+
+- Embedding a room in an iframe and controlling it through the IFRAME API — <https://docs.vdo.ninja/guides/iframe-api-documentation>
+- Sending arbitrary data to all peers or one peer — <https://docs.vdo.ninja/guides/iframe-api-documentation/generic-p2p-data-transmission-guide>
+- The SDK, which can also publish a media stream built by the page — <https://sdk.vdo.ninja/>
+- Tab audio sharing and music-quality audio options, as used today — <https://docs.vdo.ninja/advanced-settings/screen-share-parameters>
+
+All messages are namespaced (for example under a `ttrpg` key) so they do not collide with VDO.Ninja's own traffic.
+
+## 6. Scope
+
+### 6.1 MVP
+
+1. Player page and GM console embedding the room; board with tabs, images and brush, view-only for players.
+2. Dice with shared log, hidden GM rolls, reveal, roll-to-GM.
+3. Stage layouts for several images (§7.2).
+4. YouTube music on the GM console with a "now playing" banner.
+5. Recording view for OBS.
+
+The order is the build order (§11).
+
+### 6.2 Later
+
+- Local music files published through the SDK as a clean audio stream (no tab sharing).
+- In-browser voice effects for NPCs.
+- Session log export (rolls, tracks played, board snapshots) for the recording.
+- Player-side board pointers or annotations.
+
+### 6.3 Out of scope
+
+- A full virtual tabletop (tokens, fog of war, character sheets, rules automation).
+- Running a server or accounts.
+- Replacing VDO.Ninja, OBS or EasyEffects.
+
+## 7. Functional requirements
+
+### 7.1 Board — Decided: embedded Excalidraw
+
+The GM draws on an embedded [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT licence, published as a React component).
+
+- **Tools:** images, freehand brush, eraser, select/move/resize, pan and zoom, undo. Other tools hidden by default to keep it simple. **Proposed:** allow text and arrows as an option.
+- **Tabs:** several boards per session. Excalidraw has no pages of its own, so the console adds a tab bar; each tab is its own scene. The GM switches tabs; players follow the GM's current tab.
+- **Players:** see the same board in Excalidraw's view mode, updated live. They can pan and zoom locally but cannot edit. **Proposed:** a "follow GM view" toggle that keeps their viewport on what the GM sees.
+- **Sync:** Excalidraw reports changes and accepts changes from outside; the console sends changed elements over the data channel and the player page applies them. Updates are throttled while drawing. A late joiner receives the full current tab on connect.
+- **Images:** large for the data channel. **Proposed first step:** images are referenced by link (a folder of game art the players' browsers can load). **Later:** send image files in chunks once per session. **Open:** where the art lives (§12).
+- **Preparation:** tabs can be prepared before the session and saved to a file (Excalidraw's own format), then loaded on the console.
+
+Rejected:
+
+- **tldraw.** Has pages built in, but since SDK 4.0 production use needs a licence key; the free hobby key is granted case by case and keeps a "made with tldraw" watermark (<https://tldraw.dev/sdk-features/license-key>).
+- **Own editor.** Brush and images are quick, but pan, zoom, move, resize and undo are where the work is; Excalidraw already has them.
+
+### 7.2 Stage — Proposed
+
+A simpler mode for "show these images now": the GM picks several images and a layout (one large, side by side, grid, one large with small ones). Players see that arrangement full screen. Images can be swapped or hidden one by one.
+
+**Open:** whether Stage is still needed once the board exists, or becomes a "layout" helper inside a board tab.
+
+### 7.3 Tab-share fallback — Decided
+
+The GM can still share any window or tab (Draw.io, a website, a PDF) through VDO.Ninja as today. The player page can show that shared video large, in place of the board. The GM switches between board, stage and shared tab from the console.
+
+### 7.4 Dice — Decided
+
+- **Notation:** standard dice notation (`2d6+1`, `d20`, `4dF`, keep/drop highest **Proposed**).
+- **Shared log:** every open roll appears in everyone's log with who rolled, the expression, each die and the total.
+- **GM roll (hidden):** stays on the GM console. By default players see "GM rolled in secret" without the result; the GM can turn that notice off. A **Reveal** button later publishes the result to everyone.
+- **Roll to GM:** a player's roll sent only to the GM (peer-targeted message). The player sees their own result; the GM sees it in their log.
+- **Trust:** rolls are made in each person's browser. Fine for a group of friends; not cheat-proof. **Decided** as acceptable.
+- Discord stays available until the roller is trusted in real sessions.
+
+### 7.5 Music and "now playing" — Decided
+
+- The GM console embeds a YouTube player (YouTube is the primary music source, launcher PRD §17.1). Queue or playlist link, play, pause, next, volume.
+- The current track title is sent to players and shown as a "now playing" banner. **To verify:** that the title is available reliably from the embedded player.
+- **Audio path (MVP):** as today. The GM shares the console tab's audio through VDO.Ninja and mutes it locally. An embedded YouTube player cannot be captured directly into a stream by the page, so YouTube stays on tab sharing.
+- **Later:** local files played through Web Audio and published as their own stream through the VDO.Ninja SDK, with the banner showing their titles. Would remove the share-tab step for local music.
+
+### 7.6 Voice — Decided: outside the web tool for now
+
+EasyEffects keeps handling voice effects at system level; VDO.Ninja picks up the processed microphone with no changes. In-browser NPC voice effects are a later option (§6.2).
+
+### 7.7 GM console layout — Proposed
+
+Board editor in the centre with its tab bar; on the side: what players currently see (board, stage or shared tab), dice roller and log, music controls, list of connected players. VDO.Ninja video tiles in a strip.
+
+### 7.8 Recording view — Decided
+
+A page for an OBS browser source showing the video grid with the current board or stage and the music banner, no controls. It replaces the plain VDO.Ninja scene link in the OBS scene. Sound handling stays as today (OBS takes audio from the browser source).
+
+### 7.9 Privacy — Decided
+
+- The player page receives only: board content, stage content, open dice results, "GM rolled in secret" notices, revealed results, now-playing titles.
+- Hidden GM rolls are never sent. Roll-to-GM results go only to the GM.
+- Director links and room passwords exist only on the GM console and in the recording view, never in a player's link.
+
+## 8. Non-functional requirements
+
+- **Latency:** board and dice updates visible to players within about a second.
+- **Browsers:** current Chromium and Firefox for players; Chromium for the GM.
+- **No install for players:** a link is enough.
+- **Resilience:** a player who reloads or joins late gets the current board, stage, music title and recent rolls.
+- **Static:** works from any static host; no build step required to *use* it (a build step to *produce* it is fine).
+
+## 9. Relationship to the launcher
+
+- Same repository, separate folders: `launcher/` and `web/`.
+- The launcher can treat the GM console as one of the pages a game opens, and its invitations can carry player-page links in place of plain VDO.Ninja links. No launcher changes are needed for that: links are used exactly as written.
+- Game presets stay private and are not shared with the web tool's code.
+
+## 10. Risks and things to verify first
+
+| Item | Why it matters |
+|---|---|
+| Embedding the room with the current URL options | Camera, microphone and screen sharing inside an iframe need the right permissions; the player page depends on it. |
+| Data-channel message size and rate | Board sync while drawing, and images if sent over the channel. |
+| YouTube title from the embedded player | The "now playing" banner depends on it. |
+| Excalidraw API for applying remote changes | The board sync depends on it; check the current package version's API. |
+| Hosting and image links | Players' browsers must be able to load the art. |
+
+## 11. Delivery order
+
+1. **Spike:** player page and GM console embedding the room, one test message each way over the data channel.
+2. **Board:** Excalidraw with tabs and a cut-down toolbar on the console; live view-only copy on the player page. Roughly 1–2 days of work.
+3. **Images on the board:** by link, then reliably for late joiners. Roughly another day.
+4. **Dice:** shared log, hidden GM rolls, reveal, roll-to-GM.
+5. **Stage**, if still wanted after the board (§7.2).
+6. **Music:** YouTube on the console, now-playing banner.
+7. **Recording view** for OBS.
+
+The first real session can use the tool after step 3, with tab sharing as the fallback.
+
+## 12. Open questions
+
+- Launcher, web tool, or both in the long run.
+- Where the site is hosted (local, a static host, the GM's own domain).
+- Where the art lives and how players' browsers reach it.
+- Whether Stage stays a separate mode.
+- Whether the GM joins as VDO.Ninja director inside the console or keeps the director page separate.
+- Whether board tabs are prepared per game, per session, or both.
+- Build tooling (plain ES modules with Excalidraw from a CDN, or a small bundler setup).
