@@ -25,6 +25,8 @@ button{font:inherit;cursor:pointer}
     <div style="display: flex; background: #24262d; border: 1px solid #2e313a; border-radius: 8px; padding: 3px">
       <sc-for list="{{modes}}" as="m" hint-placeholder-count="4"><button style="{{m.style}}">{{m.name}}</button></sc-for>
     </div>
+    <label style="display: flex; align-items: center; gap: 6px; color: #a3a7b0; font-size: 13px">Layout
+      <select style="background: #24262d; border: 1px solid #2e313a; color: #e8e6e3; border-radius: 6px; padding: 7px 8px; font: inherit"><option>Board + strip</option><option>Spotlight</option><option>Grid</option><option>Side by side</option></select></label>
     <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 8px 12px">Share screen</button>
   </header>
   <div style="flex: 1; display: flex; min-height: 0">

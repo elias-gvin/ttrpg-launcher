@@ -16,7 +16,7 @@ a{color:#e0a64a}a:hover{color:#f2c27a}
 button{font:inherit;cursor:pointer}
 </style>
 </helmet>
-<div style="width: 1100px; height: 780px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex">
+<div style="width: 1100px; height: 900px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex">
   <nav style="width: 240px; flex: none; background: #1b1c21; border-right: 1px solid #2e313a; padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
     <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; padding: 0 8px 10px">Your games</div>
     <div style="padding: 10px 12px; border-radius: 8px; background: #2a2d35; font-weight: 600">Samosbor 2</div>
@@ -55,6 +55,24 @@ button{font:inherit;cursor:pointer}
       </sc-for>
       <button style="align-self: flex-start; margin-top: 8px; background: transparent; color: #e0a64a; border: 0; padding: 4px 0">+ Add player</button>
     </section>
+    <section style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="font-weight: 600; flex: 1">Guests</span>
+        <label style="display: flex; align-items: center; gap: 6px; color: #a3a7b0; font-size: 13px">Joins as
+          <select style="background: #24262d; border: 1px solid #2e313a; color: #e8e6e3; border-radius: 6px; padding: 6px 8px; font: inherit"><option>Player (talks, rolls)</option><option>Watch only</option></select></label>
+        <label style="display: flex; align-items: center; gap: 6px; color: #a3a7b0; font-size: 13px">Valid
+          <select style="background: #24262d; border: 1px solid #2e313a; color: #e8e6e3; border-radius: 6px; padding: 6px 8px; font: inherit"><option>This session only</option><option>Until I revoke it</option></select></label>
+        <button style="background: #e0a64a; color: #15161a; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 600">Create guest link</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; height: 44px; border-top: 1px solid #2a2d35">
+        <div style="width: 32px; height: 32px; border-radius: 50%; border: 1px dashed #6b7080; display: flex; align-items: center; justify-content: center; color: #a3a7b0; font-size: 13px">?</div>
+        <span style="width: 120px; font-weight: 500">Guest 1</span>
+        <span style="width: 140px; color: #a3a7b0">Player · Talk</span>
+        <span style="flex: 1; color: #a3a7b0; font-size: 13px">Expires when the session ends · you approve them at the door</span>
+        <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 6px 12px">Copy link</button>
+        <button style="background: transparent; color: #f08a7a; border: 1px solid #5a3330; border-radius: 6px; padding: 6px 12px">Revoke</button>
+      </div>
+    </section>
     <section style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; padding: 16px 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
       <span style="font-weight: 600; margin-right: 8px">Watch-only links</span>
       <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 7px 12px">OBS: combined view</button>
@@ -64,7 +82,7 @@ button{font:inherit;cursor:pointer}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":780}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const plugins = [['Dice', true], ['Chat', true], ['Board', true], ['Music', true], ['Notes', false], ['LLM', false]].map(([name, on]) => ({ name, on }));

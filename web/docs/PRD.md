@@ -359,6 +359,15 @@ Only two things stay in the **player's own browser**:
 
 **Not connected to the launcher — Decided 2026-12-15.** The web app has its **own game files** and does not read the launcher's presets; the GM has "no such plans" to connect the two tools for now. *Why:* the two tools stay independent, so either can change or be dropped without breaking the other, and the web app needs no TOML reader or knowledge of the launcher's layout (principle 4). *Accepted cost:* while both tools are used, a game's room and player links exist in two places and must be kept in step by hand. **Revisit if** the GM keeps using both and the duplication becomes annoying.
 
+**Guest links — Decided 2026-12-15 as a requirement (GM: "there should be ability to add guest link"); details Proposed.** Besides the fixed player links, the GM can create a **guest link** for someone who is not on the player list (a one-off player, a friend sitting in).
+
+- Created from the game in one click; the GM chooses **joins as** (player who talks and rolls, or watch only) and **valid for** (this session only, or until revoked).
+- A guest picks a name and avatar on the join screen; nothing is saved to the game unless the GM turns the guest into a player.
+- **Proposed:** the GM approves a guest "at the door" (a knock in the People panel) before they see or hear anything. *Why:* guest links get forwarded more easily than personal ones.
+- The GM can **revoke** a guest link at any time.
+- *Why:* the GM's request; fixed personal links (principle 6) don't cover occasional people, and a spectator link (§7.10) can't talk or roll.
+- With signed GM messages (§7.14) a guest link carries the same public key, so nothing changes there.
+
 **Player links from a game.** The GM side generates each player's link from the game (room, password, player ID, optional preset) and copies it, like the launcher's invitations. The link stays the same for the whole game unless the GM regenerates it (for example to remove a player).
 
 ## 6. Scope
@@ -579,6 +588,15 @@ Two separate plugins, both GM only, both off by default. They illustrate that bi
   - **Players must know and agree** before their voices are transcribed, especially if audio leaves the GM's machine. The player page shows a clear indicator while it is on.
 - *Why plugins and not core:* principle 9 (they add moving parts, keys or models), principle 2 (they may need outside services), and the GM called them advanced and optional.
 
+### 7.13a Table layouts — **Decided 2026-12-15 as a requirement (GM: "ability to change layouts"); details Proposed**
+
+- Built-in layouts: **Board + strip** (default: art large, people small), **Spotlight** (one person large: the GM narrating or whoever speaks), **Grid** (faces only, equal), **Side by side** (board and faces about equal, for wide screens).
+- **The GM sets the table's layout** for everyone from the command center, next to "Players see".
+- **Each player can override it for themselves** (a Layout menu in the top bar, "Follow GM" by default). **Proposed:** the GM can lock the layout for a scene.
+- **Later:** drag to resize board and strip, remembered per player; layouts provided by plugins.
+- *Why:* different moments need different screens (showing art, a monologue, table talk), and players have different screens; "Follow GM" keeps the default plug and play (principle 14).
+- Sketch: [mockups/](mockups/README.md), board 6.
+
 ### 7.13 GM side layout — **Proposed**
 
 Sketches (2026-12-15): ASCII wireframes with the reasons for each layout in [UI.md](UI.md), and visual mockups with fake content in [mockups/](mockups/README.md).
@@ -699,6 +717,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music source "input device" included from the start** (second choice after browser tab): same device list as the mic, stereo, voice processing off, titles manual. Moved out of the deferred list. | GM: "include it"; nearly free since the mic picker exists; covers GMs who don't play music in a browser, including line-in and virtual cables for desktop players. | No automatic titles for this source. | §7.8 |
 | 2026-12-15 | **Optional video from the music tab,** low frame rate and size, shown as a small music tile players can hide; GM toggle, off by default. Extension for names becomes nice-to-have. | GM's request: with YouTube Music players get thumbnail and title for free; source-agnostic, no extension or per-service code. | Shows whatever is on that tab (keep it a dedicated music tab); extra upload. | §7.8 |
 | 2026-12-15 | **Signed GM messages** (key pair per game, private key on the GM side, public key in player links; players ignore unsigned GM-only messages). Preferred only if invisible to GM and players; otherwise fall back to accepting the risk, which the GM is also fine with. Replaces the earlier "accepted risk" entry of the same day. | The GM chose it on condition it complicates nothing, and is fine with the risk too; cheap (Web Crypto, ~50 lines); also enforces GM-only mute and kick. | Slightly longer links; a new key means new links for everyone. | §7.14 |
+| 2026-12-15 | **Guest links** (one-off people: talk or watch only, this session or until revoked, GM approves at the door) and **switchable table layouts** (GM sets, players may override, Follow GM default). | GM's requests after seeing the mockups; fixed player links don't cover occasional guests; different scenes and screens need different layouts. | More UI on the Games screen and in both top bars. | §5.10, §7.13a |
 | 2026-12-15 | **Web app and launcher not connected;** the web app has its own game files and does not read the launcher's presets. | The GM has no plans to connect them; each tool can change or be dropped independently; no TOML reader in the web app. | Room and player links duplicated by hand while both are used. | §5.10, §9 |
 | 2026-12-15 | **Player settings** (name, avatar, preset, start muted or with camera off) **saved on the GM's side in the game**, synced over the data channel; only device choices and personal volumes stay in the player's browser. Revised the same day from "all in the player's browser". | The GM didn't like settings living only in the player's browser; settings then survive a new device or cleared data; the game is the one description of the table; device IDs are only meaningful on one machine. | The GM's page must be online to save a change; avatars enlarge the game folder. | §5.10 |
 | 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |

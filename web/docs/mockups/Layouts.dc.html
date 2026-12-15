@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Layouts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#e0a64a}a:hover{color:#f2c27a}
+</style>
+</helmet>
+<div style="width: 1280px; min-height: 480px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; padding: 32px; display: flex; flex-direction: column; gap: 24px">
+  <div style="display: flex; flex-direction: column; gap: 6px">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600">Table layouts</h1>
+    <div style="color: #a3a7b0; line-height: 1.5; max-width: 900px">The GM picks the table's layout for everyone. Each player can switch to another layout for themselves, or stay on “Follow GM”. The GM can lock the layout for a scene.</div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px">
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="height: 170px; background: #1b1c21; border: 2px solid #e0a64a; border-radius: 10px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+        <div style="flex: 1; background: #ecebe6; border-radius: 4px"></div>
+        <div style="height: 30px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px"><div style="background: #3a4458; border-radius: 3px"></div><div style="background: #46503f; border-radius: 3px"></div><div style="background: #4d3f52; border-radius: 3px"></div><div style="background: #3f4d4d; border-radius: 3px"></div><div style="background: #2e313a; border-radius: 3px"></div><div style="background: #6b4a3a; border-radius: 3px"></div></div>
+      </div>
+      <div style="font-weight: 600">Board + strip <span style="color: #f2c27a; font-weight: 500; font-size: 12px">default</span></div>
+      <div style="color: #a3a7b0; font-size: 13px; line-height: 1.45">Art or map large, everyone small below. For showing things.</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="height: 170px; background: #1b1c21; border: 1px solid #2e313a; border-radius: 10px; padding: 10px; box-sizing: border-box; display: flex; gap: 6px">
+        <div style="flex: 1; background: #3a4458; border-radius: 4px; display: flex; align-items: flex-end; padding: 6px; font-size: 11px">speaker / GM</div>
+        <div style="width: 46px; display: flex; flex-direction: column; gap: 4px"><div style="flex: 1; background: #46503f; border-radius: 3px"></div><div style="flex: 1; background: #4d3f52; border-radius: 3px"></div><div style="flex: 1; background: #3f4d4d; border-radius: 3px"></div><div style="flex: 1; background: #2e313a; border-radius: 3px"></div></div>
+      </div>
+      <div style="font-weight: 600">Spotlight</div>
+      <div style="color: #a3a7b0; font-size: 13px; line-height: 1.45">One person large: the GM narrating, or whoever is talking.</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="height: 170px; background: #1b1c21; border: 1px solid #2e313a; border-radius: 10px; padding: 10px; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+        <div style="background: #3a4458; border-radius: 4px"></div><div style="background: #46503f; border-radius: 4px"></div><div style="background: #4d3f52; border-radius: 4px"></div><div style="background: #3f4d4d; border-radius: 4px"></div><div style="background: #2e313a; border-radius: 4px"></div><div style="background: #6b4a3a; border-radius: 4px"></div>
+      </div>
+      <div style="font-weight: 600">Grid</div>
+      <div style="color: #a3a7b0; font-size: 13px; line-height: 1.45">Faces only, all the same size. For talking, breaks, the end of a session.</div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="height: 170px; background: #1b1c21; border: 1px solid #2e313a; border-radius: 10px; padding: 10px; box-sizing: border-box; display: flex; gap: 6px">
+        <div style="flex: 1; background: #ecebe6; border-radius: 4px"></div>
+        <div style="width: 96px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px"><div style="background: #3a4458; border-radius: 3px"></div><div style="background: #46503f; border-radius: 3px"></div><div style="background: #4d3f52; border-radius: 3px"></div><div style="background: #3f4d4d; border-radius: 3px"></div><div style="background: #2e313a; border-radius: 3px"></div><div style="background: #6b4a3a; border-radius: 3px"></div></div>
+      </div>
+      <div style="font-weight: 600">Side by side</div>
+      <div style="color: #a3a7b0; font-size: 13px; line-height: 1.45">Board and faces about equal. For wide screens.</div>
+    </div>
+  </div>
+  <div style="display: flex; gap: 20px; color: #a3a7b0; font-size: 13px; flex-wrap: wrap">
+    <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">Player: Layout ▾ in the top bar · “Follow GM” by default</span>
+    <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">GM: Layout ▾ next to “Players see” · optional lock</span>
+    <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">Later: drag to resize the board and the strip, remembered per player</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":480}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

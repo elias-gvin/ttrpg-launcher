@@ -1,1 +1,74 @@
-{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-15T14:19:51Z"},"title":"TTRPG web table — UX mockup","launch":{"view":"canvas"},"pages":[],"boards":{"Join.dc.html":{"x":0,"y":0,"w":960,"h":640,"title":"1 · Player: join screen"},"Main.dc.html":{"x":1040,"y":0,"w":1440,"h":900,"title":"2 · Player page"},"GM.dc.html":{"x":2560,"y":0,"w":1440,"h":900,"title":"3 · GM command center"},"Games.dc.html":{"x":0,"y":1020,"w":1100,"h":780,"title":"4 · GM: games and player links"},"OBS.dc.html":{"x":1180,"y":1020,"w":1280,"h":720,"title":"5 · OBS / spectator view"}},"order":["Main.dc.html","Join.dc.html","GM.dc.html","Games.dc.html","OBS.dc.html"],"notes":{"intro":{"x":0,"y":-420,"text":"UX sketch, not a working app. Fake content. Dark theme, board-first layout. Each frame: one screen from web/docs/UI.md.","w":520}},"designSystems":[]}
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "GM.dc.html": {
+      "h": 900,
+      "title": "3 · GM command center",
+      "w": 1440,
+      "x": 2560,
+      "y": 0
+    },
+    "Games.dc.html": {
+      "h": 900,
+      "title": "4 · GM: games, player and guest links",
+      "w": 1100,
+      "x": 0,
+      "y": 1020
+    },
+    "Join.dc.html": {
+      "h": 640,
+      "title": "1 · Player: join screen",
+      "w": 960,
+      "x": 0,
+      "y": 0
+    },
+    "Main.dc.html": {
+      "h": 900,
+      "title": "2 · Player page",
+      "w": 1440,
+      "x": 1040,
+      "y": 0
+    },
+    "OBS.dc.html": {
+      "h": 720,
+      "title": "5 · OBS / spectator view",
+      "w": 1280,
+      "x": 1180,
+      "y": 1020
+    },
+    "Layouts.dc.html": {
+      "h": 480,
+      "title": "6 · Table layouts",
+      "w": 1280,
+      "x": 2540,
+      "y": 1020
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-15T14:19:51Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "intro": {
+      "text": "UX sketch, not a working app. Fake content. Dark theme, board-first layout. Each frame: one screen from web/docs/UI.md.",
+      "w": 520,
+      "x": 0,
+      "y": -420
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Join.dc.html",
+    "GM.dc.html",
+    "Games.dc.html",
+    "OBS.dc.html",
+    "Layouts.dc.html"
+  ],
+  "pages": [],
+  "title": "TTRPG web table — UX mockup"
+}

@@ -189,6 +189,7 @@ Example layout for two screens. Each box is a separate window; the layout is rem
 ```
 
 - *Why "Copy link" per player:* each player keeps one link for the whole campaign (principle 6); the GM sends it once.
+- **Guests** (added 2026-12-15): *Create guest link* with "joins as" (player or watch only) and "valid" (this session or until revoked); each guest link can be copied or revoked. Guests are approved by the GM at the door.
 - **[New link]** replaces one player's link without changing anyone else's (§12 gap: revoking one link).
 - Player records (name, avatar, preset) are **edited here or by the player**, and stored with the game (§5.10).
 - **Plugins switched per game** (§5.9). *Why per game:* a campaign without LLM use never loads it.
@@ -232,10 +233,13 @@ Example layout for two screens. Each box is a separate window; the layout is rem
 
 ---
 
+## 6c. Table layouts (added 2026-12-15)
+
+Four built-in layouts: **Board + strip** (default), **Spotlight**, **Grid**, **Side by side**. The GM picks one for the table (Layout menu next to "Players see"); each player can override it for themselves (Layout menu in their top bar, "Follow GM" by default); the GM can lock it for a scene. See mockup board 6. Why: different moments (art, monologue, table talk) and different screens need different layouts.
+
 ## 7. Open UI questions
 
 - Visual style (dark theme by default? Game-specific accent colour?).
 - Phone and tablet layout for players.
-- Whether players can rearrange their own layout, or always follow the GM.
 - What "reconnecting" and "GM is away" look like on the player page (§12 gaps).
 - Where the stage mode (§7.4) fits in the "Players see" switch if it stays.
