@@ -384,7 +384,7 @@ The order is the build order (§11).
 - GM notes panel, then editing (§7.11).
 - Voice effects (§7.9).
 - LLM plugins: chat with notes, then listening to the session (§7.12).
-- Local music files as a clean audio stream (§7.8).
+- Local music files as a clean audio stream, as a plugin (§7.8).
 - Session log export (chat, rolls, tracks played, board snapshots).
 
 ### 6.3 Out of scope
@@ -471,12 +471,31 @@ A simpler mode for "show these images now": the GM picks several images and a la
 - **Trust:** rolls are made in each person's browser. Fine for a group of friends; not cheat-proof. **Decided** as acceptable. *Why:* cheat-proof rolls need a trusted third party (a server), which principle 2 rules out, and the group is friends.
 - Discord stays available until the roller is trusted in real sessions.
 
-### 7.8 Music and "now playing" — **Decided; audio path changed in v0.2**
+### 7.8 Music and "now playing" — **Decided 2026-12-15: YouTube streamed by the GM, plus local files**
 
-- The GM side embeds a YouTube player (YouTube is the primary music source, launcher PRD §17.1). Queue or playlist link, play, pause, next, volume.
-- **Now playing:** the current track title is sent to players and shown as a banner. **Optional,** a switch on the GM side (GM's wish, 2026-12-15: "optionally show the music title"). **To verify:** that the title is available reliably from the embedded player.
-- **Audio path (MVP).** A page cannot capture an embedded YouTube player's sound directly. The GM side captures the tab's audio once per session through the browser's tab-share dialog (picking the GM's own music tab, audio only) and publishes it as a separate **music stream** with the Music preset. The GM's page mutes it locally. *Why a separate stream:* it is what makes the per-player music volume possible (§5.2), and OBS can record music on its own (§7.10). *Change from today:* no second VDO.Ninja link for music; one prompt replaces it. **To verify:** whether Chromium lets a page capture its own tab's audio (`preferCurrentTab`) so the music player can live inside the GM console itself.
-- **Later:** local files played through Web Audio and published directly as the music stream, with no share prompt and titles taken from the files.
+The GM chose two music sources (2026-12-15: "I'd like to have 1 and 3"). Both end in the same place: **one music stream** published by the GM, separate from the GM's microphone.
+
+**Source 1: YouTube on the GM side — Decided (MVP).**
+
+- The GM side embeds a YouTube player (YouTube is the primary music source today, launcher PRD §17.1; the GM's notes hold YouTube links). Queue or playlist link, play, pause, next, volume.
+- **Audio path.** A page cannot capture an embedded YouTube player's sound directly. The GM side captures the tab's audio once per session through the browser's share dialog (audio only) and publishes it as the **music stream** with the Music preset. The captured copy is not played back on the GM's side, so the GM hears the music once. **To verify:** whether Chromium lets a page capture its own tab's audio (`preferCurrentTab`) so the player can live inside the GM console itself.
+- *Why:* it is today's setup without the second VDO.Ninja link: one share click per session replaces a whole extra page. *Accepted costs:* one share prompt per session; the music uses the GM's upload once per listener (§5.2); quality is limited by the stream's audio bitrate (the Music preset sets it high, stereo, with voice processing off).
+
+**Source 3: local files — Decided, as a plugin (later, §6.2).**
+
+- The GM picks audio files (MP3, OGG and the like) from a folder; the app plays them through Web Audio and publishes them directly as the music stream. Titles come from the files' tags.
+- *Why:* a clean stream with no tab capture, no prompt, no ads, and titles the GM controls. *Why a plugin:* it is optional and only useful once the GM has files (principle 12; the GM can switch it off, §5.9). *Accepted cost:* the GM must have and organise the files.
+
+**Shared by both sources.**
+
+- **Separate music stream.** *Why:* it is what gives every player their own music volume slider (§5.2, §7.1) and lets OBS record music on its own (§7.10).
+- **Now playing:** the current title (from the YouTube player, or from file tags) is sent to players and shown as a banner. **Optional,** a switch on the GM side (GM's wish: "optionally show the music title"). **To verify:** that the title is available reliably from the embedded YouTube player.
+- Only one source plays at a time; switching source keeps the same stream, so players' volume settings carry over.
+
+**Not chosen.**
+
+- **Synced playback in each player's browser** (the GM sends "play this video from 1:23" and every page loads YouTube itself). Best quality and none of the GM's upload, but players may get ads or region blocks, playback can drift by a second or so, and OBS needs its own copy. **Kept as a fallback idea** if the streamed music sounds too poor.
+- **Spotify and similar services.** *Rejected:* their audio is DRM-protected, so it cannot be captured into a stream, and synced playback would need every player to have a premium account.
 
 ### 7.9 Voice — **Open: nothing decided**
 
@@ -609,6 +628,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
 | 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
 | 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
+| 2026-12-15 | **Music: YouTube on the GM side streamed as a separate music stream (MVP), plus local files as a plugin.** Synced playback in players' browsers kept as a fallback idea; Spotify and other DRM services rejected. | YouTube is today's source and this drops the second VDO.Ninja link; local files give a clean stream with own titles; a separate stream gives per-player volume and separate OBS recording. Synced playback risks ads, region blocks and drift; DRM audio cannot be captured. | One share prompt per session for YouTube; music uses the GM's upload; local files must be collected. | §7.8 |
 | 2026-12-15 | **Web app and launcher not connected;** the web app has its own game files and does not read the launcher's presets. | The GM has no plans to connect them; each tool can change or be dropped independently; no TOML reader in the web app. | Room and player links duplicated by hand while both are used. | §5.10, §9 |
 | 2026-12-15 | **Player settings** (name, avatar, preset, start muted or with camera off) **saved on the GM's side in the game**, synced over the data channel; only device choices and personal volumes stay in the player's browser. Revised the same day from "all in the player's browser". | The GM didn't like settings living only in the player's browser; settings then survive a new device or cleared data; the game is the one description of the table; device IDs are only meaningful on one machine. | The GM's page must be online to save a change; avatars enlarge the game folder. | §5.10 |
 | 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |
