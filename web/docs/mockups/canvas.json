@@ -4,58 +4,65 @@
   "boards": {
     "GM.dc.html": {
       "h": 900,
-      "title": "3 \u00b7 GM command center",
+      "title": "3 · GM command center",
       "w": 1440,
       "x": 2560,
       "y": 0
     },
     "Games.dc.html": {
       "h": 900,
-      "title": "4 \u00b7 GM: games, player and guest links",
+      "title": "4 · GM: games, player and guest links",
       "w": 1100,
       "x": 0,
       "y": 1020
     },
     "Join.dc.html": {
       "h": 640,
-      "title": "1 \u00b7 Player: join screen",
+      "title": "1 · Player: join screen",
       "w": 960,
       "x": 0,
       "y": 0
     },
+    "Layouts.dc.html": {
+      "h": 540,
+      "title": "6 · Table layouts",
+      "w": 1280,
+      "x": 2540,
+      "y": 1020
+    },
     "Main.dc.html": {
       "h": 900,
-      "title": "2 \u00b7 Player page",
+      "title": "2 · Player page",
       "w": 1440,
       "x": 1040,
       "y": 0
     },
     "OBS.dc.html": {
       "h": 720,
-      "title": "5 \u00b7 OBS / spectator view",
+      "title": "5 · OBS / spectator view",
       "w": 1280,
       "x": 1180,
       "y": 1020
     },
-    "Layouts.dc.html": {
-      "h": 540,
-      "title": "6 \u00b7 Table layouts",
-      "w": 1280,
-      "x": 2540,
-      "y": 1020
-    },
-    "Sheet.dc.html": {
+    "PlayerSheet.dc.html": {
       "h": 900,
-      "title": "7 \u00b7 Character sheets (GM view)",
+      "title": "9 · Player: my character sheet",
       "w": 1440,
-      "x": 0,
+      "x": 3040,
       "y": 2040
     },
     "Plugins.dc.html": {
       "h": 900,
-      "title": "8 \u00b7 GM settings: plugins",
+      "title": "8 · GM settings: plugins",
       "w": 1440,
       "x": 1520,
+      "y": 2040
+    },
+    "Sheet.dc.html": {
+      "h": 900,
+      "title": "7 · Character sheets (GM view)",
+      "w": 1440,
+      "x": 0,
       "y": 2040
     }
   },
@@ -83,8 +90,9 @@
     "OBS.dc.html",
     "Layouts.dc.html",
     "Sheet.dc.html",
-    "Plugins.dc.html"
+    "Plugins.dc.html",
+    "PlayerSheet.dc.html"
   ],
   "pages": [],
-  "title": "TTRPG web table \u2014 UX mockup"
+  "title": "TTRPG web table — UX mockup"
 }

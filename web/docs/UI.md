@@ -244,7 +244,7 @@ Four built-in layouts: **Board + strip** (default), **Spotlight**, **Grid**, **S
 
 ## 6d. Character sheets (added 2026-12-15)
 
-A player presses **My character** in the footer and gets their own sheet: Markdown with tables, in Read, Split or Edit view. The GM gets the same screen with a list of all characters on the left and a **GM notes** box under each sheet that the player never receives. It can be popped out to another monitor. New sheets start from the game's template (set on the Games screen). See mockup board 7. Why: the GM plays without a fixed game system, so the sheet is free-form text; tables cover stats and inventory; the list and hidden notes are what the GM needs during play.
+A player presses **My character** in the footer and gets their own sheet: Markdown with tables, in Read, Split or Edit view. The GM gets the same screen with a list of all characters on the left and a **GM notes** box under each sheet that the player never receives. It can be popped out to another monitor. New sheets start from the game's template (set on the Games screen). See mockup board 7. **Player side (board 9):** the sheet opens as a "My character" tab in the right-hand panel beside "Chat · Dice" (new-message badge, small dice box kept), Read by default, so the board and faces stay visible. Why: the GM plays without a fixed game system, so the sheet is free-form text; tables cover stats and inventory; the list and hidden notes are what the GM needs during play.
 
 ## 6e. GM settings: plugins (added 2026-12-15)
 

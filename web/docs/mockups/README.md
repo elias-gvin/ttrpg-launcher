@@ -16,3 +16,4 @@ Static UX sketches with fake content, made 2026-12-15 to see the layout before a
 | `Layouts.dc.html` | 6 · Table layouts |
 | `Sheet.dc.html` | 7 · Character sheets (GM view) |
 | `Plugins.dc.html` | 8 · GM settings: plugins |
+| `PlayerSheet.dc.html` | 9 · Player: my character sheet |

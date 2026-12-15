@@ -641,7 +641,8 @@ The GM wants to stream everything to OBS as **one combined stream** or as **sepa
 - **Can be popped out** into its own window (§5.8), so the GM can keep sheets on a second monitor.
 - **Open:** what happens when the player and the GM edit the same sheet at once. *Proposed for the first version:* the GM's page saves whichever change arrives last and tells the other side "changed by Oksana, reload?"; live shared editing later if it turns out to be needed. Also open: whether players can see each other's sheets (default **no**; the GM could mark a sheet public).
 - **Delivered as a plugin** (§5.9), on by default for new games. *Why:* some games don't use sheets at all; the GM can switch it off and nothing in the core depends on it.
-- Sketch: [mockups/](mockups/README.md), board 7 (GM view; the player sees the same without the list and the GM notes).
+- **Player view — Proposed 2026-12-15:** "My character" opens the sheet as a tab in the right-hand panel, next to "Chat · Dice", so the board and faces stay visible; Read by default, Edit to change it, pop out to its own window. A badge on the chat tab shows new messages; a small dice box stays at the bottom. *Why:* a player checks their sheet mid-scene and must not lose the table to do it.
+- Sketch: [mockups/](mockups/README.md), board 7 (GM view) and board 9 (player view: no list, no GM notes).
 
 ### 7.12 LLM plugins — **Optional, later; Proposed as GM-side plugins**
 
