@@ -379,6 +379,51 @@ Only two things stay in the **player's own browser**:
 
 **Player links from a game.** The GM side generates each player's link from the game (room, password, player ID, optional preset) and copies it, like the launcher's invitations. The link stays the same for the whole game unless the GM regenerates it (for example to remove a player).
 
+### 5.11 How big is this, and a compact core — **Proposed 2026-12-15 (GM: "assess how humongous this project is; make the core compact and move complexity to plugins")**
+
+**Honest size.** Everything in this PRD together is a large hobby project: very roughly **15–25 thousand lines** of TypeScript, by comparison with similar apps (a guess, not a measurement). The size comes mostly from a few features, not from the number of features:
+
+| Part | Rough size | Hard because | Where |
+|---|---|---|---|
+| Call: join, publish, mesh, mute, devices, reconnect | 2–3k | Real-world WebRTC: devices, drops, rejoin, browsers | **Core** |
+| Plugin host: register, UI slots, messages, on/off | 0.5–1k | Getting the interface right early | **Core** |
+| Stage shell: centre slot, people strip, layouts, auto fallback | ~1k | Many layout cases | **Core** |
+| Links, roles, GM authority, state snapshot | ~1k | Late joiners, GM page closed | **Core** |
+| Game file: players, links, settings, plugin choices | ~1k | Storage choice (§5.10) | **Core** |
+| Watch-only page (OBS combined, player view) | ~0.3k | Reuses the stage shell | **Core** |
+| Chat, dice | 0.3k + 0.5k | Little; dice notation is a library | Plugins |
+| Screen share | ~0.3k | Little; the SDK publishes it | Plugin |
+| Music (tab or input device, banner, tab video) | 0.5–1k | Capture quirks per OS | Plugin |
+| Board (Excalidraw, tabs, live sync, images) | 2–3k | Sync and images over data channels | Plugin |
+| Character sheets | 0.5–1k | Concurrent edits | Plugin |
+| Notes (Obsidian vault rendering, search) | 1.5–3k | Wikilinks, embeds, callouts, folder access | Plugin |
+| LLM chat with notes; listening | 1k; 1.5k+ | Models, keys, transcription, consent | Plugins |
+| Multi-window GM side | ~1k | Hub window, window placement | Plugin (later) |
+| Guests, signed GM messages, OBS per-person | ~0.3k each | Little | Small core additions |
+
+**Proposed compact core (about 5–7k lines):** a room with people, a stage with a centre slot, a message bus, a game file, and a plugin host. Nothing else. In one sentence: *the core knows who is at the table and where things go on screen; plugins decide what the things are.*
+
+Everything a player can see besides faces comes from a plugin, **including chat, dice, screen share, music and the board**. The core only provides places to put things (slots):
+- **centre sources** (board, shared screen; the core does the "both" split and the automatic Grid/Spotlight fallback, §7.13a),
+- **side panels** (chat and dice log, sheets, notes), **strip tiles** (music tile), **footer buttons**, **a settings page** (board 8),
+- **extra streams** a plugin may publish (music, screen) with per-player volume handled by the core,
+- **namespaced messages** over the data channel, with "GM only" and "from the GM, signed" flags,
+- **per-plugin shared state** the GM page keeps and sends to late joiners,
+- **per-plugin storage** inside the game file.
+
+*Why:*
+- The core stays small enough to make solid, and the call is the part that must never break (it is the hardest and the most important).
+- Each feature can be dropped, postponed or rewritten without touching the rest, which fits "still ideating; cut later" (§6): cutting a feature becomes "don't enable that plugin".
+- Plugins ARE the GM's own extension point (LLM, notes, dice-bot), so building the built-in features the same way proves the interface works for them.
+- If a plugin breaks, the call keeps working.
+
+*Costs and how to keep them small:*
+- A plugin interface is a design risk: too general and it is a framework, too narrow and every plugin needs a core change. **Proposed:** grow it from the first real plugins (chat, then dice, then screen share) instead of designing it up front, and keep it internal (no public API, no versioning) until a second author appears (§5.9 "Loading").
+- Some features cross slots (music: a stream, a tile, a banner, a volume). The slot list above was chosen so each planned feature fits without special cases.
+- Slightly more code than hard-wiring the first features; paid back as soon as one feature is cut or replaced.
+
+**First candidates to cut or postpone** if the project feels too big (largest effort for least table value first): LLM listening; notes rendering (Obsidian stays open beside the app instead); multi-window beyond the player view; board live sync (share the Excalidraw tab as a screen instead, as today); players overriding the layout; signed GM messages (accept the risk, as the GM already allows). Each is already a plugin or a small optional part, so cutting it leaves the rest intact.
+
 ## 6. Scope
 
 **Status: still collecting ideas (GM, 2026-12-15: "I am just ideating. Maybe we'll cut features in the future").** Everything after §6.1 is a wishlist captured with its reasons, not a commitment. Before building starts, features will be cut or deferred by priority. *Why:* writing ideas down with reasons now is cheap and keeps them from being lost; deciding what fits is easier once the whole list is visible and the first slice shows what the SDK can do.
@@ -731,6 +776,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-15 | **Compact core, everything else as plugins** (proposed): core = call, stage shell with slots, message bus, GM-authority state, game file, plugin host (about 5–7k lines of a 15–25k total guess). Chat, dice, screen share, music, board, sheets, notes and LLM are plugins. Plugin interface grown from the first plugins, kept internal. | GM asked how big this is and to move complexity to plugins; a small core can be made solid; features can be cut by disabling a plugin; the GM's own plugins use the same interface; a broken plugin can't break the call. | Designing the slot interface; slightly more code than hard-wiring the first features. | §5.11 |
 | 2026-12-15 | **Plugins screen in GM settings** (proposed): every plugin with description, where it runs, built in or own, installed switch, default for new games and its own settings; per-game and per-session switches stay on the Games screen and in the cockpit. | GM asked for a plugin view; one place to manage everything; "available", "this game" and "right now" are different needs. | Three switch levels to explain in the UI. | §5.9 |
 | 2026-12-15 | **Player view window** (decided, optional, opened on demand): the GM can open what players currently see in its own window, for example on a second monitor next to the notes. | GM's wish; the cockpit shows the editor, not the players' screen; it reuses the OBS watch-only page, so almost no extra work; plain browser windows plus the Window Management API cover several monitors without a desktop app. | One-time window placement permission in Chromium. | §5.8 |
 | 2026-12-15 | **Still ideating; features will be cut by priority before building.** GM notes per character confirmed (visible only to the GM). | The GM's words: "I am just ideating. Maybe we'll cut features"; capturing ideas with reasons is cheap, choosing is easier with the full list in view. | The PRD is larger than what will be built. | §6, §7.11a |
