@@ -15,7 +15,7 @@ body{margin:0}
 a{color:#e0a64a}a:hover{color:#f2c27a}
 </style>
 </helmet>
-<div style="width: 1280px; min-height: 480px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; padding: 32px; display: flex; flex-direction: column; gap: 24px">
+<div style="width: 1280px; min-height: 540px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; padding: 32px; display: flex; flex-direction: column; gap: 24px">
   <div style="display: flex; flex-direction: column; gap: 6px">
     <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600">Table layouts</h1>
     <div style="color: #a3a7b0; line-height: 1.5; max-width: 900px">The GM picks the table's layout for everyone. Each player can switch to another layout for themselves, or stay on “Follow GM”. The GM can lock the layout for a scene.</div>
@@ -55,12 +55,13 @@ a{color:#e0a64a}a:hover{color:#f2c27a}
   </div>
   <div style="display: flex; gap: 20px; color: #a3a7b0; font-size: 13px; flex-wrap: wrap">
     <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">Player: Layout ▾ in the top bar · “Follow GM” by default</span>
-    <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">GM: Layout ▾ next to “Players see” · optional lock</span>
+    <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">GM: Layout ▾ next to “Share” · optional lock</span>
+    <span style="background: #3a2f1c; color: #f2c27a; border-radius: 6px; padding: 7px 12px">Automatic: board and/or screen take the centre; nothing shared → Grid or Spotlight (GM cockpit)</span>
     <span style="background: #24262d; border-radius: 6px; padding: 7px 12px">Later: drag to resize the board and the strip, remembered per player</span>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":480}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":540}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }

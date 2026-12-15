@@ -458,7 +458,7 @@ A simpler mode for "show these images now": the GM picks several images and a la
 ### 7.5 Screen, window and tab share — **Decided**
 
 - The GM (and **Proposed:** players, if the GM allows) can share a screen, window or tab, with or without its sound. It is published as its own stream with the Screen preset (§7.2).
-- Players see it large, in place of the board; the GM switches between board, stage and shared screen in one action.
+- Players see it large in the centre, **instead of the board or next to it** (both at once, side by side, decided 2026-12-15, see §7.13a); the GM switches what is shared in one action.
 - *Why kept:* principle 7. The board cannot show everything (a PDF, a website, a game tool), and sharing is what the GM does today.
 
 ### 7.6 Chat — **Decided 2026-12-15**
@@ -585,6 +585,7 @@ The GM wants to stream everything to OBS as **one combined stream** or as **sepa
 - **GM notes per character, hidden from the player.** A separate text field under each sheet, stored apart from the sheet and **never sent to that player**. *Why:* the GM often knows things about a character the player doesn't (secrets, consequences waiting); same rule as hidden GM rolls (§7.7): private by never sending.
 - **Stored with the game on the GM side** (§5.10), like player settings; sent to the player over the data channel when they open it, saved back when they change it. **Proposed:** as plain `.md` files in the game folder if folder storage is chosen, so the GM can also open them in Obsidian. *Why:* one place for everything about a game; survives a new device or cleared browser data on the player's side; plain files stay readable without the app.
 - **Views: Edit, Split, Read.** Split shows the Markdown source and the rendered sheet side by side; Read is the default for players during play. Rendering reuses the notes panel's Markdown renderer (§7.11). **Proposed:** an "Insert table" button and simple row helpers, because typing Markdown tables by hand is fiddly for players who don't know Markdown.
+- **Sheet template per game — Decided 2026-12-15.** Each game has its own Markdown **character sheet template** in its settings (§5.10), empty by default. A new character's sheet starts as a copy of that template; changing the template later does not change existing sheets. *Why:* the GM's idea; each game has different things worth tracking (a horror game needs "Mind" and "Light", another needs money and reputation), and a template gives every player the same starting structure without forcing one game system on the app.
 - **Can be popped out** into its own window (§5.8), so the GM can keep sheets on a second monitor.
 - **Open:** what happens when the player and the GM edit the same sheet at once. *Proposed for the first version:* the GM's page saves whichever change arrives last and tells the other side "changed by Oksana, reload?"; live shared editing later if it turns out to be needed. Also open: whether players can see each other's sheets (default **no**; the GM could mark a sheet public).
 - **Delivered as a plugin** (§5.9), on by default for new games. *Why:* some games don't use sheets at all; the GM can switch it off and nothing in the core depends on it.
@@ -607,7 +608,11 @@ Two separate plugins, both GM only, both off by default. They illustrate that bi
 - **Each player can override it for themselves** (a Layout menu in the top bar, "Follow GM" by default). **Proposed:** the GM can lock the layout for a scene.
 - **Later:** drag to resize board and strip, remembered per player; layouts provided by plugins.
 - *Why:* different moments need different screens (showing art, a monologue, table talk), and players have different screens; "Follow GM" keeps the default plug and play (principle 14).
-- Sketch: [mockups/](mockups/README.md), board 6.
+- **The centre follows what the GM shares — Decided 2026-12-15.** The GM shares the **board**, a **screen**, or **both**; whatever is shared is the biggest thing on every player's screen (both: side by side in the centre). **When nothing is shared,** the table switches automatically to a fallback layout, **Grid** (everyone the same size) or **Spotlight** (the speaker or the GM large), and switches back as soon as the GM shares something again. The GM sets the fallback in the cockpit (a per-game default, changeable during the session). In the GM's words: "if not sharing Excalidraw or shared screen, automatically move to a grid view with every player, or to spotlight; all of this should be set up in the GM cockpit."
+  - *Why:* an empty board in the middle of the screen wastes the best space during table talk; switching automatically removes one more thing the GM has to remember mid-scene (principle 14, plug and play); the GM decides which fallback fits the group, so it is a setting and not hard-coded.
+  - *Why both at once:* the GM sometimes needs a map on the board while showing a PDF or website from a shared screen; making them exclusive would force constant switching.
+  - A player's own layout override (above) still wins for that player. **Proposed:** the "Players see" switch becomes two toggles (Board, Screen) plus the fallback choice, instead of a single choice.
+- Sketch: [mockups/](mockups/README.md), board 6 and the "Players see" bar on board 3.
 
 ### 7.13 GM side layout — **Proposed**
 
@@ -715,6 +720,8 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-15 | **The centre of the table follows what the GM shares:** board, screen, or both side by side, always the biggest thing; when nothing is shared, automatic switch to a fallback layout (Grid or Spotlight) chosen by the GM in the cockpit, per game and changeable during the session. | GM's request; an empty board wastes the best screen space during talk; automatic switching is one less thing to remember mid-scene; the fallback differs by group, so it is a setting. Both at once because a map and a PDF or website are often needed together. | The "Players see" switch becomes toggles plus a fallback setting; more layout cases to build and test. | §7.5, §7.13a |
+| 2026-12-15 | **Character sheet template per game** in the game's settings, empty by default; new sheets start as a copy; later template changes don't touch existing sheets. | GM's idea; each game tracks different things; same starting structure for every player without a fixed game system. | One more field in game settings. | §7.11a, §5.10 |
 | 2026-12-15 | **Character sheets:** one Markdown file per character with tables, no fixed format; a player opens and edits only their own, the GM opens and edits all; GM notes per character never sent to the player; stored with the game on the GM side; a plugin. Simultaneous edits and sharing sheets between players left open. | GM's request; the GM uses no particular game system, so a fixed sheet would not fit; Markdown is free-form and readable; same storage rule as player settings; hidden notes follow "private by never sending". | Markdown tables are fiddly for some players (helpers proposed); the GM's page must be online to save. | §7.11a |
 | 2026-12-15 | **Use VDO.Ninja's hosted signalling, STUN and TURN;** self-hosted signalling kept as the fallback; manual code exchange rejected. | The GM doesn't want to worry about networking; nothing to run; same dependency as today; the servers only introduce peers and never see game state. Manual codes would break plug-and-play. | Rate limits, ~80 connections/room, VDO.Ninja's terms; a change there means moving to self-hosting. | §5.2 |
 | 2026-12-15 | **Write down reasons with every decision.** | The GM's request: a decision without its reason cannot be revisited safely. | Longer documents. | Principle 15 |
@@ -756,4 +763,5 @@ Every decision with its reasons, newest first. Where a section gives more detail
 - **Plugins** can be switched on and off by the GM; dice library proposed (§5.9, §7.7).
 - **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
 - **Character sheets** added: Markdown per character, own sheet for players, all sheets for the GM, hidden GM notes (§7.11a).
+- **Sheet template per game** and **automatic layouts** (the centre follows what the GM shares; Grid or Spotlight when nothing is shared) (§7.11a, §7.13a).
 - **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).

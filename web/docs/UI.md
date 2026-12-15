@@ -99,7 +99,7 @@ What a player sees after opening their personal link (§7.1, principle 14).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│ SAMOSBOR 2 · session 14      Players see: (•) Board ( ) Stage ( ) Screen ( ) Faces│
+│ SAMOSBOR 2 · session 14   Share: [x] Board [ ] Screen  · nothing shared → Grid ▾│
 │                                                   [Share screen] [Music source ▾] │
 ├──────────────────────────────────────────────────────────────────┬──────────────┤
 │ [Tavern] [Map*] [Suspects] [+]   [scratch: players may draw ☐]  ⧉│ PEOPLE      ⧉│
@@ -123,7 +123,7 @@ What a player sees after opening their personal link (§7.1, principle 14).
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **"Players see" switch at the top** (§7.5, §7.13). *Why:* deciding what players look at is the GM's most frequent action; it must be one click and always visible.
+- **"Share" toggles at the top** (§7.5, §7.13a), revised 2026-12-15: Board and Screen can each be on, or both (side by side in the centre); when both are off the table switches to the fallback layout picked next to them (Grid or Spotlight). *Why:* deciding what players look at is the GM's most frequent action; it must be one click and always visible, and an empty board should never take the middle of the screen.
 - **What the GM sees ≠ what players see**: the GM can prepare the next tab while players still look at the current one (`*` marks the live tab). *Why:* scenario C, prepared tabs; no awkward "watch me set this up".
 - **Board editor in the centre** with full tools; players get view-only or the scratch tab (§7.3, open).
 - **People panel** with connection quality bars and host controls (mute, kick) (§5.10 GM global settings, §7.13). `○` = camera off, `◌` = invited but not connected.
@@ -174,6 +174,8 @@ Example layout for two screens. Each box is a separate window; the layout is rem
 │     Room: ●●●●●●●● (stored in the game folder)                         │
 │     Plugins: [x] Dice [x] Chat [x] Board [x] Music [ ] Notes [ ] LLM   │
 │     Defaults: players = Talk · GM = GM · music = Music                 │
+│     Character sheet template: [Edit template]  (Markdown, per game)    │
+│     Nothing shared → [Grid ▾]                                          │
 │                                                                        │
 │     PLAYERS                       link                                 │
 │     Ivan     🖼  Talk             [Copy link] [New link]               │
@@ -192,6 +194,7 @@ Example layout for two screens. Each box is a separate window; the layout is rem
 - **Guests** (added 2026-12-15): *Create guest link* with "joins as" (player or watch only) and "valid" (this session or until revoked); each guest link can be copied or revoked. Guests are approved by the GM at the door.
 - **[New link]** replaces one player's link without changing anyone else's (§12 gap: revoking one link).
 - Player records (name, avatar, preset) are **edited here or by the player**, and stored with the game (§5.10).
+- **Character sheet template** per game (§7.11a): new sheets start from it. *Why:* each game tracks different things.
 - **Plugins switched per game** (§5.9). *Why per game:* a campaign without LLM use never loads it.
 - Watch-only links for OBS and spectators come from the same place (§7.10).
 
@@ -237,9 +240,11 @@ Example layout for two screens. Each box is a separate window; the layout is rem
 
 Four built-in layouts: **Board + strip** (default), **Spotlight**, **Grid**, **Side by side**. The GM picks one for the table (Layout menu next to "Players see"); each player can override it for themselves (Layout menu in their top bar, "Follow GM" by default); the GM can lock it for a scene. See mockup board 6. Why: different moments (art, monologue, table talk) and different screens need different layouts.
 
+**Automatic (2026-12-15):** whatever the GM shares (board, screen or both) takes the centre; when nothing is shared the table moves to Grid or Spotlight, as set in the cockpit, and moves back when the GM shares again. Why: no empty board during talk, and nothing to switch by hand.
+
 ## 6d. Character sheets (added 2026-12-15)
 
-A player presses **My character** in the footer and gets their own sheet: Markdown with tables, in Read, Split or Edit view. The GM gets the same screen with a list of all characters on the left and a **GM notes** box under each sheet that the player never receives. It can be popped out to another monitor. See mockup board 7. Why: the GM plays without a fixed game system, so the sheet is free-form text; tables cover stats and inventory; the list and hidden notes are what the GM needs during play.
+A player presses **My character** in the footer and gets their own sheet: Markdown with tables, in Read, Split or Edit view. The GM gets the same screen with a list of all characters on the left and a **GM notes** box under each sheet that the player never receives. It can be popped out to another monitor. New sheets start from the game's template (set on the Games screen). See mockup board 7. Why: the GM plays without a fixed game system, so the sheet is free-form text; tables cover stats and inventory; the list and hidden notes are what the GM needs during play.
 
 ## 7. Open UI questions
 
