@@ -64,6 +64,27 @@
       "w": 1440,
       "x": 2700,
       "y": 1300
+    },
+    "PlayerV2.dc.html": {
+      "h": 900,
+      "title": "Player · 2b · Player page v2 (proposal)",
+      "w": 1440,
+      "x": 4080,
+      "y": 0
+    },
+    "PlayerChat.dc.html": {
+      "h": 900,
+      "title": "Player · 2c · Chat tab: who to send to",
+      "w": 420,
+      "x": 5600,
+      "y": 0
+    },
+    "PlayerCollapsed.dc.html": {
+      "h": 900,
+      "title": "Player · 2d · Side panel collapsed to icons",
+      "w": 1440,
+      "x": 6100,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -74,7 +95,25 @@
   "launch": {
     "view": "canvas"
   },
+  "noteOrder": [
+    "intro",
+    "player",
+    "gm",
+    "common"
+  ],
   "notes": {
+    "common": {
+      "text": "COMMON VIEWS: shared by both sides (table layouts everyone uses; watch-only page for OBS, spectators and the GM's player view).",
+      "w": 520,
+      "x": 0,
+      "y": 2300
+    },
+    "gm": {
+      "text": "GM VIEWS: only the GM sees these (cockpit, games and links, all sheets, settings).",
+      "w": 520,
+      "x": 0,
+      "y": 1000
+    },
     "intro": {
       "text": "UX sketch, not a working app. Fake content. Dark theme, board-first layout. Each frame: one screen from web/docs/UI.md.",
       "w": 520,
@@ -86,23 +125,14 @@
       "w": 520,
       "x": 0,
       "y": -320
-    },
-    "gm": {
-      "text": "GM VIEWS: only the GM sees these (cockpit, games and links, all sheets, settings).",
-      "w": 520,
-      "x": 0,
-      "y": 1000
-    },
-    "common": {
-      "text": "COMMON VIEWS: shared by both sides (table layouts everyone uses; watch-only page for OBS, spectators and the GM's player view).",
-      "w": 520,
-      "x": 0,
-      "y": 2300
     }
   },
   "order": [
     "Join.dc.html",
     "Main.dc.html",
+    "PlayerV2.dc.html",
+    "PlayerCollapsed.dc.html",
+    "PlayerChat.dc.html",
     "PlayerSheet.dc.html",
     "GM.dc.html",
     "Games.dc.html",

@@ -335,7 +335,7 @@ The GM asked (2026-12-15) to create and store **games**, with **sessions** insid
 
 *Why:* the GM runs several campaigns (Samosbor, Frostpunk) with different players and setups, and players should keep the same link for the whole campaign, so nothing about a game should be re-entered each session. The launcher models the same idea with one private preset file per game (launcher PRD §17.3), but the web app keeps its own game files (see "Not connected to the launcher" below).
 
-**Session — Open (GM: "dunno").** A dated entry inside a game. Proposed content: its own **board file(s)** (Excalidraw scenes prepared for that session, plus what was drawn during it), the session's chat and roll log, and notes such as the tracks played. *Why it might be worth having:* prepared scenes per session ("Tavern", "Map", "Suspects", scenario C) and a record of what happened, for recaps and video editing. *Why it might not:* it adds a layer the GM must manage; game-level board tabs may be enough. Questions for the GM: is a session just "a set of board tabs plus a log", or more? Are boards copied from the game into each session, or shared?
+**Session — Open (GM: "dunno"); partly decided 2026-12-15: each session has its own, unique title.** The top bar shows the game's name and the session's title, for example "SAMOSBOR 2 · Session 14: The Knock Below the Stairs" (UI.md §2c). *Why (GM):* the game name alone does not say which evening this is; a session title helps players orient and labels the session's log and recordings (§7.6a, §7.10). A dated entry inside a game. Proposed content: its own **board file(s)** (Excalidraw scenes prepared for that session, plus what was drawn during it), the session's chat and roll log, and notes such as the tracks played. *Why it might be worth having:* prepared scenes per session ("Tavern", "Map", "Suspects", scenario C) and a record of what happened, for recaps and video editing. *Why it might not:* it adds a layer the GM must manage; game-level board tabs may be enough. Questions for the GM: is a session just "a set of board tabs plus a log", or more? Are boards copied from the game into each session, or shared?
 
 **GM global settings — Decided as a requirement.** Settings that apply to every game, kept on the GM's machine: devices (camera, microphone, speakers), the GM's own default preset, the plugin list and their settings (LLM keys, notes vault location), window layout across screens (§5.8), and host-level controls in the spirit of VDO.Ninja's director page: who may share screen, mute or remove a player, whether players may draw (§7.3), whether "GM rolled in secret" notices are shown (§7.7). *Why:* VDO.Ninja's host settings are what the GM uses today to control the room; the app needs the same controls in its own UI because there is no director page in the SDK model (§14). Private values (keys, passwords) never go into the repository.
 
@@ -414,7 +414,7 @@ Only two things stay in the **player's own browser**:
 - *Why dice, sheets and notes are core plugins:* useful to most games but not all (some groups roll physical dice; some games have no sheets; notes are GM-only and need a vault). Shipping them with the app keeps setup zero-effort; being plugins keeps them removable and proves the plugin interface on real features.
 - *Why a community tier:* features that need outside services, keys, models or extensions, or that only this GM wants, stay out of what every user installs (principles 2 and 9), and others can write their own without changing the app.
 
-**Plugin interface (what the core gives plugins).** Places to put things (slots): **centre sources** (the board; the core does the board-and-screen split and the Grid/Spotlight fallback, §7.13a), **side panels** (dice log beside chat, sheets, notes), **strip tiles**, **footer buttons**, **a settings page** (board 8); **extra streams** a plugin may publish, with per-player volume handled by the core; **namespaced messages** over the data channel with "GM only" and "signed by the GM" flags; **per-plugin shared state** kept by the GM page and sent to late joiners; **per-plugin storage** in the game file; **hooks into chat** (so dice results can appear in the chat log). *Proposed:* grow the interface from the first core plugins (dice first, then sheets) rather than designing it up front; keep it internal until community plugins actually exist. *Open:* how community plugins are added (a folder of files the GM points the app at, or a URL), and how much they are trusted on a page with camera and microphone access (§5.9 "Loading" currently allows only a fixed list in the repository).
+**Plugin interface (what the core gives plugins).** Places to put things (slots): **centre sources** (the board; the core does the board-and-screen split and the Grid/Spotlight fallback, §7.13a), **side panels** (dice log beside chat, sheets, notes), each with its own **icon in the player's right-hand rail**, in the empty space between the core tabs and Settings, shown only when a plugin uses it (GM, 2026-12-15; UI.md §2c item 13), **strip tiles**, **footer buttons**, **a settings page** (board 8); **extra streams** a plugin may publish, with per-player volume handled by the core; **namespaced messages** over the data channel with "GM only" and "signed by the GM" flags; **per-plugin shared state** kept by the GM page and sent to late joiners; **per-plugin storage** in the game file; **hooks into chat** (so dice results can appear in the chat log). *Proposed:* grow the interface from the first core plugins (dice first, then sheets) rather than designing it up front; keep it internal until community plugins actually exist. *Open:* how community plugins are added (a folder of files the GM points the app at, or a URL), and how much they are trusted on a page with camera and microphone access (§5.9 "Loading" currently allows only a fixed list in the repository).
 
 *Why a small core still matters:* the call is the hardest part and must never break; a broken plugin must not take the table down; cutting a feature should mean switching a plugin off.
 
@@ -445,7 +445,7 @@ The order is the build order (§11).
 - GM notes panel, then editing (§7.11).
 - Voice effects (§7.9).
 - LLM plugins: chat with notes, then listening to the session (§7.12).
-- Session log export (chat, rolls, tracks played, board snapshots).
+- Session replay from the log (§7.6a); the log itself is recorded from the start.
 
 ### 6.3 Out of scope
 
@@ -463,6 +463,7 @@ The order is the build order (§11).
 - **Mute, camera off, leave.** For oneself.
 - **Per-person and per-stream volume.** Each listener can set the volume of each person and of the music for themselves only. *Why:* the GM's wish for music volume; it costs nothing more to offer it for each voice too, and loud and quiet players are a common problem.
 - **GM controls.** The GM can mute a player for everyone or remove them (**Proposed**, needs a "please mute" message that the player's page obeys, since the GM cannot stop another browser's stream).
+- **GM moderation per player — Wanted, for later (GM, 2026-12-15):** the GM can **mute a specific player**, **disable chat for a specific player** (they can read but not write), or both. *Why:* to handle a disruptive or noisy player without removing them from the game. *How (proposed):* a GM-signed message (§7.14) that the player's page obeys: mute stops their microphone and locks the button; chat-off greys out the input with a short "The GM has turned off your chat" line. As a fallback that does not depend on the player's page, every other page also stops playing that player's audio and ignores their chat messages. Both actions go into the session log (§7.6a).
 - **Device selection.** Camera, microphone and speaker choice in settings. Speaker choice depends on the browser (`setSinkId`; **to verify** in Firefox).
 
 ### 7.2 Quality presets — **Decided 2026-12-15 in principle; contents Proposed**
@@ -501,6 +502,14 @@ Rejected:
 - **tldraw.** Has pages built in, but since SDK 4.0 production use needs a licence key; the free hobby key is granted case by case and keeps a "made with tldraw" watermark (<https://tldraw.dev/sdk-features/license-key>). Fails principle 3 (b).
 - **Own editor.** Brush and images are quick, but pan, zoom, move, resize and undo are where the work is; Excalidraw already has them.
 
+**Follow the GM's view — Decided 2026-12-15 (GM: "yes, that's a good thing").**
+- By default every player's board **follows the GM's pan and zoom**.
+- A player who pans or zooms on their own **stops following**; a "↺ Back to GM view" button appears and rejoins in one click.
+- The GM has **"Bring everyone to my view"** in the cockpit, which re-attaches all players at once (as in Owlbear Rodeo and Roll20).
+- "Follow" means **the same area of the board, fitted to each player's screen**, not the same pixels.
+- No on/off setting.
+- *Why:* almost always the GM wants everyone looking at the same place ("look at this room"), but a player should be able to look closer at a detail without asking; the button makes a setting unnecessary; fitting the area matters because players' screens differ from the GM's.
+
 ### 7.4 Stage — **Proposed**
 
 A simpler mode for "show these images now": the GM picks several images and a layout (one large, side by side, grid, one large with small ones). Players see that arrangement full screen. Images can be swapped or hidden one by one.
@@ -518,6 +527,15 @@ A simpler mode for "show these images now": the GM picks several images and a la
 - Plain-text chat for everyone, with links made clickable. Dice results appear in the same log, marked as rolls.
 - **Proposed:** a direct message to the GM (same routing as roll to GM).
 - Recent messages are part of the GM's snapshot, so late joiners see them (scenario J).
+- **Private messages — Decided 2026-12-15 (GM):** a player can message one player, the GM, or everyone (`/w`, `/gm`, the "To" chip; UI.md §2c). **Whether the GM sees private messages between players is a GM setting, off by default** (GM: "no, shouldn't", then "it's a GM setting"). *Why off by default:* players should be able to talk privately as they would at a real table; a GM reading over shoulders changes how people talk. *Why a setting:* some tables want the GM to see everything; that is the group's choice, so players should be told when it is on.
+
+### 7.6a Full session log, for exact replay — **Decided 2026-12-15 (GM)**
+
+- **Everything is saved to a log:** all chat messages (private ones too), every roll (hidden and blind ones too), every interaction (board changes, what was shown or shared and when, who joined and left, sheet and note edits) and every music pick (track, source, start and stop, volume changes on the GM side).
+- *Why (GM's words):* "so you are able to reproduce the game exactly if needed": for recaps, for editing recordings, for settling "what happened" later.
+- **Proposed:** an append-only, timestamped event log in the game folder, one file per session (for example JSON Lines). *Why:* the GM page already sees almost every event as the authority for shared state; append-only is simple and survives a crash; one file per session matches the Session idea (§5.10).
+- **Open:** private player-to-player messages travel directly between players, so the GM page does not see them. To log them, the sender's page would also send a copy to the GM page, which saves it without showing it. That makes their privacy a promise of the UI, not encryption (the same as players' notes). Players may need to be told that everything is logged.
+- **Open:** whether replay means only reading the log, or an actual player that plays the session back (board, chat, music cues) in time.
 - *Why in the app, not left in Discord:* players should not need a second app open (§2.1), and chat and dice share one log.
 
 ### 7.7 Dice — **Decided**

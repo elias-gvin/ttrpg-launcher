@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Player page v2, side panel collapsed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+.n{position:absolute;width:20px;height:20px;border-radius:50%;background:#f2c94c;color:#15161a;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #15161a;z-index:5}
+.rb{width:44px;height:44px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:18px}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex; flex-direction: column; position: relative">
+  <header style="height: 52px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; position: relative">
+    <div style="display: flex; flex-direction: column; line-height: 1.25; min-width: 0">
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #8b8f98">SAMOSBOR 2</span>
+      <span title="Session 14: The Knock Below the Stairs, or Whatever Lies Beneath the Seventh Floor" style="font-size: 15px; font-weight: 600; max-width: 520px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Session 14: The Knock Below the Stairs, or Whatever Lies Beneath the Seventh Floor</span>
+    </div>
+    <div style="flex: 1"></div>
+    <div title="Music: click for volume" style="display: flex; align-items: center; gap: 8px; border: 1px solid #2e313a; border-radius: 18px; padding: 4px 12px 4px 4px; position: relative; color: #c9c7c3; font-size: 13px">
+      <div style="width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg,#3b4a63,#6b4a3a)"></div>
+      <span>♪ Corridor — Dark Ambient</span>
+      <span style="color: #a3a7b0">🔈</span>
+      <span class="n" style="right: -8px; top: -8px">3</span>
+    </div>
+  </header>
+  <div style="flex: 1; display: flex; min-height: 0; gap: 12px; padding: 0 12px">
+    <main style="flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+      <div style="flex: 1; position: relative; border-radius: 12px; background: #ecebe6; overflow: hidden">
+        <svg aria-hidden="true" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid meet" style="position: absolute; inset: 0; width: 100%; height: 100%">
+          <g fill="none" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M120 120 h260 v140 h-260 z"/><path d="M380 190 h120"/><path d="M500 110 h240 v300 h-240 z"/><path d="M620 410 v60"/><path d="M200 260 v120 h180"/>
+            <path d="M560 160 l40 40 M600 160 l-40 40" stroke="#b5452e"/>
+          </g>
+          <g font-family="Inter, sans-serif" font-size="20" fill="#2b2b2b"><text x="190" y="195">Lobby</text><text x="570" y="270">Cellar</text><text x="230" y="410">Stairs, block 7</text></g>
+        </svg>
+        <div style="position: absolute; right: 16px; top: 16px; width: 180px; height: 130px; border-radius: 6px; background: linear-gradient(160deg,#4a3b33,#1f1a17); box-shadow: 0 4px 16px rgba(0,0,0,.35); display: flex; align-items: flex-end; padding: 8px; box-sizing: border-box; color: #f0e6dc; font-size: 12px">art: the Elder</div>
+        <span style="position: absolute; left: 12px; top: 12px; background: rgba(21,22,26,.85); color: #e8e6e3; border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600">Map</span>
+        <button style="position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; background: #15161a; color: #e8e6e3; border: 0; border-radius: 18px; padding: 8px 16px; box-shadow: 0 4px 14px rgba(0,0,0,.3)">↺ Back to GM view</button>
+        <span style="position: absolute; left: 50%; transform: translateX(110px); bottom: 22px; color: #6f737c; font-size: 11px">only after you pan or zoom away</span>
+        <span class="n" style="left: calc(50% - 92px); bottom: 34px">4</span>
+      </div>
+      <div style="display: flex; gap: 8px; height: 118px; flex: none; position: relative">
+        <sc-for list="{{people}}" as="p" hint-placeholder-count="5">
+          <div style="{{p.tile}}">
+            <sc-if value="{{p.avatar}}" hint-placeholder-val="{{false}}"><div style="width: 52px; height: 52px; border-radius: 50%; background: #6b4a3a; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 20px">{{p.initial}}</div></sc-if>
+            <span style="position: absolute; left: 8px; bottom: 6px; font-size: 12px; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px">{{p.label}}</span>
+            <sc-if value="{{p.muted}}" hint-placeholder-val="{{false}}"><span style="position: absolute; right: 8px; bottom: 6px; background: #c0473a; border-radius: 50%; width: 20px; height: 20px; font-size: 11px; display: flex; align-items: center; justify-content: center">🎤</span></sc-if>
+            <span style="{{p.dots}}">⋮</span>
+            <sc-if value="{{p.menu}}" hint-placeholder-val="{{false}}">
+              <div style="position: absolute; right: 6px; bottom: 84px; background: #1b1c21; border: 1px solid #2e313a; border-radius: 8px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; width: 170px; box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 3">
+                <span style="display: flex; color: #a3a7b0"><span style="flex: 1">Volume · Petro</span><b style="color: #e8e6e3">130%</b></span>
+                <input type="range" min="0" max="200" value="130" aria-label="Volume" style="width: 100%; accent-color: #6aa3e8">
+                <span style="display: flex; color: #6f737c; font-size: 10px"><span style="flex: 1">0%</span><span style="flex: 1; text-align: center">100%</span><span>200%</span></span>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+        <span class="n" style="left: 168px; top: -8px">9</span>
+        <span class="n" style="left: 520px; top: -8px">2</span>
+      </div>
+    </main>
+    <nav aria-label="Side panel" style="width: 52px; flex: none; background: #1b1c21; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; position: relative">
+      <span title="Chat" aria-label="Chat" style="position: relative; width: 38px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #a3a7b0; "><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span title="includes a message sent only to you" style="position: absolute; right: -4px; top: -4px; background: #d64535; color: #fff; border-radius: 10px; font-size: 10px; font-weight: 700; padding: 0 5px; line-height: 16px">3</span></span>
+      <span title="Notes" aria-label="Notes" style="position: relative; width: 38px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #a3a7b0; "><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg><span title="new from the GM" style="position: absolute; right: 2px; top: 2px; width: 9px; height: 9px; border-radius: 50%; background: #e0a64a"></span></span>
+      <span style="flex: 1"></span>
+      <span style="width: 28px; border-top: 1px solid #2e313a; margin: 4px 0"></span>
+      <span title="Settings" aria-label="Settings" style="position: relative; width: 38px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #a3a7b0; "><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+      <span class="n" style="left: -14px; top: 8px">12</span>
+    </nav>
+  </div>
+  <footer style="height: 72px; flex: none; display: flex; align-items: center; padding: 0 18px; position: relative">
+    <div style="flex: 1; color: #6f737c; font-size: 12px">Connection status shows here only when something is wrong (“Reconnecting…”)<span class="n" style="position: relative; display: inline-flex; margin-left: 8px">10</span></div>
+    <div style="display: flex; gap: 12px; align-items: center; position: relative">
+      <button class="rb" style="background: #2f323b; color: #e8e6e3" aria-label="Microphone on">🎤</button>
+      <button class="rb" style="background: #c0473a; color: #fff" aria-label="Camera off">📷</button>
+      <button class="rb" style="background: #2f323b; color: #e8e6e3" aria-label="Settings">⚙</button>
+      <button style="background: #c0473a; color: #fff; border: 0; border-radius: 22px; padding: 12px 20px; font-weight: 600">Leave</button>
+      <span class="n" style="left: -12px; top: -8px">1</span>
+    </div>
+    <div style="flex: 1"></div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const base = 'position: relative; flex: 1; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; ';
+    const people = [
+      { label: 'GM', bg: '#3a4458' },
+      { label: 'Ivan', bg: '#46503f', speaking: true },
+      { label: 'You', bg: '#4d3f52', self: true },
+      { label: 'Petro', bg: '#3f4d4d', menu: true },
+      { label: 'Maria', avatar: true, initial: 'M', bg: '#24262d', muted: true },
+    ].map((p) => ({ ...p, dots: 'position: absolute; right: 6px; top: 4px; width: 24px; height: 24px; border-radius: 6px; display: ' + (p.self ? 'none' : 'flex') + '; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: #fff; background: ' + (p.menu ? '#2f323b' : 'rgba(0,0,0,.35)'), tile: base + (p.menu ? 'overflow: visible; ' : '') + 'background: ' + p.bg + (p.speaking ? '; box-shadow: inset 0 0 0 3px #5bd17a' : '') }));
+    const msg = 'font-size: 14px; line-height: 1.4; ';
+    const log = [
+      { who: 'GM', text: 'You hear a knock from below the stairs.' },
+      { who: 'Ivan', text: 'I keep the door shut. Torch ready.' },
+      { who: 'Oksana rolled 2d6+1', text: '4 + 4 + 1 = 9', roll: true },
+      { who: 'Petro made a blind roll', text: 'only the GM sees the result', roll: true, secret: true },
+      { who: 'Petro', text: 'that does not sound good' },
+    ].map((m) => ({ ...m, style: msg + (m.roll ? 'background: #24262d; border-radius: 6px; padding: 8px 10px; ' + (m.secret ? 'color: #a3a7b0; font-style: italic' : 'font-weight: 600; color: #f2c27a') : '') }));
+    return { people, log };
+  }
+}
+</script>
+</body>
+</html>
