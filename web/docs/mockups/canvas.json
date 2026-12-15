@@ -4,66 +4,66 @@
   "boards": {
     "GM.dc.html": {
       "h": 900,
-      "title": "3 · GM command center",
+      "title": "GM · 3 · Command center",
       "w": 1440,
-      "x": 2560,
-      "y": 0
+      "x": 0,
+      "y": 1300
     },
     "Games.dc.html": {
       "h": 900,
-      "title": "4 · GM: games, player and guest links",
+      "title": "GM · 4 · Games, player and guest links",
       "w": 1100,
-      "x": 0,
-      "y": 1020
+      "x": 1520,
+      "y": 1300
     },
     "Join.dc.html": {
       "h": 640,
-      "title": "1 · Player: join screen",
+      "title": "Player · 1 · Join screen",
       "w": 960,
       "x": 0,
       "y": 0
     },
     "Layouts.dc.html": {
       "h": 540,
-      "title": "6 · Table layouts",
+      "title": "Common · 6 · Table layouts",
       "w": 1280,
-      "x": 2540,
-      "y": 1020
+      "x": 0,
+      "y": 2600
     },
     "Main.dc.html": {
       "h": 900,
-      "title": "2 · Player page",
+      "title": "Player · 2 · Player page",
       "w": 1440,
       "x": 1040,
       "y": 0
     },
     "OBS.dc.html": {
       "h": 720,
-      "title": "5 · OBS / spectator view",
+      "title": "Common · 5 · OBS, spectator and player view",
       "w": 1280,
-      "x": 1180,
-      "y": 1020
+      "x": 1360,
+      "y": 2600
     },
     "PlayerSheet.dc.html": {
       "h": 900,
-      "title": "9 · Player: my character sheet",
+      "title": "Player · 9 · My character sheet",
       "w": 1440,
-      "x": 3040,
-      "y": 2040
+      "x": 2560,
+      "y": 0
     },
     "Plugins.dc.html": {
       "h": 900,
-      "title": "8 · GM settings: plugins",
+      "title": "GM · 8 · Settings: plugins",
       "w": 1440,
-      "x": 1520,
-      "y": 2040
+      "x": 4220,
+      "y": 1300
     },
     "Sheet.dc.html": {
       "h": 900,
-      "title": "7 · Character sheets (GM view)",
+      "title": "GM · 7 · Character sheets",
       "w": 1440,
-      "x": 0,
-      "y": 2040
+      "x": 2700,
+      "y": 1300
     }
   },
   "createdOnFiles": {
@@ -79,19 +79,37 @@
       "text": "UX sketch, not a working app. Fake content. Dark theme, board-first layout. Each frame: one screen from web/docs/UI.md.",
       "w": 520,
       "x": 0,
-      "y": -420
+      "y": -640
+    },
+    "player": {
+      "text": "PLAYER VIEWS: what a player sees (join, the table, their own sheet).",
+      "w": 520,
+      "x": 0,
+      "y": -320
+    },
+    "gm": {
+      "text": "GM VIEWS: only the GM sees these (cockpit, games and links, all sheets, settings).",
+      "w": 520,
+      "x": 0,
+      "y": 1000
+    },
+    "common": {
+      "text": "COMMON VIEWS: shared by both sides (table layouts everyone uses; watch-only page for OBS, spectators and the GM's player view).",
+      "w": 520,
+      "x": 0,
+      "y": 2300
     }
   },
   "order": [
-    "Main.dc.html",
     "Join.dc.html",
+    "Main.dc.html",
+    "PlayerSheet.dc.html",
     "GM.dc.html",
     "Games.dc.html",
-    "OBS.dc.html",
-    "Layouts.dc.html",
     "Sheet.dc.html",
     "Plugins.dc.html",
-    "PlayerSheet.dc.html"
+    "Layouts.dc.html",
+    "OBS.dc.html"
   ],
   "pages": [],
   "title": "TTRPG web table — UX mockup"

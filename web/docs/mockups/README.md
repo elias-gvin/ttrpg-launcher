@@ -8,12 +8,17 @@ Static UX sketches with fake content, made 2026-12-15 to see the layout before a
 
 | File | Screen |
 |---|---|
-| `Join.dc.html` | 1 · Player: join screen |
+| **Player views** | |
+| `Join.dc.html` | 1 · Join screen |
 | `Main.dc.html` | 2 · Player page |
+| `PlayerSheet.dc.html` | 9 · My character sheet |
+| **GM views** | |
 | `GM.dc.html` | 3 · GM command center |
-| `Games.dc.html` | 4 · GM: games, player and guest links |
-| `OBS.dc.html` | 5 · OBS / spectator view |
-| `Layouts.dc.html` | 6 · Table layouts |
+| `Games.dc.html` | 4 · Games, player and guest links |
 | `Sheet.dc.html` | 7 · Character sheets (GM view) |
 | `Plugins.dc.html` | 8 · GM settings: plugins |
-| `PlayerSheet.dc.html` | 9 · Player: my character sheet |
+| **Common views** (both sides) | |
+| `Layouts.dc.html` | 6 · Table layouts |
+| `OBS.dc.html` | 5 · Watch-only page: OBS, spectators, the GM's player view |
+
+Board numbers are kept as they were so that references in UI.md and PRD.md still match; the canvas groups them in three rows.
