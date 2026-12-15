@@ -698,6 +698,13 @@ Raised by the VTT UI research (web/docs/research/vtt-ui-survey.md): most virtual
 - *Decision (GM, 2026-12-15):* "Ye, don't need that for now. Mb a plugin, really."
 - *Why:* the GM plays no fixed game system, so there is no initiative rule to automate; the table does not need it today; as a plugin it can be added later through the slots of §5.11 (a side panel and a highlight on strip tiles) without touching the core.
 
+### 7.16 Handouts to one player — **Open idea 2026-12-15, not decided**
+
+Raised by the VTT UI research (web/docs/research/vtt-ui-survey.md): many virtual tabletops let the GM send a handout (an image, a letter, a note) to one player or a few, not the whole table. The GM: "Ok. That's interesting feature. Dunno about it yet."
+- *Possible shape if wanted:* from the GM side, "Send to…" on an image or note, picking players; it opens on their page (for example in the right-hand panel) and only they receive it, the same targeted messages as roll-to-GM. It would fit the notes or sheets plugin, or a small plugin of its own.
+- *Why it is interesting:* secret information for one character (a letter only they can read, a vision) is a common table moment, and today it means a private Discord message.
+- *Not decided:* whether it is wanted, and where it lives. No decision-log row until the GM decides.
+
 ## 8. Non-functional requirements
 
 - **Latency:** board, chat and dice updates visible to others within about a second.
