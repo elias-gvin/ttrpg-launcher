@@ -330,6 +330,15 @@ The GM asked (2026-12-15) to create and store **games**, with **sessions** insid
 
 **GM global settings — Decided as a requirement.** Settings that apply to every game, kept on the GM's machine: devices (camera, microphone, speakers), the GM's own default preset, the plugin list and their settings (LLM keys, notes vault location), window layout across screens (§5.8), and host-level controls in the spirit of VDO.Ninja's director page: who may share screen, mute or remove a player, whether players may draw (§7.3), whether "GM rolled in secret" notices are shown (§7.7). *Why:* VDO.Ninja's host settings are what the GM uses today to control the room; the app needs the same controls in its own UI because there is no director page in the SDK model (§14). Private values (keys, passwords) never go into the repository.
 
+**Player settings — Decided as a requirement 2026-12-15.** Each player has a few settings of their own, kept small (principle 14):
+
+- **display name** (pre-filled from the link if the GM set one, editable);
+- **avatar image** shown when the camera is off (§7.1);
+- **basic audio and video:** camera, microphone and speaker choice, camera and microphone on or off at join, and a quality preset from the built-in list (§7.2), for example Low bandwidth on a weak connection;
+- their own **volume levels** for each person and for the music (§7.1).
+
+**Stored in the player's own browser** (local storage), so they persist between sessions with no server and no account. *Why:* the GM asked for small player settings (2026-12-15); the browser is the only place a serverless app can keep a player's data, and it needs no sign-up. *Accepted cost:* settings are per browser and device; a player on a new laptop or after clearing site data starts again from defaults (and re-picks the avatar). The GM's settings in the game (§5.10 above) set the defaults; the player's own choices win on their side. The GM can still override for everyone where it matters for the table (for example forcing audio only in a host setting).
+
 **Where it is stored — Open.** There is no server (principle 2), so games and sessions live on the GM's machine. Options:
 
 | Option | For | Against |
@@ -591,6 +600,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
 | 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
 | 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
+| 2026-12-15 | **Small player settings** (name, avatar, devices, preset, volumes) kept in the player's browser. | The GM asked for them; the browser is the only serverless place for player data; no accounts. | Per browser; lost on a new device or when site data is cleared. | §5.10 |
 | 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |
 | 2026-12-15 | **Plugin system decided; the GM turns each plugin on or off** (LLM, notes, dice and others). | The GM wants to run only what a session needs ("turn on/off my own LLM plugins, plugins for my notes, plugins for dice-bot"); advanced features must not touch the core; fewer active moving parts. | A small registration interface from early on; every plugin must cope with being off. | §5.9 |
 | 2026-12-15 | **Shape confirmed by the GM:** SDK for chat, video and audio; plugins for features; embedded Excalidraw for art and as a player playground. | Matches the PRD's architecture; confirmed in the GM's own words. | | §5.1, §5.9, §7.3 |
@@ -610,7 +620,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 - **Music** goes out as its own stream captured from the GM's tab, not through a second VDO.Ninja link (§7.8).
 - **Recording view** is now §7.10 and covers per-person output too.
 - **Build order** starts with the call and moves the board to step 6 (§11).
-- **Games, sessions and GM global settings** added (§5.10).
+- **Games, sessions, GM global settings and player settings** added (§5.10).
 - **Plugins** can be switched on and off by the GM; dice library proposed (§5.9, §7.7).
 - **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
 - **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).
