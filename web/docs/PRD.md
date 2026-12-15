@@ -324,7 +324,7 @@ The GM asked (2026-12-15) to create and store **games**, with **sessions** insid
 - **per-game settings**: default presets for players and the GM (§7.2), which plugins are on (§5.9), music defaults, the OBS layout;
 - the game's **boards** that outlive a single session (maps, recurring art), and a pointer to the campaign's notes folder in the vault (§5.6).
 
-*Why:* the GM runs several campaigns (Samosbor, Frostpunk) with different players and setups, and players should keep the same link for the whole campaign, so nothing about a game should be re-entered each session. The launcher already models exactly this as one private preset file per game (launcher PRD §17.3).
+*Why:* the GM runs several campaigns (Samosbor, Frostpunk) with different players and setups, and players should keep the same link for the whole campaign, so nothing about a game should be re-entered each session. The launcher models the same idea with one private preset file per game (launcher PRD §17.3), but the web app keeps its own game files (see "Not connected to the launcher" below).
 
 **Session — Open (GM: "dunno").** A dated entry inside a game. Proposed content: its own **board file(s)** (Excalidraw scenes prepared for that session, plus what was drawn during it), the session's chat and roll log, and notes such as the tracks played. *Why it might be worth having:* prepared scenes per session ("Tavern", "Map", "Suspects", scenario C) and a record of what happened, for recaps and video editing. *Why it might not:* it adds a layer the GM must manage; game-level board tabs may be enough. Questions for the GM: is a session just "a set of board tabs plus a log", or more? Are boards copied from the game into each session, or shared?
 
@@ -353,9 +353,11 @@ Only two things stay in the **player's own browser**:
 | **A. GM's browser storage** (IndexedDB) | Nothing to set up. | Tied to one browser profile; lost if cleared; hard to back up or move between machines. |
 | **B. A folder on disk**, opened once through the File System Access API and remembered (as for the vault, §5.6): one folder per game, JSON settings, `.excalidraw` board files | Plain files: easy to back up, sync, version with git, and open in Excalidraw itself. | Chromium only (the GM side already is); one permission prompt the first time. |
 | **C. Inside the Obsidian vault** (B, with the folder in the vault) | Games, boards and notes in one place; the Obsidian Excalidraw plugin can open the boards. | Mixes app data into notes; vault sync carries it everywhere. |
-| **D. The launcher's private presets repository** (`presets/`, TOML) | Already holds games, player links and room settings; already private and under git. | TOML is the launcher's format; the browser would need to read it (possible through option B) and both tools would write the same files. |
+| ~~**D. The launcher's private presets repository**~~ (`presets/`, TOML) | Already holds games, player links and room settings; already private and under git. | **Ruled out 2026-12-15:** the web app and the launcher are not connected (below). |
 
-*Leaning, not decided:* **B**, with the game folder able to sit inside the presets repository or the vault, and the web app **reading the launcher's game preset for the room and player list** rather than keeping a second copy. *Why:* one source of truth for links and passwords (they are already private there, launcher PRD §17.3), plain files the GM can back up and version, and the boards stay ordinary Excalidraw files. **Open:** whether the launcher's TOML stays the source for players and links, or the web app's game file replaces it.
+*Leaning, not decided:* **B**, a folder on disk (which may sit inside the vault, option C). *Why:* plain files the GM can back up, sync and version with git; boards stay ordinary Excalidraw files; no dependence on one browser profile. The folder holds room passwords, so it must stay private and out of this repository, like the launcher's presets.
+
+**Not connected to the launcher — Decided 2026-12-15.** The web app has its **own game files** and does not read the launcher's presets; the GM has "no such plans" to connect the two tools for now. *Why:* the two tools stay independent, so either can change or be dropped without breaking the other, and the web app needs no TOML reader or knowledge of the launcher's layout (principle 4). *Accepted cost:* while both tools are used, a game's room and player links exist in two places and must be kept in step by hand. **Revisit if** the GM keeps using both and the duplication becomes annoying.
 
 **Player links from a game.** The GM side generates each player's link from the game (room, password, player ID, optional preset) and copies it, like the launcher's invitations. The link stays the same for the whole game unless the GM regenerates it (for example to remove a player).
 
@@ -540,9 +542,10 @@ Board editor in the centre with its tab bar; on the side: what players currently
 ## 9. Relationship to the launcher
 
 - Same repository, separate folders: `launcher/` and `web/`.
-- The launcher can treat the GM side as one of the pages a game opens, and its invitations can carry player-page links in place of plain VDO.Ninja links. No launcher changes are needed for that: links are used exactly as written.
+- **Not connected, for now (decided 2026-12-15, §5.10).** The web app keeps its own games and does not read the launcher's presets; the launcher knows nothing about the web app. *Why:* the GM has no plans to connect them; independent tools can each change or be dropped on their own.
+- Used side by side, nothing stops the GM from listing the GM side as one of the pages a launcher game opens, or putting player-page links into launcher invitations: the launcher uses links exactly as written. That is manual configuration, not integration.
 - OBS scenes change from one VDO.Ninja scene link to the combined view and, if wanted, per-person sources (§7.10). The launcher still only selects scenes by name.
-- Game presets stay private and are not shared with the web tool's code.
+- Both tools' game data (launcher presets, web app game folders) stay private and out of the repository.
 - The launcher's "music page" and "screen-share page" entries become unnecessary once the web tool is in use (§7.5, §7.8).
 
 ## 10. Risks and things to verify first
@@ -589,8 +592,7 @@ Each step is usable on its own and is tried before the next.
 - Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.9).
 - Which LLM and transcription setup, if any (§7.12).
 - What a session is inside a game, and whether boards belong to the game, the session, or both (§5.10).
-- Where games, sessions and settings are stored: browser storage, a folder on disk, the vault, or the launcher's presets repository (§5.10).
-- Whether the launcher's game presets stay the source of player links and room settings for the web app (§5.10).
+- Where games, sessions and settings are stored: browser storage, a folder on disk, or the vault (§5.10).
 - Best way to get separate per-person recordings in OBS (§7.10).
 
 ## 13. Decision log
@@ -607,6 +609,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
 | 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
 | 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
+| 2026-12-15 | **Web app and launcher not connected;** the web app has its own game files and does not read the launcher's presets. | The GM has no plans to connect them; each tool can change or be dropped independently; no TOML reader in the web app. | Room and player links duplicated by hand while both are used. | §5.10, §9 |
 | 2026-12-15 | **Player settings** (name, avatar, preset, start muted or with camera off) **saved on the GM's side in the game**, synced over the data channel; only device choices and personal volumes stay in the player's browser. Revised the same day from "all in the player's browser". | The GM didn't like settings living only in the player's browser; settings then survive a new device or cleared data; the game is the one description of the table; device IDs are only meaningful on one machine. | The GM's page must be online to save a change; avatars enlarge the game folder. | §5.10 |
 | 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |
 | 2026-12-15 | **Plugin system decided; the GM turns each plugin on or off** (LLM, notes, dice and others). | The GM wants to run only what a session needs ("turn on/off my own LLM plugins, plugins for my notes, plugins for dice-bot"); advanced features must not touch the core; fewer active moving parts. | A small registration interface from early on; every plugin must cope with being off. | §5.9 |
