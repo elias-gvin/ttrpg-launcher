@@ -691,6 +691,12 @@ Board editor in the centre with its tab bar; on the side: what players currently
   - *Accepted costs:* slightly longer player links; regenerating the key (for example if the GM's game folder leaks) means sending everyone new links.
   - *Not covered:* players can still fake their own rolls (§7.7, accepted) or post as another player in chat; per-player signing could follow the same pattern if it ever matters.
 
+### 7.15 Turn order — **Deferred 2026-12-15; a possible plugin later, not core**
+
+Raised by the VTT UI research (web/docs/research/vtt-ui-survey.md): most virtual tabletops have a turn order / initiative tracker. Proposed shape if built: a list the GM drags into order, and an "it's your turn" highlight on that person's video tile.
+- *Decision (GM, 2026-12-15):* "Ye, don't need that for now. Mb a plugin, really."
+- *Why:* the GM plays no fixed game system, so there is no initiative rule to automate; the table does not need it today; as a plugin it can be added later through the slots of §5.11 (a side panel and a highlight on strip tiles) without touching the core.
+
 ## 8. Non-functional requirements
 
 - **Latency:** board, chat and dice updates visible to others within about a second.
@@ -773,6 +779,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-15 | **Turn order deferred;** possibly a plugin later (draggable list plus a highlight on the active person's tile), not core. | GM: "don't need that for now. Mb a plugin"; no fixed game system means no initiative rules to automate; the plugin slots can carry it later. | | §7.15 |
 | 2026-12-15 | **Three tiers:** core = call (video, audio, screen share), chat, music, stage shell, game file, plugin host; core plugins = dice, character sheets, notes (and the board, to confirm); community plugins = LLM and everything else. Replaces the same-day proposal that made chat and music plugins. | The GM's decision: chat, music and streaming are what every session uses; dice, sheets and notes are common but optional; anything needing outside services or specific to one GM stays out of what everyone installs. | Core grows to ~7–9k lines; adding community plugins needs a loading and trust model (open). | §5.11 |
 | 2026-12-15 | ~~**Compact core, everything else as plugins** (proposed)~~ *Superseded the same day by the three tiers above:* core = call, stage shell with slots, message bus, GM-authority state, game file, plugin host (about 5–7k lines of a 15–25k total guess). Chat, dice, screen share, music, board, sheets, notes and LLM are plugins. Plugin interface grown from the first plugins, kept internal. | GM asked how big this is and to move complexity to plugins; a small core can be made solid; features can be cut by disabling a plugin; the GM's own plugins use the same interface; a broken plugin can't break the call. | Designing the slot interface; slightly more code than hard-wiring the first features. | §5.11 |
 | 2026-12-15 | **Plugins screen in GM settings** (proposed): every plugin with description, where it runs, built in or own, installed switch, default for new games and its own settings; per-game and per-session switches stay on the Games screen and in the cockpit. | GM asked for a plugin view; one place to manage everything; "available", "this game" and "right now" are different needs. | Three switch levels to explain in the UI. | §5.9 |
