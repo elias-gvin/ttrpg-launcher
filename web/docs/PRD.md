@@ -666,6 +666,7 @@ Two separate plugins, both GM only, both off by default. They illustrate that bi
   - *Why:* an empty board in the middle of the screen wastes the best space during table talk; switching automatically removes one more thing the GM has to remember mid-scene (principle 14, plug and play); the GM decides which fallback fits the group, so it is a setting and not hard-coded.
   - *Why both at once:* the GM sometimes needs a map on the board while showing a PDF or website from a shared screen; making them exclusive would force constant switching.
   - A player's own layout override (above) still wins for that player. **Proposed:** the "Players see" switch becomes two toggles (Board, Screen) plus the fallback choice, instead of a single choice.
+- **Rejected 2026-12-15: a "clean scene" view** (a player hides all controls, chat and panels around the scene, as several virtual tabletops offer; raised by the VTT UI research, web/docs/research/vtt-ui-survey.md). *Why (GM):* "I want to make my UI simple enough so this is not needed." The answer to clutter is a simpler default screen, not a mode to escape it; one less mode to build and explain.
 - Sketch: [mockups/](mockups/README.md), board 6 and the "Players see" bar on board 3.
 
 ### 7.13 GM side layout — **Proposed**
@@ -787,6 +788,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-15 | **Clean scene view rejected** (no player mode that hides all UI around the scene). | GM: the UI should be simple enough that it isn't needed; fix clutter in the default screen instead of adding a mode. | If the screen does get cluttered, the fix has to come from simplifying it. | §7.13a |
 | 2026-12-15 | **Blind rolls** in the dice plugin: a player asks for a roll, the GM's page rolls it, only the GM sees the result, Reveal later. | GM's decision; common for perception-type checks; nearly free next to hidden GM rolls and roll-to-GM; rolling on the GM side means the result never reaches the player's browser. | One more roll mode in the dice box. | §7.7 |
 | 2026-12-15 | **Turn order deferred;** possibly a plugin later (draggable list plus a highlight on the active person's tile), not core. | GM: "don't need that for now. Mb a plugin"; no fixed game system means no initiative rules to automate; the plugin slots can carry it later. | | §7.15 |
 | 2026-12-15 | **Three tiers:** core = call (video, audio, screen share), chat, music, stage shell, game file, plugin host; core plugins = dice, character sheets, notes (and the board, to confirm); community plugins = LLM and everything else. Replaces the same-day proposal that made chat and music plugins. | The GM's decision: chat, music and streaming are what every session uses; dice, sheets and notes are common but optional; anything needing outside services or specific to one GM stays out of what everyone installs. | Core grows to ~7–9k lines; adding community plugins needs a loading and trust model (open). | §5.11 |
