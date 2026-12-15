@@ -43,6 +43,13 @@
       "w": 1280,
       "x": 2540,
       "y": 1020
+    },
+    "Sheet.dc.html": {
+      "h": 900,
+      "title": "7 · Character sheets (GM view)",
+      "w": 1440,
+      "x": 0,
+      "y": 2040
     }
   },
   "createdOnFiles": {
@@ -67,7 +74,8 @@
     "GM.dc.html",
     "Games.dc.html",
     "OBS.dc.html",
-    "Layouts.dc.html"
+    "Layouts.dc.html",
+    "Sheet.dc.html"
   ],
   "pages": [],
   "title": "TTRPG web table — UX mockup"

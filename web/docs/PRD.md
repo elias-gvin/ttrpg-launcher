@@ -578,6 +578,18 @@ The GM wants to stream everything to OBS as **one combined stream** or as **sepa
 - **View.** The notes panel of §5.6: reads the Obsidian vault, renders wikilinks, embeds, callouts, search, "open in Obsidian". GM only; nothing is sent to players unless the GM sends an image or text to the board.
 - **Edit — Open (GM's wish, 2026-12-15: "maybe even see their markdown notes and edit them").** v0.1 made the panel read-only on purpose so that Obsidian is the only program writing the files. Editing in the app means two programs can write the same file; Obsidian reloads changed files, but a note open and edited in both at once can lose changes. *Proposed if wanted:* simple edits (append to a session log note, tick a checkbox, quick fixes) written through the File System Access API, with a check that the file has not changed since it was read. Full editing stays in Obsidian.
 
+### 7.11a Character sheets — **Decided 2026-12-15 as a requirement (GM: "every player can open their char, GM should be able to open chars of each player"); details Proposed**
+
+- **One Markdown file per player character, with tables, no fixed format.** Headings, lists and GitHub-style tables, nothing more. *Why:* the GM uses no particular game system, so any fixed sheet (stats, skills, slots) would be wrong for some game; Markdown is free-form, readable as plain text, and tables cover the usual "stats / inventory" shape.
+- **Who can open what.** A player opens and edits **only their own** sheet ("My character" in the player page footer). The GM opens and edits **every** sheet, with a list of characters on the left. *Why:* the GM's request; a player's sheet is their own space, the GM needs to see all of them during play.
+- **GM notes per character, hidden from the player.** A separate text field under each sheet, stored apart from the sheet and **never sent to that player**. *Why:* the GM often knows things about a character the player doesn't (secrets, consequences waiting); same rule as hidden GM rolls (§7.7): private by never sending.
+- **Stored with the game on the GM side** (§5.10), like player settings; sent to the player over the data channel when they open it, saved back when they change it. **Proposed:** as plain `.md` files in the game folder if folder storage is chosen, so the GM can also open them in Obsidian. *Why:* one place for everything about a game; survives a new device or cleared browser data on the player's side; plain files stay readable without the app.
+- **Views: Edit, Split, Read.** Split shows the Markdown source and the rendered sheet side by side; Read is the default for players during play. Rendering reuses the notes panel's Markdown renderer (§7.11). **Proposed:** an "Insert table" button and simple row helpers, because typing Markdown tables by hand is fiddly for players who don't know Markdown.
+- **Can be popped out** into its own window (§5.8), so the GM can keep sheets on a second monitor.
+- **Open:** what happens when the player and the GM edit the same sheet at once. *Proposed for the first version:* the GM's page saves whichever change arrives last and tells the other side "changed by Oksana, reload?"; live shared editing later if it turns out to be needed. Also open: whether players can see each other's sheets (default **no**; the GM could mark a sheet public).
+- **Delivered as a plugin** (§5.9), on by default for new games. *Why:* some games don't use sheets at all; the GM can switch it off and nothing in the core depends on it.
+- Sketch: [mockups/](mockups/README.md), board 7 (GM view; the player sees the same without the list and the GM notes).
+
 ### 7.12 LLM plugins — **Optional, later; Proposed as GM-side plugins**
 
 Two separate plugins, both GM only, both off by default. They illustrate that big features fit the plugin system without touching the core (§5.9).
@@ -703,6 +715,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-15 | **Character sheets:** one Markdown file per character with tables, no fixed format; a player opens and edits only their own, the GM opens and edits all; GM notes per character never sent to the player; stored with the game on the GM side; a plugin. Simultaneous edits and sharing sheets between players left open. | GM's request; the GM uses no particular game system, so a fixed sheet would not fit; Markdown is free-form and readable; same storage rule as player settings; hidden notes follow "private by never sending". | Markdown tables are fiddly for some players (helpers proposed); the GM's page must be online to save. | §7.11a |
 | 2026-12-15 | **Use VDO.Ninja's hosted signalling, STUN and TURN;** self-hosted signalling kept as the fallback; manual code exchange rejected. | The GM doesn't want to worry about networking; nothing to run; same dependency as today; the servers only introduce peers and never see game state. Manual codes would break plug-and-play. | Rate limits, ~80 connections/room, VDO.Ninja's terms; a change there means moving to self-hosting. | §5.2 |
 | 2026-12-15 | **Write down reasons with every decision.** | The GM's request: a decision without its reason cannot be revisited safely. | Longer documents. | Principle 15 |
 | 2026-12-15 | **No separate throwaway spike;** go straight down the SDK route, starting with a small first slice. | The GM: "try the SDK route and see where it goes". The first slice is itself the test (§11 step 1). | If the SDK fails, the first slice is thrown away. | §5.1, §11 |
@@ -742,4 +755,5 @@ Every decision with its reasons, newest first. Where a section gives more detail
 - **Games, sessions, GM global settings and player settings** added (§5.10).
 - **Plugins** can be switched on and off by the GM; dice library proposed (§5.9, §7.7).
 - **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
+- **Character sheets** added: Markdown per character, own sheet for players, all sheets for the GM, hidden GM notes (§7.11a).
 - **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).
