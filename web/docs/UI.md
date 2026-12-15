@@ -32,6 +32,7 @@ What a player sees after opening their personal link (§7.1, principle 14).
 ```
 
 - Name, avatar and preset come **pre-filled from the game** on the GM's side (§5.10); the player usually just clicks **Join**.
+- **Confirmed by the GM (2026-12-15):** the join data is remembered between sessions, and whatever the player changes here replaces it. Where it is kept is "probably the GM side, as discussed" (name, avatar and preset in the game, §5.10); device choices stay in the player's browser because they only make sense on that machine.
 - *Why a preview and a level meter:* "can they see and hear me?" is the most common start-of-session problem; checking it before joining saves the GM time.
 - *Why devices are shown but quality is hidden under "More":* devices differ per machine and must be right; quality has a good default (principle 13).
 - *Second visit:* if everything was fine last time, the screen still appears (browsers need a click before playing sound), but with one button and nothing to fill in.
