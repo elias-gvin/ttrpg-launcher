@@ -1,12 +1,12 @@
 # TTRPG Web Table — Product Requirements Document
 
-**Status:** Proposed. Shape agreed in discussion with the GM on 2026-12-13; nothing built yet  
-**Version:** 0.1  
-**Date:** 2026-12-13  
-**Product type:** Browser tool for running online tabletop RPG sessions on top of VDO.Ninja  
-**Primary user:** Game Master (GM) running online tabletop RPG sessions; players as viewers and dice rollers
+**Status:** Proposed. Base technology decided on 2026-12-15; nothing built yet  
+**Version:** 0.2  
+**Date:** 2026-12-15 (v0.1: 2026-12-13)  
+**Product type:** Browser app for running online tabletop RPG sessions, built on the VDO.Ninja SDK  
+**Primary user:** Game Master (GM). Players join by link in a browser.
 
-> **Document intent:** Describe **what** the web tool should do and **why**. Items labeled **Decided** were agreed with the GM; **Proposed** items need validation; **Open** items are unknowns. Technical findings that have not been tried yet are marked **To verify**.
+> **Document intent:** Describe **what** the web tool should do, and above all **why**. Every decision carries its reasons, so that a later change can be judged against them instead of guessed at. Items labelled **Decided** were agreed with the GM; **Proposed** items need validation; **Open** items are unknowns. Technical findings that have not been tried yet are marked **To verify**. The full list of decisions with their reasons is in §13; what changed since v0.1 is in §14.
 >
 > **No real links or passwords belong in this document.** Room names and passwords stay in the GM's private configuration, as they do for the launcher.
 
@@ -16,49 +16,98 @@
 
 The [launcher](../../launcher/docs/PRD.md) starts the applications a session needs. It cannot help *during* the session: showing art, rolling dice, playing music and telling players what is playing all still happen in separate tools (a shared Draw.io or Excalidraw tab, a Discord dice bot, a YouTube tab shared through a second VDO.Ninja link).
 
-The web tool brings those into one place. It is two web pages built on VDO.Ninja:
+The web tool brings those into one place: one browser app with
 
-- a **GM console** the GM opens, and
-- a **player page** each player opens in place of their current VDO.Ninja link.
+- a **GM side** (console, possibly split over several windows and screens),
+- a **player page** each player opens from a link, with no install and no account, and
+- **output views** for OBS and for spectators or someone recording.
 
-The player page embeds the same VDO.Ninja room the group uses today and adds a board for art, a dice roller with a shared log, and a "now playing" banner. The pages talk to each other over VDO.Ninja's peer-to-peer data channel, so there is **no server to run**.
+Video, voice and data travel **peer to peer** between the browsers, through the **VDO.Ninja SDK** ([`@vdoninja/sdk`](https://github.com/steveseguin/ninjasdk), MPL-2.0). The app draws its own call UI (grid, avatars, volume sliders) instead of embedding the VDO.Ninja web app. There is no server of our own: the pages are static files, and the only outside services are VDO.Ninja's signalling server (to introduce peers) and its relay (TURN) servers when a direct connection is impossible.
+
+Version 0.1 planned to embed VDO.Ninja's own app in an iframe. Version 0.2 switches to the SDK; the reasons are in §5.1 and §13.
 
 The launcher is kept. The two can be used together (the launcher opens the GM console and OBS) or separately. Which one the GM ends up relying on is **Open** (§12).
 
-## 2. Problem
+## 2. Problem and wishes
 
-Confirmed by the GM:
+### 2.1 Today's problems — confirmed by the GM (2026-12-13)
 
 - **Art.** Art and maps are shown by streaming a Draw.io or Excalidraw tab. Players see a video of the tab, not the images themselves, and often several images are needed at once.
 - **Dice.** Rolls happen in Discord, a separate app players must keep open. The GM also needs **hidden rolls** that players do not see.
 - **Music.** Music comes from YouTube and reaches players through a second VDO.Ninja link that shares the YouTube tab. Players cannot see what is playing; the GM wants to show the current song.
 - **Voice.** The GM would like to change their voice for NPCs.
 
+### 2.2 What the GM wants — stated on 2026-12-15
+
+In the GM's words, condensed. These are the goals the rest of the document serves.
+
+**Setup.** Easy for the GM and for players, with **presets** for the common cases: good video, good audio, "no audio" for a feed that is only for watching. Most of the time nobody should have to think about them, but the GM can change any detail and add their own presets. Good defaults, simple UI, but expandable, possibly through **plugins**.
+
+**Serverless.** Peer to peer, or hosted by the GM, or a mix. No server to run.
+
+**Players** join **by link in a browser**, plug and play, and can:
+
+- see and hear the other players and the GM;
+- hear the music the GM plays and **set its loudness for themselves**;
+- **type in a chat** and **roll dice**;
+- see the **board** with art or schematic drawings;
+- optionally **draw on the board** themselves (the GM is not sure about this one);
+- set an **avatar image** that shows when their camera is off.
+
+**The GM** has everything players have, plus:
+
+- picks the music and **optionally shows its title** to players;
+- **streams everything to OBS**, either as one combined video and audio stream or as **separate per-person streams** for editing later;
+- can give someone else a **link to record or to watch** (spectator or recorder);
+- adds art and drawings to the same board players see;
+- **shares a screen, window or tab** when needed;
+- optionally **sees and edits their Markdown notes**;
+- optionally **chats with those notes** through an LLM, and even has the system **listen to the players** and give what they say to the LLM as context. The GM calls these advanced features.
+
+### 2.3 Carried over from today's setup and v0.1, not in the 2026-12-15 list
+
+The GM asked whether anything they use today was missing from their list. These are kept as requirements unless the GM drops them:
+
+| Item | Where it comes from | Kept as |
+|---|---|---|
+| **Hidden GM rolls**, reveal later, and **roll to GM** | v0.1, the GM's own request (2026-12-13) | Decided, §7.7 |
+| **Board tabs** prepared per scene | v0.1 scenario C | Decided, §7.3 |
+| **NPC voice effects** (EasyEffects planned) | Launcher PRD §17.1 | Open, §7.9 |
+| **Fixed personal link per player** | Launcher PRD §17.1 | Decided, principle 6 |
+| **Obsidian vault** with the campaign notes, used live during sessions | Discussion of 2026-12-13 | Notes panel, §5.6 and §7.11 |
+| **Multi-monitor GM layout** | v0.1 principle 11 | Decided, §5.8 |
+| **Late joiners and reloads get the current state** | v0.1 principle 10 | Decided, §5.3 |
+| **YouTube as the main music source** | Launcher PRD §17.1 | Decided, §7.8 |
+| **OBS recording per game**, own OBS scene per game | Launcher PRD §17.4 | §7.10 |
+| **Discord** (dice bot today; the GM uses the desktop app) | Launcher PRD §3.2 | Stays as a fallback until the dice and chat are trusted in real sessions |
+
 ## 3. Principles
 
-1. **VDO.Ninja is the base.** Calls, video, audio and the room stay in VDO.Ninja. The web tool embeds it and adds to it; it does not replace it. Existing VDO.Ninja URL options keep working.
-2. **No server.** Static files only. State travels between browsers over the VDO.Ninja data channel.
-3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT or Apache, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.1). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.* One accepted exception: Obsidian itself is closed source; the GM keeps using it as the notes editor and would accept it as a host application (§5.3). Anything built into this project must still be open.
+1. **Built on the VDO.Ninja SDK, not on the VDO.Ninja app.** Calls, video, audio and data go through the SDK; the app draws its own UI. *Why:* see §5.1. Streams published by the SDK can still be watched with ordinary VDO.Ninja links (§5.4), so VDO.Ninja's own viewer, scene and OBS features remain available where they help.
+2. **No server of our own.** Static files only. State travels between browsers over WebRTC data channels. The hosted signalling and relay servers are accepted (§5.2), and can be replaced by self-hosted ones later. *Why:* the GM asked for serverless (2026-12-15), and a server is one more thing to run, pay for and keep alive (principle 9).
+3. **Reuse before building, but only when it simplifies.** Don't reinvent the wheel: use an existing project when it is (a) good and mature, (b) fully open, so the GM can fork and tweak it if really needed (an OSI licence such as MIT, Apache or MPL, no licence keys, watermarks or closed parts), and (c) a true fit that makes this project *simpler*. If adopting it adds more glue, configuration or moving parts than it saves, write the small thing instead. Excalidraw for the board passes this test; tldraw fails (b) (§7.3). *Stated by the GM on 2026-12-13; applies to every choice of library or tool.* One accepted exception: Obsidian itself is closed source; the GM keeps using it as the notes editor and would accept it as a host application (§5.7). Anything built into this project must still be open.
 4. **Simplicity over power.** Same preference as the launcher (launcher PRD §17.1): fewer moving parts, even if a manual step remains.
-5. **GM-only stays GM-only.** Director links, room passwords and hidden rolls never reach a player's page.
-6. **Each player keeps a fixed personal link.** As today; the link now points to the player page.
-7. **Nothing is lost.** Today's tab sharing remains available as a fallback for anything the board cannot do.
-
-Goals stated by the GM on 2026-12-13:
-
-8. **Rich for the GM, light for players.** The GM side carries the features (board, art, hidden rolls, music, voice, notes). Players get a simple page with small extras such as dice.
+5. **GM-only stays GM-only.** Director-level controls, room passwords, hidden rolls and GM notes never reach a player's page.
+6. **Each player keeps a fixed personal link.** As today; the link now opens the player page.
+7. **Nothing is lost.** Screen and tab sharing remain available as a fallback for anything the board cannot do.
+8. **Rich for the GM, light for players.** The GM side carries the features (board editing, art, hidden rolls, music, voice, notes). Players get a simple page.
 9. **As few moving parts as possible.** Count every app, plugin, server, window and manual step the GM must start or keep alive. Prefer the option with fewer of them, even at some cost in features.
 10. **Smooth experience.** No per-session setup prompts once configured; a reload or late join restores the current state; switching what players see is one action.
-11. **Multi-monitor GM UI.** The GM side can be split across several windows on several screens (for example board on one screen, dice, music and notes on another), and the layout is remembered between sessions.
-12. **Extendable without touching the core** (*soft goal, tentative: "if it fits"*). New capabilities are added as modules; the core does not change. Same idea as the launcher's components (launcher PRD §17.5). See §5.5.
+11. **Multi-monitor GM UI.** The GM side can be split across several windows on several screens, and the layout is remembered between sessions.
+12. **Extendable without touching the core.** New capabilities are added as plugins; the core does not change (§5.9). Promoted from "soft goal" in v0.1 because the GM asked for plugins on 2026-12-15.
+13. **Good defaults, everything tweakable.** *(Added 2026-12-15.)* Every setting has a default that works for a normal session, grouped into presets (§7.2). Advanced settings are one click away, never in the way.
+14. **Plug and play for players.** *(Added 2026-12-15.)* A player opens a link, allows camera and microphone, and is in. No install, no account, no settings they must understand.
+15. **Write down the reason with every decision.** *(Added 2026-12-15 at the GM's request.)* A decision without its reason cannot be revisited safely.
 
 ## 4. Users and scenarios
 
-**GM.** Opens the GM console before the session, controls what players see, rolls dice openly or in secret, runs music.
+**GM.** Opens the GM side before the session, controls what players see, rolls dice openly or in secret, runs music, streams to OBS.
 
-**Players.** Open their personal link, see and hear everyone as today, see the board, roll dice, see what music is playing. They do not edit the board.
+**Players.** Open their personal link, see and hear everyone, see the board, chat, roll dice, see what music is playing and set its volume.
 
-**OBS.** Records a dedicated view of the same session (§7.8).
+**OBS.** Captures a combined view, or each person separately (§7.10).
+
+**Spectator or recorder.** Someone the GM gives a watch-only link to (§7.10).
 
 Core scenarios:
 
@@ -68,50 +117,99 @@ Core scenarios:
 - **D. Roll in the open.** A player rolls 2d6+1; everyone sees the result in the log.
 - **E. Roll in secret.** The GM rolls a hidden check. Players see nothing, or only that the GM rolled. The GM may reveal the result later.
 - **F. Roll to the GM.** A player rolls something only the GM should see.
-- **G. Music.** The GM starts a YouTube track; players hear it and see "Now playing: <title>".
+- **G. Music.** The GM starts a YouTube track; players hear it and see "Now playing: <title>". *(2026-12-15)* A player finds it too loud and turns the music down for themselves only.
+- **H. Join.** *(2026-12-15)* A new player gets a link, opens it, picks a name and avatar, allows the microphone and is in the session. Defaults are right; they change nothing.
+- **I. Camera off.** *(2026-12-15)* A player turns the camera off; the others see the player's avatar image in that tile.
+- **J. Chat.** *(2026-12-15)* A player posts a link or a note in the chat; everyone sees it, including people who joined later.
+- **K. Record for editing.** *(2026-12-15)* The GM records a combined view and, separately, each person's video and audio, to edit later.
+- **L. Spectator.** *(2026-12-15)* The GM sends a friend a watch-only link; the friend sees and hears the session but is not seen or heard.
+- **M. Share a window.** *(2026-12-15)* The GM shares a PDF or a website window; players see it large in place of the board.
 
-## 5. Architecture — Decided at the level of shape
+## 5. Architecture
 
-| Part | What it is |
-|---|---|
-| Hosting | Static site. Any static host or a local file server. **Open:** where (§12). |
-| GM console | A page that embeds the VDO.Ninja room as the GM (director or guest), holds the board editor, dice and music controls. |
-| Player page | A page that embeds the VDO.Ninja room as that player and shows the board (view-only), the dice log and the music banner. |
-| Recording view | A page for an OBS browser source: video grid, current board and music banner, no controls. |
-| Transport | VDO.Ninja peer-to-peer data channel, through the IFRAME API (`sendData`) or the VDO.Ninja SDK. Messages go to everyone or to one peer. |
-| Configuration | Room and personal links are given to each page the same way they are given to VDO.Ninja today: in the link. They are never stored in the repository. **Proposed:** the player page takes the player's existing VDO.Ninja parameters and passes them through unchanged. |
+### 5.1 Base: the VDO.Ninja SDK — **Decided 2026-12-15**
 
-VDO.Ninja capabilities this relies on (from its documentation, **to verify** in practice):
+**Decision.** The app is built directly on the VDO.Ninja SDK ([`@vdoninja/sdk`](https://www.npmjs.com/package/@vdoninja/sdk), MPL-2.0; repository <https://github.com/steveseguin/ninjasdk>, API at `docs/api-reference.md`). It does **not** embed the VDO.Ninja web app in an iframe, as v0.1 planned.
 
-- Embedding a room in an iframe and controlling it through the IFRAME API — <https://docs.vdo.ninja/guides/iframe-api-documentation>
-- Sending arbitrary data to all peers or one peer — <https://docs.vdo.ninja/guides/iframe-api-documentation/generic-p2p-data-transmission-guide>
-- The SDK, which can also publish a media stream built by the page — <https://sdk.vdo.ninja/>
-- Tab audio sharing and music-quality audio options, as used today — <https://docs.vdo.ninja/advanced-settings/screen-share-parameters>
+**Reasons** (from the discussion of 2026-12-15):
 
-All messages are namespaced (for example under a `ttrpg` key) so they do not collide with VDO.Ninja's own traffic.
+- **The wishlist is mostly UI the iframe would fight.** Avatar images when the camera is off, a per-player music volume slider, the app's own layout around the board, quality presets, and plugins all need control over how each stream is shown and what is published. With the iframe that control is indirect: URL flags and `postMessage` commands to an app whose layout and behaviour belong to someone else. The GM called that approach "hacky".
+- **The SDK gives the needed parts directly:** join a room, publish a `MediaStream` the page builds (so the page owns the camera, microphone, music and processed-voice tracks), receive each remote track separately (so each gets its own `<video>`/`<audio>` element, volume and avatar fallback), send data to everyone or one peer (chat, dice, board, hidden-roll routing), set bitrate, codec, resolution and frame rate per publish (presets), and replace tracks mid-session (camera on/off, voice effects).
+- **Nothing that depends on VDO.Ninja's own features is lost.** Streams published by the SDK can be watched with ordinary VDO.Ninja viewer and scene links when room, password, salt and signalling host match (SDK README, "Audio/video" example). So VDO.Ninja's OBS scene links, per-stream views and spectator links remain available (§7.10).
+- **Licence fits principle 3.** MPL-2.0 is an OSI licence; changes to the SDK's own files must stay open, the app's own code is unaffected.
 
-### 5.1 Shape of the GM side — **Lead option chosen; details open**
+**Accepted costs** — the GM accepts these knowingly:
+
+- **The call UI and its robustness must be rebuilt.** VDO.Ninja's app has years of handling for device selection, reconnects, bandwidth adaptation, echo problems and odd browsers. The SDK has no UI; everything a player clicks is this project's code. *Why accepted:* the GM prefers more boilerplate to more hackiness ("more complicated, more boilerplate, but less hacky"), and the UI needed is small (a grid, a few buttons).
+- **A young library with one maintainer.** First npm release 2025-08-18, version 1.6.2 on 2026-12-15, maintained by Steve Seguin (who also maintains VDO.Ninja). APIs may change between versions. *Mitigation:* pin the version; keep all SDK calls behind one small module of our own (§5.9 core) so an API change is fixed in one place; MPL allows forking.
+- **Hosted signalling with limits.** The SDK uses VDO.Ninja's signalling server by default. Its README states rate limits ("excessive requests are throttled/blocked"), about **80 connections per room**, and that direct WebSocket access to the handshake server is not approved (use the SDK). The service is run by one person under VDO.Ninja's terms. *Why accepted:* it is the same dependency the group already has on VDO.Ninja today; a session is about 6 people, far under the limits; the server only introduces peers and never carries media or game state. *Escape hatch:* the native SDKs ship a small compatible signalling server for LAN and offline use, so self-hosting is possible later (**to verify** for browser use).
+- **Full-mesh upload cost** (§5.2). *Why accepted:* VDO.Ninja rooms work the same way today, so it is not a new cost, and presets (§7.2) keep it in check.
+
+**Rejected: embedding the VDO.Ninja app (v0.1 plan).** Less code for the call itself, but every wish in §2.2 that touches the call would be a workaround through URL flags and `postMessage`. **Rejected: a separate throwaway spike to compare both.** The GM chose to "try the SDK route and see where it goes" instead; if the SDK fails, §10 lists what would trigger a rethink.
+
+### 5.2 Topology: who connects to whom — **Decided at the level of shape**
+
+- **Full mesh for media.** Each participant publishes one stream (camera and microphone) and views every other participant's stream. With the GM, five players and one OBS view, each person uploads their stream about six times. *Why:* no server can mix or forward streams (principle 2), and VDO.Ninja rooms already work this way today, at the same cost. Presets (§7.2) set the bitrate so the total fits a home upload.
+- **Extra streams are separate publishes.** Music, screen share and (later) a processed NPC voice are their own streams with their own IDs, not extra tracks mixed into the camera. *Why:* a separate stream gets its own volume slider on every player's side (the per-player music volume of §2.2), can be shown or hidden on its own, and can be recorded on its own (§7.10).
+- **Data over the same connections.** Chat, dice, board and music titles go over the SDK's data channels: to everyone, or to one peer by its ID (roll to GM, hidden information). *Why:* no extra transport, and peer-targeted sending is what the privacy rules (§7.14) need.
+- **Signalling and relay — Decided 2026-12-15: use VDO.Ninja's hosted servers.** Browsers cannot find each other on their own: before a peer-to-peer connection exists, something must pass the first connection offers between them (signalling), STUN tells each browser its public address, and TURN relays traffic when two home networks cannot connect directly. VDO.Ninja runs all three for free, and the SDK uses them by default. They only introduce peers (and relay encrypted traffic when needed); media and game state never go through a server of ours. Options considered with the GM:
+
+  | Option | What it means | Verdict |
+  |---|---|---|
+  | **1. VDO.Ninja's hosted servers** | Nothing to run. Same dependency the group already has today. | **Chosen.** |
+  | **2. Self-hosted signalling** (a small server, or on the GM's PC) | Players must reach it: a port forward or a tunnel such as Tailscale, plus own STUN/TURN for hard networks. | **Fallback**, if VDO.Ninja changes its rules or limits. The native SDKs ship a compatible signalling server (**to verify** for browser use). |
+  | **3. No server at all** (manual copy-paste of connection codes between people) | Truly serverless WebRTC. | **Rejected:** every player would have to exchange codes with every other player each session; breaks principle 14 (plug and play). |
+
+  **What the SDK uses by default, and the rules that come with it** (SDK README, "Usage Guidelines", checked 2026-12-15):
+
+  - *Signalling:* VDO.Ninja's handshake server, reached only through the SDK.
+  - *STUN:* public servers, Google's and Cloudflare's by default (not VDO.Ninja's own); configurable with `stunServers`.
+  - *TURN:* VDO.Ninja's relays, fetched automatically (`turnServers: null`); can be disabled, forced, or replaced with our own.
+  - *Rules:* connect only through the SDK (direct WebSocket connections to the handshake server are blocked, and its protocol may change without notice); **only WebRTC handshake data may pass through their server**, so chat, dice, board and every other app message must go over the peer-to-peer data channels (which is already the design, §5.2–§5.3); excessive requests are throttled (higher limits on request); about 80 connections per room, viewer limits may apply; VDO.Ninja's terms of service apply.
+  - *Design consequence:* the app must never use the signalling connection as a message bus, and must not reconnect in a tight loop (rate limits). Keep this in the core's SDK wrapper (§5.9).
+
+  *Why option 1 (GM, 2026-12-15):* "I like this idea, so I shouldn't worry about this part" — it removes networking from the GM's concerns entirely, it adds no moving part (principle 9), and VDO.Ninja is already relied on today. *Accepted cost:* the hosted-signalling limits listed in §5.1.
+- **"P2P, GM-hosted, or hybrid" (GM's question of 2026-12-15).** **Proposed answer: hybrid.** Media and data are peer to peer; the GM's browser is the **authority for shared state** (§5.3). The GM does not run a server, but the GM's page is the one source of truth while the session runs.
+- **Later, only if upload becomes a problem:** route video through a forwarding service (the SDK supports WHIP/WHEP, for example to Meshcast), at the cost of a hosted dependency. Not planned.
+
+### 5.3 Shared state and late joiners — **Proposed**
+
+- **The GM's page holds the current state** of everything shared: board tabs and the active tab, what is on screen (board, stage, shared window), now-playing title, recent chat and open rolls, player names and avatars it has seen.
+- A peer that connects or reloads asks the GM for a **snapshot**; each plugin supplies its part (§5.9).
+- Players' own changes (a chat message, a roll, a drawing if allowed) are sent to everyone; the GM's copy is what late joiners receive.
+
+*Why the GM and not a shared, merged state (for example a CRDT library such as Yjs):* the GM is present for the whole session by definition, there is one editor of most state (the board), and a single authority is far less code and fewer libraries (principles 3 and 4). *Accepted cost:* if the GM's page is closed, late joiners get no state until it is back. **Revisit if** players get real editing rights on the board (§7.3), where concurrent edits would need merging.
+
+### 5.4 Links, configuration and hosting — **Proposed**
+
+- **Room settings in the link.** Room name, password and the player's identity are carried in the link (in the fragment after `#`, which browsers do not send to the web host). They are never stored in the repository. *Why:* same rule as the launcher (launcher PRD §17.3), and the fragment keeps the room password off the host's logs.
+- **One personal link per player** with a fixed stream ID, so OBS and the GM can address each person by the same ID every session (scenario K, principle 6).
+- **Encryption key.** The SDK encrypts signalling with the room password (and a salt). The VDO.Ninja links that view the same streams (§7.10) must use the same password, salt and signalling host. **To verify:** exact salt and host values so VDO.Ninja links and the app see each other.
+- **Hosting.** A static site served over HTTPS (browsers allow camera and microphone only on HTTPS or `localhost`). **Open:** where (§12).
+- **Launcher.** Its invitations carry the player-page links instead of plain VDO.Ninja links; nothing else changes (§9).
+
+### 5.5 Shape of the GM side — **Lead option chosen; details open**
 
 The player page is a static web page in every option below: players never need Obsidian or an install. The options differ only in where the GM works.
 
-**Lead (GM's preference, 2026-12-13): the GM's own app that shows the Obsidian notes** (option 1 below, §5.2). Obsidian's window cannot be embedded in another app, so the app reads the vault's Markdown itself and renders it; Obsidian stays the editor.
+**Lead (GM's preference, 2026-12-13): the GM's own app that shows the Obsidian notes** (option 1 below, §5.6). Obsidian's window cannot be embedded in another app, so the app reads the vault's Markdown itself and renders it; Obsidian stays the editor.
 
 | Option | What it is | Status |
 |---|---|---|
-| **1. Own GM app** | One app with board, dice, music, voice and a notes panel, split across windows as the GM likes. Notes are read from the vault and rendered with wikilinks, images and search, with an "open in Obsidian" (`obsidian://`) button for editing. | **Lead.** §5.2 |
+| **1. Own GM app** | One app with board, dice, music, voice and a notes panel, split across windows as the GM likes. Notes are read from the vault and rendered with wikilinks, images and search, with an "open in Obsidian" (`obsidian://`) button for editing. | **Lead.** §5.6 |
 | **2. Own app beside Obsidian** | The same app without a notes panel; Obsidian open next to it. | Stepping stone: the notes panel can come after the other features. |
-| **3. Inside Obsidian** | Obsidian is the console, extended by a bridge plugin. | Alternative. §5.3 |
-| **4. Desktop wrapper** | Option 1 wrapped as a native app. | Only if the browser falls short; see §5.2 on Tauri. |
+| **3. Inside Obsidian** | Obsidian is the console, extended by a bridge plugin. | Alternative. §5.7 |
+| **4. Desktop wrapper** | Option 1 wrapped as a native app. | Only if the browser falls short; see §5.6 on Tauri. |
 
-### 5.2 Lead: the GM's own app
+### 5.6 Lead: the GM's own app
 
 **Where it runs. Proposed: an installed Chromium web app** (Chromium's "Install app", which gives it its own windows with no browser tabs or address bar). Reasons:
 
-- Chromium has the best WebRTC, which VDO.Ninja needs.
+- Chromium has the best WebRTC, which the SDK needs.
 - An installed app keeps folder access between sessions: once the GM picks the vault folder, Chromium's File System Access API remembers it with no prompt each time (Chrome 122 and later; <https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api>).
 - No install step beyond Chromium, which is already used. Still a static site, no server (principle 2).
 
-**Desktop wrappers.** Tauri uses WebKitGTK on Linux, where WebRTC is off by default and needs a custom build (**to verify**, as of 2026; <https://github.com/tauri-apps/tauri/discussions/8426>), so VDO.Ninja inside a Tauri app is a real risk. If a wrapper is ever needed, Electron (bundles Chromium, MIT) avoids that, at the cost of size. Neither is planned.
+**Desktop wrappers.** Tauri uses WebKitGTK on Linux, where WebRTC is off by default and needs a custom build (**to verify**, as of 2026; <https://github.com/tauri-apps/tauri/discussions/8426>), so WebRTC inside a Tauri app is a real risk. If a wrapper is ever needed, Electron (bundles Chromium, MIT) avoids that, at the cost of size. Neither is planned.
 
 **Notes panel.**
 
@@ -132,9 +230,9 @@ The player page is a static web page in every option below: players never need O
 
 Rejected: full Obsidian publishing tools such as Quartz (a whole static-site generator; too much for a panel) and Obsidian itself (cannot be embedded).
 
-**Multiple windows.** Own work in this option (§5.4): one hub window holds the VDO.Ninja connection, panel windows talk to it through `BroadcastChannel`, and Chromium's Window Management API places them on screens and restores the layout.
+**Multiple windows.** Own work in this option (§5.8): one hub window holds the SDK connection, panel windows talk to it through `BroadcastChannel`, and Chromium's Window Management API places them on screens and restores the layout.
 
-### 5.3 Alternative: inside Obsidian
+### 5.7 Alternative: inside Obsidian
 
 Was the leading candidate until the GM chose their own app (2026-12-13). Kept as the fallback if the own app proves too much work. Items marked **to verify** are from documentation or forum reports, not tried.
 
@@ -143,11 +241,11 @@ Was the leading candidate until the GM chose their own app (2026-12-13). Kept as
 | Need | How it would work | Notes |
 |---|---|---|
 | Board | The [Obsidian Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) (MIT). Each prepared board is an Excalidraw file in the campaign folder; **switching files is switching tabs**, so tabs come for free and live with the notes. | Since plugin version 2.25 a script or plugin can subscribe to scene changes in a view through ExcalidrawAutomate (**to verify**: exact API). The bridge forwards changed elements; the player page renders them with plain Excalidraw in view mode. Obsidian-only elements (embedded notes, links to vault files) would not render for players. |
-| Images on the board | Images are vault files, so players' browsers cannot load them by link. The bridge must send image files over the data channel in chunks, once per session or on first use. | This moves "images over the data channel" (§7.1, later step) into the first board step. |
+| Images on the board | Images are vault files, so players' browsers cannot load them by link. The bridge must send image files over the data channel in chunks, once per session or on first use. | This moves "images over the data channel" (§7.3, later step) into the first board step. |
 | Dice | An open dice plugin with an API for other plugins, for example [Dice+](https://community.obsidian.md/plugins/dice-plus) (MIT, emits an event per roll), or a few lines of own code. | **Hidden GM rolls are the natural default:** a roll in Obsidian stays local unless the GM sends it. The bridge offers "roll for everyone", "roll in secret" (optional notice) and "reveal". Players still roll on the player page; roll-to-GM results show in the bridge's log. |
-| VDO.Ninja | The bridge joins the room as a **data-only peer** (VDO.Ninja `&dataonly`, **to verify** inside Obsidian). The GM's camera, microphone and screen sharing stay in Chromium as today. | Avoids media in Obsidian: forum reports say `getDisplayMedia` (screen sharing) fails inside Obsidian, and camera or microphone in embedded pages is unreliable. |
+| VDO.Ninja | The bridge joins the room as a **data-only peer** (the SDK's `announce()` with no media; it also runs in Node, so it should run inside Obsidian, **to verify**). The GM's camera, microphone and screen sharing stay in Chromium as today. | Avoids media in Obsidian: forum reports say `getDisplayMedia` (screen sharing) fails inside Obsidian, and camera or microphone in embedded pages is unreliable. |
 | Music | YouTube can play in an Obsidian pane, but its sound cannot be shared to VDO.Ninja from there. So either music stays in Chromium as today (now-playing then comes from a small Chromium page or a field the GM types), or Obsidian's sound is routed to VDO.Ninja through a PipeWire virtual device (launcher PRD §17.8, untested). | Weakest point of option 3. |
-| Voice | A plugin runs with Node access, so the bridge can start EasyEffects and load presets directly (`easyeffects -l <preset>`, **to verify**). | Option A of §7.6 without a separate helper or localhost server. |
+| Voice | A plugin runs with Node access, so the bridge can start EasyEffects and load presets directly (`easyeffects -l <preset>`, **to verify**). | Option A of §7.9 without a separate helper or localhost server. |
 | Tab-share fallback | Stays in Chromium. | Unchanged. |
 
 **Work.** The player page is the same as in the other options. The GM side is one TypeScript Obsidian plugin (the bridge) instead of a whole console, plus image transfer. Board editing, tabs, note-taking and dice UI come from Obsidian and its plugins.
@@ -156,30 +254,39 @@ Was the leading candidate until the GM chose their own app (2026-12-13). Kept as
 
 **Suggested next step, not decided:** a spike in a test vault: the bridge joins the room data-only and sends one Excalidraw change and one dice roll to a bare player page.
 
-### 5.4 Multiple windows and screens per option
+### 5.8 Multiple windows and screens per option
 
 Requirement: principle 11. Assessment as of 2026-12-13.
 
 | Option | How the GM UI splits across windows | Effort and moving parts |
 |---|---|---|
-| **1. Own GM app (lead)** | Each panel can be opened as its own browser window. One window (the hub) holds the VDO.Ninja connection; the others talk to it through `BroadcastChannel`, which works between same-origin windows with no server. Chromium's Window Management API can place windows on chosen screens and restore the layout, after a one-time permission. | Own code for the hub, panel windows and layout memory. If the hub window is closed, the others lose the room until it is reopened. Few moving parts: one browser, one site. |
+| **1. Own GM app (lead)** | Each panel can be opened as its own browser window. One window (the hub) holds the SDK connection; the others talk to it through `BroadcastChannel`, which works between same-origin windows with no server. Chromium's Window Management API can place windows on chosen screens and restore the layout, after a one-time permission. | Own code for the hub, panel windows and layout memory. If the hub window is closed, the others lose the room until it is reopened. Few moving parts: one browser, one site. |
 | **2. Own app beside Obsidian** | Obsidian on one screen, the app on another. Splitting the console further needs the same work as option 1. | Covers two screens for free; more needs option 1's work. |
 | **3. Inside Obsidian** | Built in: any Obsidian tab can be popped out into its own window and placed on another screen, and the core Workspaces plugin saves and restores layouts. The bridge's own panels (dice log, now playing) are normal Obsidian views and pop out the same way, as long as the plugin is written for pop-out windows. | Multi-window costs almost nothing. Moving parts: Obsidian, the Excalidraw plugin, a dice plugin or own dice code, the bridge, and Chromium for camera, microphone, music and screen sharing. |
 | **4. Desktop app (Tauri)** | Native multi-window with full control of placement. | Most work. |
 
 **Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers. The GM chose option 1 (2026-12-13) and accepts building the multi-window part.
 
-### 5.5 Features as modules — **Tentative**
 
-A sketch, added 2026-12-13 for principle 12. Kept only if it stays this small.
+### 5.9 Plugins — **Proposed** (was "modules, tentative" in v0.1)
 
-**Core.** The core does three things and nothing else: holds the VDO.Ninja connection (on the GM side the bridge, on the player side the player page), routes messages, and gives late joiners the current state. It knows no feature by name.
+The GM asked for plugins on 2026-12-15, so the v0.1 sketch is now the plan. It stays as small as below until there is a reason to grow it.
 
-**Module.** Each feature (board, dice, now playing, stage, later voice or a soundboard) is one plain JavaScript module that registers:
+**Core.** The core does four things and nothing else:
+
+1. holds the SDK connection (the only code that calls the SDK, so an SDK API change is fixed in one place; see §5.1 accepted costs);
+2. shows the call: the grid of people with avatars and volume (§7.1);
+3. routes messages between plugins and peers;
+4. collects snapshots for late joiners (§5.3).
+
+It knows no feature by name.
+
+**Plugin.** Each feature (board, dice, chat, now playing, stage, later voice, notes, LLM tools) is one plain JavaScript module that registers:
 
 - its **message types**, namespaced (`dice.roll`, `dice.reveal`, `board.update`, `music.nowPlaying`), with a handler for each;
 - its **UI**: a panel for the GM side and, if players need one, a panel for the player page;
-- optionally a **snapshot** function, so the core can hand its current state to a late joiner.
+- optionally a **snapshot** function, so the core can hand its current state to a late joiner;
+- optionally **settings** with defaults, shown in the settings screen (principle 13).
 
 Sketch of the whole interface:
 
@@ -195,94 +302,134 @@ export default {
   snapshot(ctx) { return { recentRolls: [] }; },
 };
 // ctx.send(type, payload, {to}) sends to everyone or one peer;
-// ctx.isGM says which side the module runs on.
+// ctx.isGM says which side the plugin runs on;
+// ctx.streams gives access to local and remote media (for voice, recording, transcription plugins).
 ```
 
-The core loads a fixed list of modules (one line per module), like the launcher's `components/__init__.py`. No framework, no dynamic loading from outside the repository, no versioning scheme until a second author needs one.
+**Loading.** The core loads a fixed list of plugins (one line per plugin), like the launcher's `components/__init__.py`. GM-only plugins are loaded only on the GM side and never shipped in the player page's list. No dynamic loading from outside the repository, no versioning scheme until a second author needs one. *Why:* the GM wants plugins to keep the core clean and to add advanced features (notes, LLM) without touching it; a fixed list is the smallest thing that does that (principle 4), and keeping third-party code out avoids a security surface on a page that has camera and microphone access.
 
-**If the GM side moves into Obsidian (§5.3).** Obsidian is already a plugin system, so the GM-side split can be either:
+**If the GM side moves into Obsidian (§5.7).** Obsidian is already a plugin system, so the GM-side split can be either one bridge plugin containing these plugins (simplest; one thing to install), or the bridge as a core Obsidian plugin exposing `register(plugin)` to other small Obsidian plugins (more moving parts). The first is the default. The player page uses the same plugins in either case, so a feature is written once for both sides.
 
-- one bridge plugin that contains the modules above (simplest; one thing to install), or
-- the bridge as the core plugin, exposing `register(module)` to other small Obsidian plugins (more moving parts; only worth it if modules are shared or installed separately).
-
-The first is the default. The player page uses the same modules in either case, so a feature is written once for both sides.
-
-**Example of a module, not part of the system: chat with GM notes.** To show that a whole new capability fits without touching the core, a module could let the GM ask questions about their notes ("what does the Samosbor elder know about the cellar?"). It would use the notes panel's index to find relevant notes and send them with the question to an LLM (a cloud API with the GM's own key, or a local model), showing the answer with links to the notes used. It is GM-only and sends nothing to players. Sending notes to a cloud LLM means they leave the machine. **This is only an illustration of the module system: it is not a goal, not in the MVP, and the core does not depend on it.**
-
-**Open:** whether this is worth having in the MVP, or added once there are three or more features.
+**Open:** whether plugins exist from the first slice or after three or more features. Leaning: from the start, because chat and dice are two plugins already in the first slice.
 
 ## 6. Scope
 
 ### 6.1 MVP
 
-1. Player page and GM console embedding the room; board with tabs, images and brush, view-only for players.
-2. Dice with shared log, hidden GM rolls, reveal, roll-to-GM.
-3. Stage layouts for several images (§7.2).
-4. YouTube music on the GM console with a "now playing" banner.
-5. Recording view for OBS.
+1. **Call:** GM and players join by link, see and hear each other in a grid; names, avatars when the camera is off, mute, camera off, per-person volume (§7.1).
+2. **Presets:** a few built-in quality presets with good defaults, advanced settings behind a button (§7.2).
+3. **Chat and dice:** shared chat; dice with shared log, hidden GM rolls, reveal, roll-to-GM (§7.6, §7.7).
+4. **Board** with tabs, images and brush, view-only for players (§7.3).
+5. **Screen, window and tab share** (§7.5).
+6. **Music:** YouTube on the GM side, its sound as its own stream with a per-player volume slider, "now playing" banner (§7.8).
+7. **OBS:** a combined view and per-person views (§7.10).
 
 The order is the build order (§11).
 
 ### 6.2 Later
 
-- Local music files published through the SDK as a clean audio stream (no tab sharing).
-- Voice effects controlled from the console (§7.6, open).
-- Session log export (rolls, tracks played, board snapshots) for the recording.
-- Player-side board pointers or annotations.
+- Saving and sharing custom presets (§7.2).
+- Spectator and recorder links (§7.10), if VDO.Ninja's own links do not already cover them.
+- Optional player drawing on the board (§7.3).
+- Stage layouts (§7.4).
+- GM notes panel, then editing (§7.11).
+- Voice effects (§7.9).
+- LLM plugins: chat with notes, then listening to the session (§7.12).
+- Local music files as a clean audio stream (§7.8).
+- Session log export (chat, rolls, tracks played, board snapshots).
 
 ### 6.3 Out of scope
 
-- A full virtual tabletop (tokens, fog of war, character sheets, rules automation).
-- Running a server or accounts.
-- Replacing VDO.Ninja, OBS or EasyEffects.
+- A full virtual tabletop (tokens, fog of war, character sheets, rules automation). *Why:* the GM's games are theatre-of-the-mind with art; a VTT is a different, much larger product.
+- Running a server or accounts. *Why:* principle 2.
+- Replacing OBS or EasyEffects. *Why:* both work and are not the problem.
 
 ## 7. Functional requirements
 
-### 7.1 Board — Decided: embedded Excalidraw
+### 7.1 Call — **Decided 2026-12-15**
+
+- **Join by link.** The link opens the page; the person confirms or types a display name, may pick an avatar image, allows camera and microphone, and is in. Name, avatar and device choices are remembered in the browser for next time. *Why:* principle 14, scenario H.
+- **Grid.** Every person's video in a tile with their name. Layout adapts to the number of people and to the board being shown (board large, people in a strip).
+- **Avatar when the camera is off.** Each person can set an image; when their camera is off or no video arrives, others see the image in the tile. The image is sent once over the data channel when a peer connects (the SDK has file transfer) and cached. *Why:* the GM's wish (§2.2); cheaper than sending a still image as video.
+- **Mute, camera off, leave.** For oneself.
+- **Per-person and per-stream volume.** Each listener can set the volume of each person and of the music for themselves only. *Why:* the GM's wish for music volume; it costs nothing more to offer it for each voice too, and loud and quiet players are a common problem.
+- **GM controls.** The GM can mute a player for everyone or remove them (**Proposed**, needs a "please mute" message that the player's page obeys, since the GM cannot stop another browser's stream).
+- **Device selection.** Camera, microphone and speaker choice in settings. Speaker choice depends on the browser (`setSinkId`; **to verify** in Firefox).
+
+### 7.2 Quality presets — **Decided 2026-12-15 in principle; contents Proposed**
+
+A preset is a named set of media settings applied when publishing. Most people never open the settings; they get the default for their role.
+
+| Built-in preset | For | Proposed settings |
+|---|---|---|
+| **Talk** (default for players) | A normal participant | Camera 720p, 30 fps, moderate bitrate; microphone with echo cancellation, noise suppression and auto gain on; voice bitrate. |
+| **GM** (default for the GM) | The GM's own camera and microphone | As Talk, possibly higher bitrate; processing on unless voice effects are in use (§7.9). |
+| **Music** | The music stream | No video; audio processing **off** (echo cancellation, noise suppression and auto gain ruin music), stereo, high audio bitrate. |
+| **Screen** | Screen or tab share | Resolution kept high, frame rate low (5–15 fps) for text and art; audio optional. |
+| **Low bandwidth** | A player on a weak connection | Camera 360p or lower, low frame rate; audio unchanged. |
+| **Audio only** | Camera never on | No video; avatar shown. |
+| **Watch only** | Spectator, recorder, OBS view | Publishes nothing; receives everything. |
+
+- **Tweakable.** Every field of a preset can be changed in an advanced panel: resolution, frame rate, video codec and bitrate, audio bitrate, stereo, and each of the three microphone processing switches. These map onto `getUserMedia` constraints and the SDK's publish options (`media.video.maxBitrate`, `codec`, `resolution`, `frameRate`; `media.audio.maxBitrate`) and can be re-applied mid-session (`updatePublisherMedia`).
+- **Addable.** The GM (and players, if they want) can save a modified preset under a new name. Presets are stored in the browser and can be exported and imported as a small JSON file. **Proposed:** the GM can put a preset name in a player's link so that player starts with it.
+- **Defaults chosen by role,** never by asking. *Why:* the GM's words, "most of the time I shouldn't think of" presets; and VDO.Ninja's many URL options are what made today's links hard to manage (launcher PRD §3.3).
+- *Why presets matter more with the SDK:* the full mesh (§5.2) multiplies each person's upload by the number of viewers, so a sensible default bitrate is what keeps a six-person session working.
+
+### 7.3 Board — **Decided: embedded Excalidraw**
 
 The GM draws on an embedded [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT licence, published as a React component).
 
 - **Tools:** images, freehand brush, eraser, select/move/resize, pan and zoom, undo. Other tools hidden by default to keep it simple. **Proposed:** allow text and arrows as an option.
-- **Tabs:** several boards per session. Excalidraw has no pages of its own, so the console adds a tab bar; each tab is its own scene. The GM switches tabs; players follow the GM's current tab.
-- **Players:** see the same board in Excalidraw's view mode, updated live. They can pan and zoom locally but cannot edit. **Proposed:** a "follow GM view" toggle that keeps their viewport on what the GM sees.
-- **Sync:** Excalidraw reports changes and accepts changes from outside; the console sends changed elements over the data channel and the player page applies them. Updates are throttled while drawing. A late joiner receives the full current tab on connect.
-- **Images:** large for the data channel. **Proposed first step:** images are referenced by link (a folder of game art the players' browsers can load). **Later:** send image files in chunks once per session. **Open:** where the art lives (§12).
-- **Preparation:** tabs can be prepared before the session and saved to a file (Excalidraw's own format), then loaded on the console.
+- **Tabs:** several boards per session. Excalidraw has no pages of its own, so the GM side adds a tab bar; each tab is its own scene. The GM switches tabs; players follow the GM's current tab.
+- **Players:** see the same board in Excalidraw's view mode, updated live. They can pan and zoom locally. **Proposed:** a "follow GM view" toggle that keeps their viewport on what the GM sees.
+- **Optional player drawing — Open (GM unsure, 2026-12-15).** A per-tab switch the GM turns on to let players draw. *Proposed shape if wanted:* players get only the brush and a pointer, their strokes are sent to the GM, and the GM's page applies them and rebroadcasts, so the GM stays the single authority (§5.3) and can clear player marks in one action. *Why this shape:* real shared editing needs merging of concurrent edits (Excalidraw's own collaboration or a CRDT), which is much more work; a brush-and-pointer layer covers "point at the map" and "sketch a plan", which is likely what players need.
+- **Sync:** Excalidraw reports changes and accepts changes from outside; the GM side sends changed elements over the data channel and the player page applies them. Updates are throttled while drawing. A late joiner receives the full current tab on connect.
+- **Images:** large for a data channel. **Proposed first step:** images are referenced by link (a folder of game art the players' browsers can load). **Later:** send image files in chunks once per session; the SDK has file transfer with backpressure, which makes this easier than in v0.1 (**to verify** speed for a few MB). **Open:** where the art lives (§12).
+- **Preparation:** tabs can be prepared before the session and saved to a file (Excalidraw's own format), then loaded on the GM side.
 
 Rejected:
 
-- **tldraw.** Has pages built in, but since SDK 4.0 production use needs a licence key; the free hobby key is granted case by case and keeps a "made with tldraw" watermark (<https://tldraw.dev/sdk-features/license-key>).
+- **tldraw.** Has pages built in, but since SDK 4.0 production use needs a licence key; the free hobby key is granted case by case and keeps a "made with tldraw" watermark (<https://tldraw.dev/sdk-features/license-key>). Fails principle 3 (b).
 - **Own editor.** Brush and images are quick, but pan, zoom, move, resize and undo are where the work is; Excalidraw already has them.
 
-### 7.2 Stage — Proposed
+### 7.4 Stage — **Proposed**
 
 A simpler mode for "show these images now": the GM picks several images and a layout (one large, side by side, grid, one large with small ones). Players see that arrangement full screen. Images can be swapped or hidden one by one.
 
 **Open:** whether Stage is still needed once the board exists, or becomes a "layout" helper inside a board tab.
 
-### 7.3 Tab-share fallback — Decided
+### 7.5 Screen, window and tab share — **Decided**
 
-The GM can still share any window or tab (Draw.io, a website, a PDF) through VDO.Ninja as today. The player page can show that shared video large, in place of the board. The GM switches between board, stage and shared tab from the console.
+- The GM (and **Proposed:** players, if the GM allows) can share a screen, window or tab, with or without its sound. It is published as its own stream with the Screen preset (§7.2).
+- Players see it large, in place of the board; the GM switches between board, stage and shared screen in one action.
+- *Why kept:* principle 7. The board cannot show everything (a PDF, a website, a game tool), and sharing is what the GM does today.
 
-### 7.4 Dice — Decided
+### 7.6 Chat — **Decided 2026-12-15**
+
+- Plain-text chat for everyone, with links made clickable. Dice results appear in the same log, marked as rolls.
+- **Proposed:** a direct message to the GM (same routing as roll to GM).
+- Recent messages are part of the GM's snapshot, so late joiners see them (scenario J).
+- *Why in the app, not left in Discord:* players should not need a second app open (§2.1), and chat and dice share one log.
+
+### 7.7 Dice — **Decided**
 
 - **Notation:** standard dice notation (`2d6+1`, `d20`, `4dF`, keep/drop highest **Proposed**).
 - **Shared log:** every open roll appears in everyone's log with who rolled, the expression, each die and the total.
-- **GM roll (hidden):** stays on the GM console. By default players see "GM rolled in secret" without the result; the GM can turn that notice off. A **Reveal** button later publishes the result to everyone.
+- **GM roll (hidden):** stays on the GM side and is never sent. By default players see "GM rolled in secret" without the result; the GM can turn that notice off. A **Reveal** button later publishes the result to everyone.
 - **Roll to GM:** a player's roll sent only to the GM (peer-targeted message). The player sees their own result; the GM sees it in their log.
-- **Trust:** rolls are made in each person's browser. Fine for a group of friends; not cheat-proof. **Decided** as acceptable.
+- **Trust:** rolls are made in each person's browser. Fine for a group of friends; not cheat-proof. **Decided** as acceptable. *Why:* cheat-proof rolls need a trusted third party (a server), which principle 2 rules out, and the group is friends.
 - Discord stays available until the roller is trusted in real sessions.
 
-### 7.5 Music and "now playing" — Decided
+### 7.8 Music and "now playing" — **Decided; audio path changed in v0.2**
 
-- The GM console embeds a YouTube player (YouTube is the primary music source, launcher PRD §17.1). Queue or playlist link, play, pause, next, volume.
-- The current track title is sent to players and shown as a "now playing" banner. **To verify:** that the title is available reliably from the embedded player.
-- **Audio path (MVP):** as today. The GM shares the console tab's audio through VDO.Ninja and mutes it locally. An embedded YouTube player cannot be captured directly into a stream by the page, so YouTube stays on tab sharing.
-- **Later:** local files played through Web Audio and published as their own stream through the VDO.Ninja SDK, with the banner showing their titles. Would remove the share-tab step for local music.
+- The GM side embeds a YouTube player (YouTube is the primary music source, launcher PRD §17.1). Queue or playlist link, play, pause, next, volume.
+- **Now playing:** the current track title is sent to players and shown as a banner. **Optional,** a switch on the GM side (GM's wish, 2026-12-15: "optionally show the music title"). **To verify:** that the title is available reliably from the embedded player.
+- **Audio path (MVP).** A page cannot capture an embedded YouTube player's sound directly. The GM side captures the tab's audio once per session through the browser's tab-share dialog (picking the GM's own music tab, audio only) and publishes it as a separate **music stream** with the Music preset. The GM's page mutes it locally. *Why a separate stream:* it is what makes the per-player music volume possible (§5.2), and OBS can record music on its own (§7.10). *Change from today:* no second VDO.Ninja link for music; one prompt replaces it. **To verify:** whether Chromium lets a page capture its own tab's audio (`preferCurrentTab`) so the music player can live inside the GM console itself.
+- **Later:** local files played through Web Audio and published directly as the music stream, with no share prompt and titles taken from the files.
 
-### 7.6 Voice — **Open: nothing decided**
+### 7.9 Voice — **Open: nothing decided**
 
-**Current default:** EasyEffects keeps handling voice effects outside the web tool, at system level. VDO.Ninja picks up the processed microphone with no changes. This stays the default until the GM chooses otherwise.
+**Current default:** EasyEffects keeps handling voice effects outside the web tool, at system level. The page picks up the processed microphone as a normal input device with no changes. This stays the default until the GM chooses otherwise.
 
 Options under consideration. None is chosen; they are not mutually exclusive.
 
@@ -290,70 +437,140 @@ Options under consideration. None is chosen; they are not mutually exclusive.
 |---|---|---|---|
 | **A. Local helper** | The launcher gets a `serve` mode on localhost. The GM console calls it to start EasyEffects and switch presets (`easyeffects -l <preset>`, **to verify**). | Keeps EasyEffects quality; NPC presets switchable from the console. | A local process to run; the browser must be allowed to reach localhost; ties the web tool to the launcher. |
 | **B. URL scheme handler** | A `ttrpg://` link registered on the desktop that only launches EasyEffects (or a preset). | Very small; no server. | One-way: no status back; each click may show a browser prompt; desktop-specific setup. |
-| **C. In-browser voice panel** | Web Audio with [Tone.js](https://github.com/Tonejs/Tone.js) (MIT) on the GM console: presets such as pitch shift, distortion, radio, reverb, plus a soundboard; the processed microphone is sent into VDO.Ninja. | Nothing to install; works on any machine; soundboard in the same panel. | Pitch shifting sounds more robotic than EasyEffects; adds some latency; the processed stream must be published to VDO.Ninja (SDK or similar, **to verify**). |
+| **C. In-browser voice panel** | Web Audio with [Tone.js](https://github.com/Tonejs/Tone.js) (MIT) on the GM console: presets such as pitch shift, distortion, radio, reverb, plus a soundboard; the processed microphone is published through the SDK in place of the raw one. | Nothing to install; works on any machine; soundboard in the same panel. | Pitch shifting sounds more robotic than EasyEffects; adds some latency. Publishing the processed stream is now easy: the page owns the stream it sends (§5.1), so this is `replaceTrack` on the microphone track. |
 
 Suggested approach, **not decided**: keep EasyEffects for now; after the MVP, try option C in a real session and compare it with EasyEffects before choosing.
 
-### 7.7 GM console layout — Proposed
 
-Board editor in the centre with its tab bar; on the side: what players currently see (board, stage or shared tab), dice roller and log, music controls, list of connected players. VDO.Ninja video tiles in a strip.
+### 7.10 OBS output, spectator and recorder links — **Decided in shape; details to verify**
 
-### 7.8 Recording view — Decided
+The GM wants to stream everything to OBS as **one combined stream** or as **separate per-person streams** for editing later, and to give someone else a link to **watch or record** (2026-12-15).
 
-A page for an OBS browser source showing the video grid with the current board or stage and the music banner, no controls. It replaces the plain VDO.Ninja scene link in the OBS scene. Sound handling stays as today (OBS takes audio from the browser source).
+- **Combined view.** A page of this app in "watch only" mode, used as an OBS browser source: video grid, the current board, stage or shared screen, the music banner, no controls. OBS takes the sound from the browser source, as today. *Why our own page:* only our app can show the board and banner; a VDO.Ninja scene link shows only video tiles.
+- **Per-person streams.** One OBS browser source per person, each showing one stream ID (the player's fixed ID from §5.4), plus one for music and one for screen share. These can be plain VDO.Ninja viewer links (`view=<streamID>` with the same room, password and signalling host) or our own watch page with `?only=<streamID>`. OBS's own recording then gets separate sources; for truly separate files, OBS's per-source recording or several OBS outputs are needed (**to verify**: best way in OBS 30+). *Why this works with the SDK:* SDK streams are ordinary VDO.Ninja streams, so VDO.Ninja's mature viewer can be reused where it fits (§5.1).
+- **Spectator / recorder link.** The same watch-only page, given to someone outside the table. It publishes nothing and is not shown in the grid. It never carries GM-only rights (principle 5). *Note:* each watcher is one more upload for every participant in the full mesh (§5.2); fine for one or two, not for an audience. For a larger audience, streaming from OBS to a platform is the right tool, not more peers.
+- **Proposed later:** recording in the browser itself (the SDK's recording guide; `MediaRecorder` per remote stream), so a GM without OBS can still keep per-person files.
 
-### 7.9 Privacy — Decided
+### 7.11 GM notes — **Optional; viewing Proposed, editing Open**
 
-- The player page receives only: board content, stage content, open dice results, "GM rolled in secret" notices, revealed results, now-playing titles.
-- Hidden GM rolls are never sent. Roll-to-GM results go only to the GM.
-- Director links and room passwords exist only on the GM console and in the recording view, never in a player's link.
+- **View.** The notes panel of §5.6: reads the Obsidian vault, renders wikilinks, embeds, callouts, search, "open in Obsidian". GM only; nothing is sent to players unless the GM sends an image or text to the board.
+- **Edit — Open (GM's wish, 2026-12-15: "maybe even see their markdown notes and edit them").** v0.1 made the panel read-only on purpose so that Obsidian is the only program writing the files. Editing in the app means two programs can write the same file; Obsidian reloads changed files, but a note open and edited in both at once can lose changes. *Proposed if wanted:* simple edits (append to a session log note, tick a checkbox, quick fixes) written through the File System Access API, with a check that the file has not changed since it was read. Full editing stays in Obsidian.
+
+### 7.12 LLM plugins — **Optional, later; Proposed as GM-side plugins**
+
+Two separate plugins, both GM only, both off by default. They illustrate that big features fit the plugin system without touching the core (§5.9).
+
+- **Chat with notes.** The GM asks a question ("what does the elder know about the cellar?"); the plugin finds relevant notes with the notes panel's search index and sends them with the question to an LLM, showing the answer with links to the notes used. The LLM is either a cloud API with the GM's own key or a local model.
+- **Listen to the session.** The GM's page already receives each player's audio as a separate track (§5.2). The plugin transcribes each track (labelled by speaker) and keeps a running transcript the chat plugin can use as context.
+  - *This is not serverless,* which is why it is a plugin and not core: transcription and the LLM need either a local model on the GM's machine (for example a Whisper model in the browser or as a local program; **to verify** what runs well on the GM's hardware) or a paid cloud API.
+  - **Players must know and agree** before their voices are transcribed, especially if audio leaves the GM's machine. The player page shows a clear indicator while it is on.
+- *Why plugins and not core:* principle 9 (they add moving parts, keys or models), principle 2 (they may need outside services), and the GM called them advanced and optional.
+
+### 7.13 GM side layout — **Proposed**
+
+Board editor in the centre with its tab bar; on the side: what players currently see (board, stage or shared screen), chat and dice log, music controls, list of connected people with their connection quality (the SDK reports per-peer round trip, loss and relay use). Video tiles in a strip. Any panel can be moved to its own window (§5.8).
+
+### 7.14 Privacy — **Decided**
+
+- The player page receives only: the call streams, board content, stage content, chat, open dice results, "GM rolled in secret" notices, revealed results, now-playing titles.
+- Hidden GM rolls are never sent. Roll-to-GM results and direct messages go only to the GM.
+- GM notes, LLM conversations and transcripts never leave the GM side, except to an LLM service the GM has chosen.
+- Room passwords live in links, never in the repository. The watch-only link has no GM rights.
+- *Why these rules can hold:* every message is sent by our own code with an explicit target (everyone or one peer ID); there is no shared server state a player could read.
+- *Known limit:* in a mesh, any player's browser receives everything that is broadcast. "Hidden" therefore means "never sent", not "sent but not shown".
 
 ## 8. Non-functional requirements
 
-- **Latency:** board and dice updates visible to players within about a second.
-- **Browsers:** current Chromium and Firefox for players; Chromium for the GM.
-- **No install for players:** a link is enough.
-- **Resilience:** a player who reloads or joins late gets the current board, stage, music title and recent rolls.
-- **Static:** works from any static host; no build step required to *use* it (a build step to *produce* it is fine).
+- **Latency:** board, chat and dice updates visible to others within about a second.
+- **Browsers:** current Chromium and Firefox for players; Chromium for the GM. Safari not targeted. *Why:* the group uses Chromium today; WebRTC differences in Safari would add testing.
+- **No install for players:** a link is enough (principle 14).
+- **Resilience:** a player who reloads or joins late gets the current board, stage, music title, chat and recent rolls (§5.3). A dropped peer reconnects by itself (the SDK has reconnect and relay fallback, **to verify** in practice).
+- **Upload budget:** with default presets, a six-person session plus one OBS view fits a typical home upload (**to verify**: measure in the first real session).
+- **Static:** works from any static HTTPS host; no build step required to *use* it (a build step to *produce* it is fine).
 
 ## 9. Relationship to the launcher
 
 - Same repository, separate folders: `launcher/` and `web/`.
-- The launcher can treat the GM console as one of the pages a game opens, and its invitations can carry player-page links in place of plain VDO.Ninja links. No launcher changes are needed for that: links are used exactly as written.
+- The launcher can treat the GM side as one of the pages a game opens, and its invitations can carry player-page links in place of plain VDO.Ninja links. No launcher changes are needed for that: links are used exactly as written.
+- OBS scenes change from one VDO.Ninja scene link to the combined view and, if wanted, per-person sources (§7.10). The launcher still only selects scenes by name.
 - Game presets stay private and are not shared with the web tool's code.
+- The launcher's "music page" and "screen-share page" entries become unnecessary once the web tool is in use (§7.5, §7.8).
 
 ## 10. Risks and things to verify first
 
-| Item | Why it matters |
-|---|---|
-| Embedding the room with the current URL options | Camera, microphone and screen sharing inside an iframe need the right permissions; the player page depends on it. |
-| Data-channel message size and rate | Board sync while drawing, and images if sent over the channel. |
-| YouTube title from the embedded player | The "now playing" banner depends on it. |
-| Excalidraw API for applying remote changes | The board sync depends on it; check the current package version's API. |
-| Hosting and image links | Players' browsers must be able to load the art. |
+| Item | Why it matters | Rethink if |
+|---|---|---|
+| **SDK maturity** (young, single maintainer; §5.1) | Bugs or API changes land on us. | Basic join, grid and data exchange cannot be made reliable for 6 people in the first slice. Fallback: the v0.1 iframe plan. |
+| **Hosted signalling limits** (rate limits, ~80 connections/room, terms of service) | Sessions could be throttled or blocked. | Throttling is seen in real use. Then: ask for higher limits or self-host signalling. |
+| **Full-mesh upload** | Weak uploads drop video for everyone. | Defaults do not fit the slowest player's upload. Then: lower presets, audio-only for that player, or a forwarding service (§5.2). |
+| **SDK streams viewable by VDO.Ninja links** (room, password, salt, host must match) | Per-person OBS capture and spectator links rely on it (§7.10). | They cannot be matched. Then: our own watch page for all outputs. |
+| **Music capture** of a YouTube tab through the share prompt | The music stream and per-player music volume depend on it (§7.8). | Capture is unreliable. Then: PipeWire virtual device (launcher PRD §17.8) or local files. |
+| **Rebuilt call UI** (device switching, echo, reconnects) | Where VDO.Ninja's app is strongest and ours is new. | Players report more call problems than with VDO.Ninja today. |
+| **Data-channel size and rate** | Board sync while drawing; images and avatars if sent over the channel. | Drawing lags or images are slow. |
+| **YouTube title** from the embedded player | The now-playing banner depends on it. | Not available. Then: the GM types the title, or local files only. |
+| **Excalidraw API** for applying remote changes | The board sync depends on it. | |
+| **Hosting and image links** | Players' browsers must load the art. | |
 
 ## 11. Delivery order
 
-1. **Spike:** player page and GM console embedding the room, one test message each way over the data channel.
-2. **Board:** Excalidraw with tabs and a cut-down toolbar on the console; live view-only copy on the player page. Roughly 1–2 days of work.
-3. **Images on the board:** by link, then reliably for late joiners. Roughly another day.
-4. **Dice:** shared log, hidden GM rolls, reveal, roll-to-GM.
-5. **Stage**, if still wanted after the board (§7.2).
-6. **Music:** YouTube on the console, now-playing banner.
-7. **Recording view** for OBS.
+Each step is usable on its own and is tried before the next.
 
-The first real session can use the tool after step 3, with tab sharing as the fallback.
+1. **First slice:** GM and player pages join one room by link through the SDK, see and hear each other in a simple grid with names, and exchange a test chat message and a dice roll. Minimal stack. *Purpose:* prove the SDK route (§5.1) before anything else depends on it.
+2. **Call basics:** mute, camera off, avatar, per-person volume, device selection, the built-in presets (§7.1, §7.2).
+3. **Chat and dice** in full, including hidden GM rolls and roll to GM (§7.6, §7.7). Plugins from here on (§5.9).
+4. **Screen share and music stream** with per-player music volume and the now-playing banner (§7.5, §7.8).
+5. **OBS:** combined view and per-person views (§7.10). *The first real session can run on the tool after this step,* with Discord as a fallback for dice.
+6. **Board:** Excalidraw with tabs and a cut-down toolbar on the GM side; live copy on the player page (§7.3). Images by link, then over the data channel.
+7. **Multi-window GM side** (§5.8).
+8. Then, in an order the GM picks: custom presets, spectator link, stage, player drawing, notes panel, voice effects, LLM plugins.
+
+*Why the board moved later than in v0.1:* with the SDK the call itself is now our code, so it must work before anything is built on top; and tab sharing (step 4) covers the board's job until then (principle 7).
 
 ## 12. Open questions
 
 - Launcher, web tool, or both in the long run.
-- GM side: own app is the lead (§5.1); open whether the notes panel comes in the MVP or after (option 2 first).
-- Which Obsidian-syntax renderer plugin, after testing on the real notes (§5.2).
-- Whether features are modules from the start (§5.5).
-- Where the site is hosted (local, a static host, the GM's own domain).
+- **Build stack** (to be asked before the first slice): plain ES modules with the SDK and libraries loaded as files, or a small bundler setup (for example Vite). Excalidraw is a React component, so React arrives with the board at the latest. *Leaning:* plain modules for the first slice, a bundler only when Excalidraw needs it.
+- Where the site is hosted (local, a static host such as GitHub Pages, the GM's own domain).
 - Where the art lives and how players' browsers reach it.
-- Whether Stage stays a separate mode.
-- Whether the GM joins as VDO.Ninja director inside the console or keeps the director page separate.
+- Whether players may draw on the board, and how much (§7.3).
+- Whether notes can be edited in the app (§7.11).
+- Whether the GM side keeps the Obsidian notes panel in the first version or adds it later (§5.5 option 2 first).
+- Which Obsidian-syntax renderer plugin, after testing on the real notes (§5.6).
+- Whether Stage stays a separate mode (§7.4).
 - Whether board tabs are prepared per game, per session, or both.
-- Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.6).
-- Build tooling (plain ES modules with Excalidraw from a CDN, or a small bundler setup).
+- Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.9).
+- Which LLM and transcription setup, if any (§7.12).
+- Best way to get separate per-person recordings in OBS (§7.10).
+
+## 13. Decision log
+
+Every decision with its reasons, newest first. Where a section gives more detail, it is linked.
+
+| Date | Decision | Reasons | Accepted costs | Section |
+|---|---|---|---|---|
+| 2026-12-15 | **Use VDO.Ninja's hosted signalling, STUN and TURN;** self-hosted signalling kept as the fallback; manual code exchange rejected. | The GM doesn't want to worry about networking; nothing to run; same dependency as today; the servers only introduce peers and never see game state. Manual codes would break plug-and-play. | Rate limits, ~80 connections/room, VDO.Ninja's terms; a change there means moving to self-hosting. | §5.2 |
+| 2026-12-15 | **Write down reasons with every decision.** | The GM's request: a decision without its reason cannot be revisited safely. | Longer documents. | Principle 15 |
+| 2026-12-15 | **No separate throwaway spike;** go straight down the SDK route, starting with a small first slice. | The GM: "try the SDK route and see where it goes". The first slice is itself the test (§11 step 1). | If the SDK fails, the first slice is thrown away. | §5.1, §11 |
+| 2026-12-15 | **Build on the VDO.Ninja SDK, not the embedded VDO.Ninja app.** | Avatars, per-player volume, own layout, presets and plugins would mean fighting VDO.Ninja's UI through URL flags and `postMessage` ("hacky"); the SDK gives direct control of streams and data; SDK streams stay viewable with normal VDO.Ninja links, so OBS and spectator links still work; MPL-2.0 is open. | Rebuild call UI and robustness; young single-maintainer library; hosted signalling with rate limits and ~80 connections/room; full-mesh upload. | §5.1 |
+| 2026-12-15 | **Hybrid topology:** media and data peer to peer, GM's page is the authority for shared state. | Serverless as asked; one source of truth is the least code; the GM is always present. | Late joiners get no state while the GM's page is closed. | §5.2, §5.3 |
+| 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
+| 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
+| 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
+| 2026-12-15 | **Plugin system promoted from tentative to proposed.** | The GM asked for plugins; advanced features (notes, LLM) must not touch the core. | A small registration interface from early on. | §5.9 |
+| 2026-12-15 | **LLM listening is a GM-side plugin, not core.** | Not serverless: needs transcription plus a local model or paid API; players must consent. | | §7.12 |
+| 2026-12-15 | **Board moved after call, chat, dice, music and OBS in the build order.** | With the SDK the call is our own code and must work first; tab share covers the board meanwhile. | Art stays a shared tab a little longer. | §11 |
+| 2026-12-13 | **GM side is the GM's own app** that renders the Obsidian vault, not living inside Obsidian. | One browser, one site, fewest moving parts; Obsidian cannot be embedded. | Multi-window support is own work. | §5.5 |
+| 2026-12-13 | **Reuse only when good, fully open and truly simpler.** Obsidian accepted as a closed-source exception for editing notes. | "Don't reinvent the wheel", but no lock-in and no extra glue. | | Principle 3 |
+| 2026-12-13 | **Board is embedded Excalidraw; tldraw rejected.** | Excalidraw is MIT and has the editing tools; tldraw needs a licence key and watermark. | Tabs must be added on top. | §7.3 |
+| 2026-12-13 | **Hidden GM rolls never sent;** rolls made in each browser. | Privacy by never sending; a group of friends needs no cheat-proofing, and cheat-proofing needs a server. | Not cheat-proof. | §7.7 |
+| 2026-12-13 | **Voice effects stay in EasyEffects for now.** | It works at system level with no changes to the app. | Presets switched outside the app. | §7.9 |
+
+## 14. Changes from version 0.1
+
+- **Base technology:** VDO.Ninja SDK instead of the embedded VDO.Ninja app (§5.1). Principle 1 and the architecture (§5.1–§5.4) are rewritten; the old §5.1–§5.5 are now §5.5–§5.9.
+- **New from the GM's 2026-12-15 wishlist:** quality presets (§7.2), chat (§7.6), avatars and per-person volume (§7.1), optional player drawing (§7.3), per-person OBS streams and spectator links (§7.10), screen share as a first-class feature (§7.5), notes editing as an open question (§7.11), LLM plugins (§7.12), plugin system promoted (§5.9).
+- **Music** goes out as its own stream captured from the GM's tab, not through a second VDO.Ninja link (§7.8).
+- **Recording view** is now §7.10 and covers per-person output too.
+- **Build order** starts with the call and moves the board to step 6 (§11).
+- **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
+- **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).
