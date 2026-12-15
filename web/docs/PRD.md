@@ -183,6 +183,7 @@ Core scenarios:
 ### 5.4 Links, configuration and hosting — **Proposed**
 
 - **Room settings in the link.** Room name, password and the player's identity are carried in the link (in the fragment after `#`, which browsers do not send to the web host). They are never stored in the repository. *Why:* same rule as the launcher (launcher PRD §17.3), and the fragment keeps the room password off the host's logs.
+- **Password on the join screen.** If the room needs a password and the link does not carry it (or carries a wrong one), the join screen asks for it (UI.md §1). *Why:* lets the GM share a link without the password and give it separately.
 - **One personal link per player** with a fixed stream ID, so OBS and the GM can address each person by the same ID every session (scenario K, principle 6).
 - **Encryption key.** The SDK encrypts signalling with the room password (and a salt). The VDO.Ninja links that view the same streams (§7.10) must use the same password, salt and signalling host. **To verify:** exact salt and host values so VDO.Ninja links and the app see each other.
 - **Hosting.** A static site served over HTTPS (browsers allow camera and microphone only on HTTPS or `localhost`). **Open:** where (§12).
