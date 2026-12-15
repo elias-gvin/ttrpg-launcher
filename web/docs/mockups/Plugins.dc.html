@@ -27,12 +27,12 @@ button{font:inherit;cursor:pointer}
     <div style="display: flex; align-items: flex-end; gap: 16px">
       <div style="flex: 1">
         <h1 style="margin: 0 0 6px; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600">Plugins</h1>
-        <div style="color: #a3a7b0">Every plugin the app knows about. <b style="color: #e8e6e3">Installed</b> = available at all. <b style="color: #e8e6e3">New games</b> = on by default when you create a game. Each game can still switch it (Games screen), and you can switch it live from the cockpit.</div>
+        <div style="color: #a3a7b0">Call, screen share, chat and music are the core and always on. Core plugins ship with the app; community plugins are added by you. <b style="color: #e8e6e3">Installed</b> = available at all. <b style="color: #e8e6e3">New games</b> = on by default when you create a game. Each game can still switch it (Games screen), and you can switch it live from the cockpit.</div>
       </div>
     </div>
     <div style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; overflow: hidden">
       <div style="display: flex; gap: 12px; padding: 10px 18px; color: #a3a7b0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #2e313a">
-        <span style="width: 70px">Installed</span><span style="width: 220px">Plugin</span><span style="width: 110px">Runs on</span><span style="flex: 1">What it does</span><span style="width: 90px">New games</span><span style="width: 80px"></span>
+        <span style="width: 70px">Installed</span><span style="width: 220px">Plugin · tier</span><span style="width: 110px">Runs on</span><span style="flex: 1">What it does</span><span style="width: 90px">New games</span><span style="width: 80px"></span>
       </div>
       <sc-for list="{{plugins}}" as="p" hint-placeholder-count="8">
         <div style="{{p.row}}">
@@ -58,6 +58,7 @@ button{font:inherit;cursor:pointer}
         <div><b style="color: #e8e6e3">Here:</b> installed or not, default for new games, plugin settings.</div>
         <div><b style="color: #e8e6e3">Games screen:</b> on or off for one game (saved with it).</div>
         <div><b style="color: #e8e6e3">Cockpit "Plugins ▾":</b> on or off right now, this session.</div>
+        <div><b style="color: #e8e6e3">+ Add community plugin</b> (how: open question, PRD §5.11)</div>
         <div style="color: #f2c27a">"Listen to the session" asks every player to agree before it starts.</div>
       </section>
     </div>
@@ -70,21 +71,20 @@ class Component extends DCLogic {
     const nav = ['General', 'Host controls', 'Quality presets', 'Plugins', 'Storage', 'About']
       .map((name) => ({ name, style: 'padding: 9px 12px; border-radius: 8px; ' + (name === 'Plugins' ? 'background: #2a2d35; font-weight: 600' : 'color: #a3a7b0') }));
     const rows = [
-      ['Dice', 'built in', 'Table', 'Rolls, shared log, secret GM rolls, reveal', true, true, 'Settings'],
-      ['Chat', 'built in', 'Table', 'Text chat, messages only to the GM', true, true, ''],
-      ['Board', 'built in', 'Table', 'Excalidraw board with tabs; scratch tab for players', true, true, 'Settings'],
-      ['Music', 'built in', 'Table', 'Music from a browser tab or input device, own volume per player', true, true, 'Settings'],
-      ['Character sheets', 'built in', 'Table', 'Markdown sheet per character, template per game, GM notes', true, true, 'Settings'],
-      ['Notes', 'built in', 'GM only', 'Obsidian vault: read, search, send an image to the board', true, false, 'Settings'],
-      ['LLM: chat with notes', 'mine', 'GM only', 'Ask questions about your notes; answers link the notes used', true, false, 'Settings', true],
-      ['LLM: listen to the session', 'mine', 'GM only', 'Transcribe each player for the LLM; players must agree', false, false, 'Settings'],
+      ['Dice', 'core plugin', 'Table', 'Rolls, shared log, secret GM rolls, reveal', true, true, 'Settings'],
+      ['Board', 'core plugin', 'Table', 'Excalidraw board with tabs; scratch tab for players', true, true, 'Settings'],
+      ['Character sheets', 'core plugin', 'Table', 'Markdown sheet per character, template per game, GM notes', true, true, 'Settings'],
+      ['Notes', 'core plugin', 'GM only', 'Obsidian vault: read, search, send an image to the board', true, false, 'Settings'],
+      ['LLM: chat with notes', 'community', 'GM only', 'Ask questions about your notes; answers link the notes used', true, false, 'Settings', true],
+      ['LLM: listen to the session', 'community', 'GM only', 'Transcribe each player for the LLM; players must agree', false, false, 'Settings'],
+      ['Voice effects', 'community', 'GM only', 'Processed GM voice as its own stream', false, false, 'Settings'],
     ];
     const plugins = rows.map(([name, tag, where, desc, on, def, cfg, sel]) => ({
       name, tag, where, desc, def, cfg,
       row: 'display: flex; align-items: center; gap: 12px; padding: 11px 18px; border-top: 1px solid #2a2d35; ' + (sel ? 'background: #23211c' : '') + (on ? '' : '; opacity: .55'),
       sw: 'display: inline-flex; width: 34px; height: 20px; border-radius: 10px; padding: 2px; box-sizing: border-box; ' + (on ? 'background: #e0a64a; justify-content: flex-end' : 'background: #3a3d46'),
       knob: 'width: 16px; height: 16px; border-radius: 50%; background: #15161a',
-      tagStyle: 'font-size: 11px; ' + (tag === 'mine' ? 'color: #b79ce0' : 'color: #6f737c'),
+      tagStyle: 'font-size: 11px; ' + (tag === 'community' ? 'color: #b79ce0' : 'color: #6f737c'),
     }));
     return { nav, plugins };
   }

@@ -379,7 +379,7 @@ Only two things stay in the **player's own browser**:
 
 **Player links from a game.** The GM side generates each player's link from the game (room, password, player ID, optional preset) and copies it, like the launcher's invitations. The link stays the same for the whole game unless the GM regenerates it (for example to remove a player).
 
-### 5.11 How big is this, and a compact core — **Proposed 2026-12-15 (GM: "assess how humongous this project is; make the core compact and move complexity to plugins")**
+### 5.11 How big is this; core, core plugins, community plugins — **Tiers decided 2026-12-15; sizes are guesses** (GM asked: "assess how humongous this project is; make the core compact and move complexity to plugins")
 
 **Honest size.** Everything in this PRD together is a large hobby project: very roughly **15–25 thousand lines** of TypeScript, by comparison with similar apps (a guess, not a measurement). The size comes mostly from a few features, not from the number of features:
 
@@ -391,38 +391,34 @@ Only two things stay in the **player's own browser**:
 | Links, roles, GM authority, state snapshot | ~1k | Late joiners, GM page closed | **Core** |
 | Game file: players, links, settings, plugin choices | ~1k | Storage choice (§5.10) | **Core** |
 | Watch-only page (OBS combined, player view) | ~0.3k | Reuses the stage shell | **Core** |
-| Chat, dice | 0.3k + 0.5k | Little; dice notation is a library | Plugins |
-| Screen share | ~0.3k | Little; the SDK publishes it | Plugin |
-| Music (tab or input device, banner, tab video) | 0.5–1k | Capture quirks per OS | Plugin |
-| Board (Excalidraw, tabs, live sync, images) | 2–3k | Sync and images over data channels | Plugin |
-| Character sheets | 0.5–1k | Concurrent edits | Plugin |
-| Notes (Obsidian vault rendering, search) | 1.5–3k | Wikilinks, embeds, callouts, folder access | Plugin |
-| LLM chat with notes; listening | 1k; 1.5k+ | Models, keys, transcription, consent | Plugins |
-| Multi-window GM side | ~1k | Hub window, window placement | Plugin (later) |
+| Chat; dice | 0.3k; 0.5k | Little; dice notation is a library | Core; core plugin |
+| Screen share | ~0.3k | Little; the SDK publishes it | Core |
+| Music (tab or input device, banner, tab video) | 0.5–1k | Capture quirks per OS | Core |
+| Board (Excalidraw, tabs, live sync, images) | 2–3k | Sync and images over data channels | Core plugin |
+| Character sheets | 0.5–1k | Concurrent edits | Core plugin |
+| Notes (Obsidian vault rendering, search) | 1.5–3k | Wikilinks, embeds, callouts, folder access | Core plugin |
+| LLM chat with notes; listening | 1k; 1.5k+ | Models, keys, transcription, consent | Community plugins |
+| Multi-window GM side | ~1k | Hub window, window placement | Core (later) |
 | Guests, signed GM messages, OBS per-person | ~0.3k each | Little | Small core additions |
 
-**Proposed compact core (about 5–7k lines):** a room with people, a stage with a centre slot, a message bus, a game file, and a plugin host. Nothing else. In one sentence: *the core knows who is at the table and where things go on screen; plugins decide what the things are.*
+**Three tiers — Decided 2026-12-15 by the GM** (replacing an earlier proposal of the same day that made everything except the call a plugin). The GM: "some features are core features: chat, music, video/audio streaming. Character sheets, notes and dice could be core plugins. Other: something like community plugins."
 
-Everything a player can see besides faces comes from a plugin, **including chat, dice, screen share, music and the board**. The core only provides places to put things (slots):
-- **centre sources** (board, shared screen; the core does the "both" split and the automatic Grid/Spotlight fallback, §7.13a),
-- **side panels** (chat and dice log, sheets, notes), **strip tiles** (music tile), **footer buttons**, **a settings page** (board 8),
-- **extra streams** a plugin may publish (music, screen) with per-player volume handled by the core,
-- **namespaced messages** over the data channel, with "GM only" and "from the GM, signed" flags,
-- **per-plugin shared state** the GM page keeps and sends to late joiners,
-- **per-plugin storage** inside the game file.
+| Tier | What | Rough size | Ships | Can be switched off |
+|---|---|---|---|---|
+| **Core** | Call (video, audio, mute, devices, reconnect), **screen share**, **chat**, **music stream**; stage shell with layouts and automatic fallback; links, roles, GM authority and state; game file; watch-only page (OBS, player view); the plugin host itself | ~7–9k | Always | No |
+| **Core plugins** | **Dice**, **character sheets**, **notes**; also the **board** (Excalidraw) | ~5–8k | With the app, maintained with the core | Yes, per game and live |
+| **Community plugins** | LLM chat with notes, LLM listening, voice effects, music-name extension helpers, dice-bot variants, anything else (the GM's own included) | open | Separately; added by the GM | Yes |
 
-*Why:*
-- The core stays small enough to make solid, and the call is the part that must never break (it is the hardest and the most important).
-- Each feature can be dropped, postponed or rewritten without touching the rest, which fits "still ideating; cut later" (§6): cutting a feature becomes "don't enable that plugin".
-- Plugins ARE the GM's own extension point (LLM, notes, dice-bot), so building the built-in features the same way proves the interface works for them.
-- If a plugin breaks, the call keeps working.
+- *Screen share counted as core* because it is part of "video/audio streaming" and uses the same publish path as the camera. *Board counted as a core plugin* because the GM did not name it; it is the biggest single feature and some sessions run fine on a shared screen. **To confirm** with the GM.
+- *Why chat, music and streaming are core (GM's reasons as understood):* every session uses them; they are what "a table" is; making them optional adds switches nobody uses. They are also tightly tied to the call (music is an extra stream with per-player volume; chat shares the data channel and the log with GM messages).
+- *Why dice, sheets and notes are core plugins:* useful to most games but not all (some groups roll physical dice; some games have no sheets; notes are GM-only and need a vault). Shipping them with the app keeps setup zero-effort; being plugins keeps them removable and proves the plugin interface on real features.
+- *Why a community tier:* features that need outside services, keys, models or extensions, or that only this GM wants, stay out of what every user installs (principles 2 and 9), and others can write their own without changing the app.
 
-*Costs and how to keep them small:*
-- A plugin interface is a design risk: too general and it is a framework, too narrow and every plugin needs a core change. **Proposed:** grow it from the first real plugins (chat, then dice, then screen share) instead of designing it up front, and keep it internal (no public API, no versioning) until a second author appears (§5.9 "Loading").
-- Some features cross slots (music: a stream, a tile, a banner, a volume). The slot list above was chosen so each planned feature fits without special cases.
-- Slightly more code than hard-wiring the first features; paid back as soon as one feature is cut or replaced.
+**Plugin interface (what the core gives plugins).** Places to put things (slots): **centre sources** (the board; the core does the board-and-screen split and the Grid/Spotlight fallback, §7.13a), **side panels** (dice log beside chat, sheets, notes), **strip tiles**, **footer buttons**, **a settings page** (board 8); **extra streams** a plugin may publish, with per-player volume handled by the core; **namespaced messages** over the data channel with "GM only" and "signed by the GM" flags; **per-plugin shared state** kept by the GM page and sent to late joiners; **per-plugin storage** in the game file; **hooks into chat** (so dice results can appear in the chat log). *Proposed:* grow the interface from the first core plugins (dice first, then sheets) rather than designing it up front; keep it internal until community plugins actually exist. *Open:* how community plugins are added (a folder of files the GM points the app at, or a URL), and how much they are trusted on a page with camera and microphone access (§5.9 "Loading" currently allows only a fixed list in the repository).
 
-**First candidates to cut or postpone** if the project feels too big (largest effort for least table value first): LLM listening; notes rendering (Obsidian stays open beside the app instead); multi-window beyond the player view; board live sync (share the Excalidraw tab as a screen instead, as today); players overriding the layout; signed GM messages (accept the risk, as the GM already allows). Each is already a plugin or a small optional part, so cutting it leaves the rest intact.
+*Why a small core still matters:* the call is the hardest part and must never break; a broken plugin must not take the table down; cutting a feature should mean switching a plugin off.
+
+**First candidates to cut or postpone** if the project feels too big (largest effort for least table value first), all outside the core: LLM listening; notes rendering (Obsidian stays open beside the app instead); multi-window beyond the player view; board live sync (share the Excalidraw tab as a screen instead, as today); players overriding the layout; signed GM messages (accept the risk, as the GM already allows). Each is already a plugin or a small optional part, so cutting it leaves the rest intact.
 
 ## 6. Scope
 
@@ -776,7 +772,8 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
-| 2026-12-15 | **Compact core, everything else as plugins** (proposed): core = call, stage shell with slots, message bus, GM-authority state, game file, plugin host (about 5–7k lines of a 15–25k total guess). Chat, dice, screen share, music, board, sheets, notes and LLM are plugins. Plugin interface grown from the first plugins, kept internal. | GM asked how big this is and to move complexity to plugins; a small core can be made solid; features can be cut by disabling a plugin; the GM's own plugins use the same interface; a broken plugin can't break the call. | Designing the slot interface; slightly more code than hard-wiring the first features. | §5.11 |
+| 2026-12-15 | **Three tiers:** core = call (video, audio, screen share), chat, music, stage shell, game file, plugin host; core plugins = dice, character sheets, notes (and the board, to confirm); community plugins = LLM and everything else. Replaces the same-day proposal that made chat and music plugins. | The GM's decision: chat, music and streaming are what every session uses; dice, sheets and notes are common but optional; anything needing outside services or specific to one GM stays out of what everyone installs. | Core grows to ~7–9k lines; adding community plugins needs a loading and trust model (open). | §5.11 |
+| 2026-12-15 | ~~**Compact core, everything else as plugins** (proposed)~~ *Superseded the same day by the three tiers above:* core = call, stage shell with slots, message bus, GM-authority state, game file, plugin host (about 5–7k lines of a 15–25k total guess). Chat, dice, screen share, music, board, sheets, notes and LLM are plugins. Plugin interface grown from the first plugins, kept internal. | GM asked how big this is and to move complexity to plugins; a small core can be made solid; features can be cut by disabling a plugin; the GM's own plugins use the same interface; a broken plugin can't break the call. | Designing the slot interface; slightly more code than hard-wiring the first features. | §5.11 |
 | 2026-12-15 | **Plugins screen in GM settings** (proposed): every plugin with description, where it runs, built in or own, installed switch, default for new games and its own settings; per-game and per-session switches stay on the Games screen and in the cockpit. | GM asked for a plugin view; one place to manage everything; "available", "this game" and "right now" are different needs. | Three switch levels to explain in the UI. | §5.9 |
 | 2026-12-15 | **Player view window** (decided, optional, opened on demand): the GM can open what players currently see in its own window, for example on a second monitor next to the notes. | GM's wish; the cockpit shows the editor, not the players' screen; it reuses the OBS watch-only page, so almost no extra work; plain browser windows plus the Window Management API cover several monitors without a desktop app. | One-time window placement permission in Chromium. | §5.8 |
 | 2026-12-15 | **Still ideating; features will be cut by priority before building.** GM notes per character confirmed (visible only to the GM). | The GM's words: "I am just ideating. Maybe we'll cut features"; capturing ideas with reasons is cheap, choosing is easier with the full list in view. | The PRD is larger than what will be built. | §6, §7.11a |

@@ -87,7 +87,7 @@ button{font:inherit;cursor:pointer}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const plugins = [['Dice', true], ['Chat', true], ['Board', true], ['Music', true], ['Notes', false], ['LLM', false]].map(([name, on]) => ({ name, on }));
+    const plugins = [['Dice', true], ['Board', true], ['Sheets', true], ['Notes', false], ['LLM chat (community)', false]].map(([name, on]) => ({ name, on }));
     const av = 'width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; background: ';
     const players = [['Ivan', 'Talk', '#46503f', 'a81f'], ['Oksana', 'Talk', '#4d3f52', '93c2'], ['Petro', 'Low bandwidth', '#3f4d4d', '1d07'], ['Maria', 'Audio only', '#6b4a3a', 'e44b']]
       .map(([name, preset, c, tail]) => ({ name, preset, tail, initial: name[0], av: av + c }));

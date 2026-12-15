@@ -248,7 +248,7 @@ A player presses **My character** in the footer and gets their own sheet: Markdo
 
 ## 6e. GM settings: plugins (added 2026-12-15)
 
-A Plugins page in GM settings lists every plugin: an installed switch, name (built in or mine), runs on (table or GM only), what it does, on by default for new games, and a Settings link. The selected plugin's settings open below (for the LLM: model and API key). See mockup board 8. Why: one place to see and manage plugins; the per-game switch stays on the Games screen and the live switch in the cockpit.
+A Plugins page in GM settings lists every plugin: an installed switch, name (built in or mine), runs on (table or GM only), what it does, on by default for new games, and a Settings link. The selected plugin's settings open below (for the LLM: model and API key). Tiers (decided 2026-12-15, PRD §5.11): call, screen share, chat and music are core and not listed; dice, board, sheets and notes are core plugins; LLM, voice effects and others are community plugins. See mockup board 8. Why: one place to see and manage plugins; the per-game switch stays on the Games screen and the live switch in the cockpit.
 
 ## 7. Open UI questions
 
