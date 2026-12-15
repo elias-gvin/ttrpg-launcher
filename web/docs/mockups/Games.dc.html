@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Games and player links</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#e0a64a}a:hover{color:#f2c27a}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1100px; height: 780px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex">
+  <nav style="width: 240px; flex: none; background: #1b1c21; border-right: 1px solid #2e313a; padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; padding: 0 8px 10px">Your games</div>
+    <div style="padding: 10px 12px; border-radius: 8px; background: #2a2d35; font-weight: 600">Samosbor 2</div>
+    <div style="padding: 10px 12px; border-radius: 8px; color: #a3a7b0">Frostpunk</div>
+    <div style="flex: 1"></div>
+    <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 8px; padding: 10px">New game</button>
+    <button style="background: transparent; color: #a3a7b0; border: 0; padding: 8px; text-align: left">GM settings</button>
+  </nav>
+  <main style="flex: 1; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600; flex: 1">Samosbor 2</h1>
+      <a href="GM.dc.html" style="background: #e0a64a; color: #15161a; border-radius: 8px; padding: 11px 22px; font-weight: 600; text-decoration: none">Start session</a>
+    </div>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap; color: #a3a7b0; font-size: 13px">
+      <span style="background: #24262d; border-radius: 6px; padding: 6px 10px">Room and password: kept in the game folder</span>
+      <span style="background: #24262d; border-radius: 6px; padding: 6px 10px">Players default: Talk</span>
+      <span style="background: #24262d; border-radius: 6px; padding: 6px 10px">Music: browser tab</span>
+    </div>
+    <section style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; padding: 16px 18px">
+      <div style="font-weight: 600; margin-bottom: 10px">Plugins for this game</div>
+      <div style="display: flex; gap: 18px; flex-wrap: wrap">
+        <sc-for list="{{plugins}}" as="pl" hint-placeholder-count="6"><label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" checked="{{pl.on}}" style="accent-color: #e0a64a">{{pl.name}}</label></sc-for>
+      </div>
+    </section>
+    <section style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; font-weight: 600; margin-bottom: 6px"><span style="flex: 1">Players</span><span style="color: #a3a7b0; font-weight: 400; font-size: 13px">Each player keeps one link for the whole game</span></div>
+      <sc-for list="{{players}}" as="p" hint-placeholder-count="4">
+        <div style="display: flex; align-items: center; gap: 12px; height: 48px; border-top: 1px solid #2a2d35">
+          <div style="{{p.av}}">{{p.initial}}</div>
+          <span style="width: 120px; font-weight: 500">{{p.name}}</span>
+          <span style="width: 140px; color: #a3a7b0">{{p.preset}}</span>
+          <span style="flex: 1; color: #a3a7b0; font-size: 12px; font-family: ui-monospace, monospace">…/table#…{{p.tail}}</span>
+          <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 6px 12px">Copy link</button>
+          <button style="background: transparent; color: #a3a7b0; border: 1px solid #2e313a; border-radius: 6px; padding: 6px 12px">New link</button>
+        </div>
+      </sc-for>
+      <button style="align-self: flex-start; margin-top: 8px; background: transparent; color: #e0a64a; border: 0; padding: 4px 0">+ Add player</button>
+    </section>
+    <section style="background: #1b1c21; border: 1px solid #2e313a; border-radius: 12px; padding: 16px 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+      <span style="font-weight: 600; margin-right: 8px">Watch-only links</span>
+      <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 7px 12px">OBS: combined view</button>
+      <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 7px 12px">OBS: one per person</button>
+      <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 7px 12px">Spectator</button>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const plugins = [['Dice', true], ['Chat', true], ['Board', true], ['Music', true], ['Notes', false], ['LLM', false]].map(([name, on]) => ({ name, on }));
+    const av = 'width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; background: ';
+    const players = [['Ivan', 'Talk', '#46503f', 'a81f'], ['Oksana', 'Talk', '#4d3f52', '93c2'], ['Petro', 'Low bandwidth', '#3f4d4d', '1d07'], ['Maria', 'Audio only', '#6b4a3a', 'e44b']]
+      .map(([name, preset, c, tail]) => ({ name, preset, tail, initial: name[0], av: av + c }));
+    return { plugins, players };
+  }
+}
+</script>
+</body>
+</html>

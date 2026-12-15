@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Player page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#e0a64a}a:hover{color:#f2c27a}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 56px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid #2e313a; background: #1b1c21">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 18px; letter-spacing: 0.02em">SAMOSBOR 2</div>
+    <div style="color: #a3a7b0">session 14</div>
+    <div style="flex: 1"></div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #24262d; border: 1px solid #2e313a; border-radius: 8px; padding: 6px 12px">
+      <div style="width: 28px; height: 28px; border-radius: 4px; background: linear-gradient(135deg,#3b4a63,#6b4a3a)"></div>
+      <div style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 11px; color: #a3a7b0">Now playing</span><span style="font-weight: 500">Corridor — Dark Ambient</span></div>
+      <label style="display: flex; align-items: center; gap: 6px; margin-left: 8px; color: #a3a7b0; font-size: 12px">Music<input type="range" value="40" style="width: 110px; accent-color: #e0a64a"></label>
+    </div>
+  </header>
+  <div style="flex: 1; display: flex; min-height: 0">
+    <main style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0">
+      <div style="display: flex; align-items: center; gap: 6px">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+          <span style="{{t.style}}">{{t.name}}</span>
+        </sc-for>
+        <div style="flex: 1"></div>
+        <label style="display: flex; align-items: center; gap: 6px; color: #a3a7b0; font-size: 13px"><input type="checkbox" checked style="accent-color: #e0a64a">Follow GM view</label>
+      </div>
+      <div style="flex: 1; position: relative; border-radius: 10px; background: #ecebe6; overflow: hidden; border: 1px solid #2e313a">
+        <svg aria-hidden="true" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid meet" style="position: absolute; inset: 0; width: 100%; height: 100%">
+          <g fill="none" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M120 120 h260 v140 h-260 z"/><path d="M380 190 h120"/><path d="M500 110 h240 v300 h-240 z"/><path d="M620 410 v60"/><path d="M200 260 v120 h180"/>
+            <path d="M560 160 l40 40 M600 160 l-40 40" stroke="#b5452e"/>
+          </g>
+          <g font-family="Inter, sans-serif" font-size="20" fill="#2b2b2b"><text x="190" y="195">Lobby</text><text x="570" y="270">Cellar</text><text x="230" y="410">Stairs, block 7</text></g>
+        </svg>
+        <div style="position: absolute; right: 16px; top: 16px; width: 180px; height: 130px; border-radius: 6px; background: linear-gradient(160deg,#4a3b33,#1f1a17); box-shadow: 0 4px 16px rgba(0,0,0,.35); display: flex; align-items: flex-end; padding: 8px; box-sizing: border-box; color: #f0e6dc; font-size: 12px">art: the Elder</div>
+        <div style="position: absolute; left: 12px; bottom: 12px; background: rgba(21,22,26,.85); color: #e8e6e3; border-radius: 6px; padding: 6px 10px; font-size: 12px">Board · view only · GM is on “Map”</div>
+      </div>
+      <div style="display: flex; gap: 10px; height: 150px; flex: none">
+        <sc-for list="{{people}}" as="p" hint-placeholder-count="6">
+          <div style="width: 176px; display: flex; flex-direction: column; gap: 6px">
+            <div style="{{p.tile}}">
+              <sc-if value="{{p.avatar}}" hint-placeholder-val="{{false}}"><div style="width: 56px; height: 56px; border-radius: 50%; background: #6b4a3a; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 20px">{{p.initial}}</div></sc-if>
+              <span style="position: absolute; left: 8px; bottom: 6px; font-size: 12px; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px">{{p.label}}</span>
+            </div>
+            <input type="range" value="{{p.vol}}" aria-label="Volume for {{p.name}}" style="width: 100%; accent-color: #6aa3e8">
+          </div>
+        </sc-for>
+      </div>
+    </main>
+    <aside style="width: 330px; flex: none; border-left: 1px solid #2e313a; background: #1b1c21; display: flex; flex-direction: column">
+      <div style="padding: 14px 16px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; border-bottom: 1px solid #2e313a">Chat · Dice</div>
+      <div style="flex: 1; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden">
+        <sc-for list="{{log}}" as="m" hint-placeholder-count="5">
+          <div style="{{m.style}}"><div style="font-size: 12px; color: #a3a7b0; margin-bottom: 2px">{{m.who}}</div>{{m.text}}</div>
+        </sc-for>
+      </div>
+      <div style="padding: 12px 16px; border-top: 1px solid #2e313a; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; gap: 8px"><input value="2d6+1" aria-label="Dice" style="flex: 1; background: #24262d; border: 1px solid #2e313a; color: #e8e6e3; border-radius: 6px; padding: 9px 10px; font: inherit"><button style="background: #e0a64a; color: #15161a; border: 0; border-radius: 6px; padding: 0 16px; font-weight: 600">Roll</button></div>
+        <div style="display: flex; gap: 14px; color: #a3a7b0; font-size: 13px"><label><input type="radio" name="to" checked style="accent-color: #e0a64a"> to everyone</label><label><input type="radio" name="to" style="accent-color: #e0a64a"> only to GM</label></div>
+        <input placeholder="Message…" aria-label="Message" style="background: #24262d; border: 1px solid #2e313a; color: #e8e6e3; border-radius: 6px; padding: 9px 10px; font: inherit">
+      </div>
+    </aside>
+  </div>
+  <footer style="height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 20px; border-top: 1px solid #2e313a; background: #1b1c21">
+    <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 8px 14px">Mic on</button>
+    <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 8px 14px">Camera on</button>
+    <button style="background: #24262d; color: #e8e6e3; border: 1px solid #2e313a; border-radius: 6px; padding: 8px 14px">Settings</button>
+    <div style="flex: 1"></div>
+    <span style="color: #a3a7b0; font-size: 13px">Connected · 6 at the table</span>
+    <button style="background: transparent; color: #f08a7a; border: 1px solid #5a3330; border-radius: 6px; padding: 8px 14px; margin-left: 12px">Leave</button>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const tab = 'padding: 6px 14px; border-radius: 6px; font-size: 13px; ';
+    const tabs = [['Tavern', false], ['Map', true], ['Suspects', false]].map(([name, on]) => ({ name, style: tab + (on ? 'background: #e0a64a; color: #15161a; font-weight: 600' : 'background: #24262d; color: #a3a7b0') }));
+    const base = 'position: relative; height: 118px; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; ';
+    const people = [
+      { name: 'GM', label: 'GM', bg: '#3a4458' }, { name: 'Ivan', label: 'Ivan', bg: '#46503f' },
+      { name: 'Oksana', label: 'Oksana (you)', bg: '#4d3f52' }, { name: 'Petro', label: 'Petro', bg: '#3f4d4d' },
+      { name: 'Maria', label: 'Maria · camera off', avatar: true, initial: 'M', bg: '#24262d' },
+      { name: 'music', label: 'Music', bg: 'linear-gradient(135deg,#3b4a63,#6b4a3a)' },
+    ].map((p) => ({ ...p, vol: 70, tile: base + 'background: ' + p.bg + (p.name === 'Oksana' ? '; outline: 2px solid #6aa3e8' : '') }));
+    const msg = 'font-size: 14px; line-height: 1.4; ';
+    const log = [
+      { who: 'GM', text: 'You hear a knock from below the stairs.' },
+      { who: 'Ivan', text: 'I keep the door shut. Torch ready.' },
+      { who: 'Oksana rolled 2d6+1', text: '4 + 4 + 1 = 9', roll: true },
+      { who: 'GM', text: 'GM rolled in secret', roll: true, secret: true },
+      { who: 'Petro', text: 'that does not sound good' },
+    ].map((m) => ({ ...m, style: msg + (m.roll ? 'background: #24262d; border-radius: 6px; padding: 8px 10px; ' + (m.secret ? 'color: #a3a7b0; font-style: italic' : 'font-weight: 600; color: #f2c27a') : '') }));
+    return { tabs, people, log };
+  }
+}
+</script>
+</body>
+</html>

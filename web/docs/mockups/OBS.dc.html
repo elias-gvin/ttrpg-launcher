@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OBS combined view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#e0a64a}a:hover{color:#f2c27a}
+</style>
+</helmet>
+<div style="width: 1280px; height: 720px; box-sizing: border-box; background: #0f1013; color: #e8e6e3; font-family: Inter, sans-serif; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+  <div style="display: flex; align-items: center; gap: 10px; height: 36px">
+    <div style="width: 32px; height: 32px; border-radius: 4px; background: linear-gradient(135deg,#3b4a63,#6b4a3a)"></div>
+    <span style="font-size: 15px">Corridor — Dark Ambient</span>
+    <div style="flex: 1"></div>
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; letter-spacing: 0.04em; color: #a3a7b0">SAMOSBOR 2 · SESSION 14</span>
+  </div>
+  <div style="flex: 1; display: flex; gap: 14px; min-height: 0">
+    <div style="flex: 1; position: relative; border-radius: 10px; background: #ecebe6; overflow: hidden">
+      <svg aria-hidden="true" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid meet" style="position: absolute; inset: 0; width: 100%; height: 100%">
+        <g fill="none" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M120 120 h260 v140 h-260 z"/><path d="M380 190 h120"/><path d="M500 110 h240 v300 h-240 z"/><path d="M200 260 v120 h180"/><path d="M560 160 l40 40 M600 160 l-40 40" stroke="#b5452e"/></g>
+        <g font-family="Inter, sans-serif" font-size="20" fill="#2b2b2b"><text x="190" y="195">Lobby</text><text x="570" y="270">Cellar</text></g>
+      </svg>
+      <div style="position: absolute; left: 14px; bottom: 14px; background: rgba(15,16,19,.85); border-radius: 8px; padding: 8px 12px; font-size: 15px; font-weight: 600; color: #f2c27a">Oksana rolled 2d6+1 = 9</div>
+    </div>
+    <div style="width: 300px; flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 120px; gap: 10px; align-content: start">
+      <sc-for list="{{people}}" as="p" hint-placeholder-count="6"><div style="{{p.tile}}"><span style="position: absolute; left: 6px; bottom: 5px; font-size: 12px; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 3px">{{p.name}}</span></div></sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const base = 'position: relative; border-radius: 8px; overflow: hidden; background: ';
+    const people = [['GM', '#3a4458'], ['Ivan', '#46503f'], ['Oksana', '#4d3f52'], ['Petro', '#3f4d4d'], ['Maria', '#24262d']].map(([name, bg]) => ({ name, tile: base + bg }));
+    return { people };
+  }
+}
+</script>
+</body>
+</html>

@@ -581,6 +581,8 @@ Two separate plugins, both GM only, both off by default. They illustrate that bi
 
 ### 7.13 GM side layout — **Proposed**
 
+Sketches (2026-12-15): ASCII wireframes with the reasons for each layout in [UI.md](UI.md), and visual mockups with fake content in [mockups/](mockups/README.md).
+
 Board editor in the centre with its tab bar; on the side: what players currently see (board, stage or shared screen), chat and dice log, music controls, list of connected people with their connection quality (the SDK reports per-peer round trip, loss and relay use). Video tiles in a strip. Any panel can be moved to its own window (§5.8).
 
 ### 7.14 Privacy — **Decided**
