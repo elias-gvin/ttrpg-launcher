@@ -591,6 +591,7 @@ Board editor in the centre with its tab bar; on the side: what players currently
 - Room passwords live in links, never in the repository. The watch-only link has no GM rights.
 - *Why these rules can hold:* every message is sent by our own code with an explicit target (everyone or one peer ID); there is no shared server state a player could read.
 - *Known limit:* in a mesh, any player's browser receives everything that is broadcast. "Hidden" therefore means "never sent", not "sent but not shown".
+- **GM impersonation — accepted risk for now (2026-12-15).** The GM and the players get different links and different pages (the GM's "command center"), but every page joins the same room and talks to every other page directly. A player who knows the browser console could send a message claiming to be the GM ("reveal this roll", "clear the board", "mute X"), and other players' pages would believe it. *Why accepted:* it is a game among friends, the same reasoning as rolls made in each browser (§7.7); the GM "doesn't care too much". *Cheap later option, if needed:* signed GM messages: the GM side holds a private key, each player's link carries the matching public key, and player pages ignore any GM-only message (reveal, board change, mute, kick) that is not signed. Built into browsers (Web Crypto), about 50 lines, invisible to users.
 
 ## 8. Non-functional requirements
 
@@ -657,6 +658,17 @@ Each step is usable on its own and is tried before the next.
 - Where games, sessions and settings are stored: browser storage, a folder on disk, or the vault (§5.10).
 - Best way to get separate per-person recordings in OBS (§7.10).
 
+**Gaps found in review (2026-12-15), not yet designed:**
+
+- **Revoking one player's link.** A forwarded personal link lets a stranger in; today the only fix is changing the room for everyone. Needed: regenerate one player's link (for example a per-player secret the GM's page checks before sending state) without touching the others.
+- **Reconnect and error experience.** What players see when the GM's page drops (state frozen, "waiting for GM"), when a peer's connection is weak (quality indicator, automatic Low bandwidth), and when the browser blocks camera or microphone (clear instructions).
+- **Version mismatch.** If the site is updated during a session, the GM's and players' pages may run different versions. Messages should carry a protocol version, and pages should warn or reload on mismatch.
+- **Testing plan.** How to test six people plus OBS without six people: several browser profiles or headless browsers with fake camera and microphone streams; which checks are automated; how the "to verify" items (music tab capture on the GM's Linux desktop, upload budget, data-channel speed) get tried.
+- **UI sketches.** No wireframes yet for the GM console, the player page, the join screen and the settings screens.
+- **Backups.** The game folder holds room passwords, player records and boards; how it is backed up (git, sync) without leaking the passwords.
+- **Phones and tablets.** Whether players can join from a phone or tablet, and what the player page looks like there.
+- **Acceptance criteria for the first slice (§11 step 1).** A concrete pass/fail list (for example: 6 peers in one room for an hour, audio and video both ways, chat and a roll delivered to all, reload rejoins in under N seconds) so "the SDK route works" can be judged.
+
 ## 13. Decision log
 
 Every decision with its reasons, newest first. Where a section gives more detail, it is linked.
@@ -676,6 +688,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music: tab streaming only, for now.** Audio-input device, local-file player, OS now-playing helper, Chromium app mode and an Electron GM app considered and deferred; Tauri avoided. | The GM: "just let's use tab streaming"; it works on every OS in a Chromium-based browser with nothing to set up; the others add setup, installs or per-OS builds. Native features stay behind plugins so an Electron wrapper remains possible without a rewrite. | Desktop music players are not covered unless the GM plays music in a browser tab. | §7.8 |
 | 2026-12-15 | **Music source "input device" included from the start** (second choice after browser tab): same device list as the mic, stereo, voice processing off, titles manual. Moved out of the deferred list. | GM: "include it"; nearly free since the mic picker exists; covers GMs who don't play music in a browser, including line-in and virtual cables for desktop players. | No automatic titles for this source. | §7.8 |
 | 2026-12-15 | **Optional video from the music tab,** low frame rate and size, shown as a small music tile players can hide; GM toggle, off by default. Extension for names becomes nice-to-have. | GM's request: with YouTube Music players get thumbnail and title for free; source-agnostic, no extension or per-service code. | Shows whatever is on that tab (keep it a dedicated music tab); extra upload. | §7.8 |
+| 2026-12-15 | **GM impersonation accepted as a risk for now;** signed GM messages kept as a cheap later option. | Game among friends, same as browser-side dice; the GM "doesn't care too much"; GM and players already have different links and pages. | A tech-savvy player could fake GM actions. | §7.14 |
 | 2026-12-15 | **Web app and launcher not connected;** the web app has its own game files and does not read the launcher's presets. | The GM has no plans to connect them; each tool can change or be dropped independently; no TOML reader in the web app. | Room and player links duplicated by hand while both are used. | §5.10, §9 |
 | 2026-12-15 | **Player settings** (name, avatar, preset, start muted or with camera off) **saved on the GM's side in the game**, synced over the data channel; only device choices and personal volumes stay in the player's browser. Revised the same day from "all in the player's browser". | The GM didn't like settings living only in the player's browser; settings then survive a new device or cleared data; the game is the one description of the table; device IDs are only meaningful on one machine. | The GM's page must be online to save a change; avatars enlarge the game folder. | §5.10 |
 | 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |
