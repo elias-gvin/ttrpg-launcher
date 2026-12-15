@@ -478,7 +478,7 @@ The GM chose two music sources (2026-12-15: "I'd like to have 1 and 3"). Both en
 **Source 1: YouTube on the GM side — Decided (MVP).**
 
 - The GM side embeds a YouTube player (YouTube is the primary music source today, launcher PRD §17.1; the GM's notes hold YouTube links). Queue or playlist link, play, pause, next, volume.
-- **Audio path.** A page cannot capture an embedded YouTube player's sound directly. The GM side captures the tab's audio once per session through the browser's share dialog (audio only) and publishes it as the **music stream** with the Music preset. The captured copy is not played back on the GM's side, so the GM hears the music once. **To verify:** whether Chromium lets a page capture its own tab's audio (`preferCurrentTab`) so the player can live inside the GM console itself.
+- **Audio path.** A page cannot capture an embedded YouTube player's sound directly. The GM side captures the tab's audio once per session through the browser's share dialog (audio only) and publishes it as the **music stream** with the Music preset. The captured copy is not played back on the GM's side, so the GM hears the music once. The player lives in its own small music window, not in the main GM tab (see "How it works" below for why).
 - *Why:* it is today's setup without the second VDO.Ninja link: one share click per session replaces a whole extra page. *Accepted costs:* one share prompt per session; the music uses the GM's upload once per listener (§5.2); quality is limited by the stream's audio bitrate (the Music preset sets it high, stereo, with voice processing off).
 
 **Source 3: local files — Decided, as a plugin (later, §6.2).**
@@ -490,7 +490,32 @@ The GM chose two music sources (2026-12-15: "I'd like to have 1 and 3"). Both en
 
 - **Separate music stream.** *Why:* it is what gives every player their own music volume slider (§5.2, §7.1) and lets OBS record music on its own (§7.10).
 - **Now playing:** the current title (from the YouTube player, or from file tags) is sent to players and shown as a banner. **Optional,** a switch on the GM side (GM's wish: "optionally show the music title"). **To verify:** that the title is available reliably from the embedded YouTube player.
-- Only one source plays at a time; switching source keeps the same stream, so players' volume settings carry over.
+- Normally one source plays at a time (a crossfade can briefly overlap them); switching source keeps the same stream, so players' volume settings carry over.
+
+**How it works — Proposed design (2026-12-15).**
+
+*YouTube:*
+
+1. A small **music window** (a pop-out GM window, §5.8) embeds YouTube through its official IFrame Player API. The GM pastes a video or playlist link and gets play, pause and next.
+2. The GM clicks **Start music** once per session. Chromium's share dialog asks for that window's tab **with audio**; the app keeps only the audio track and drops the video.
+3. The app publishes that track through the SDK as the music stream, with the Music preset: stereo, high audio bitrate, and echo cancellation, noise suppression and auto gain **off**. *Why off:* those filters are tuned for speech and audibly damage music.
+4. The player API reports the current video's title, which is sent to players over the data channel for the "now playing" banner.
+
+*Why a separate window:* capturing the main GM tab would also capture the players' voices playing in it and send them back to everyone as "music". A dedicated window contains only the YouTube player.
+
+*Local files:*
+
+1. The GM picks a music folder once; Chromium remembers the permission (File System Access API, as for the vault, §5.6).
+2. The app plays files through Web Audio; the output becomes the music track directly (`MediaStreamAudioDestinationNode`), with no share dialog.
+3. A small open-source tag reader gets title and artist from the files for the banner (**Proposed:** pick one under principle 3, for example `music-metadata`; **to verify** licence and size).
+4. Web Audio also gives crossfades and a master music volume at no extra cost.
+
+*Both together:* Web Audio mixes the YouTube capture and the local player into the one music stream, so the GM can switch sources mid-session without players noticing; their music volume stays as set.
+
+**To verify in a test:**
+
+- that Chromium's tab-audio capture works smoothly on the GM's Linux desktop (GNOME on Wayland, PipeWire);
+- how good music sounds at the audio bitrate everyone's connections allow in the full mesh (§5.2).
 
 **Not chosen.**
 
