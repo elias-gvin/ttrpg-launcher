@@ -268,9 +268,9 @@ Requirement: principle 11. Assessment as of 2026-12-13.
 **Effect on the comparison.** Multi-window support is free in option 3 and is real work in option 1. Option 1 has fewer moving parts (one browser and one site); option 3 adds Obsidian plugins but no servers. The GM chose option 1 (2026-12-13) and accepts building the multi-window part.
 
 
-### 5.9 Plugins — **Proposed** (was "modules, tentative" in v0.1)
+### 5.9 Plugins — **Decided 2026-12-15** (was "modules, tentative" in v0.1)
 
-The GM asked for plugins on 2026-12-15, so the v0.1 sketch is now the plan. It stays as small as below until there is a reason to grow it.
+The GM asked for plugins on 2026-12-15 and confirmed the overall shape the same day: **the SDK for chat, video and audio; a plugin system for features such as dice; embedded Excalidraw for art and as a playground for players.** The v0.1 sketch is now the plan. It stays as small as below until there is a reason to grow it.
 
 **Core.** The core does four things and nothing else:
 
@@ -305,6 +305,8 @@ export default {
 // ctx.isGM says which side the plugin runs on;
 // ctx.streams gives access to local and remote media (for voice, recording, transcription plugins).
 ```
+
+**Turning plugins on and off — Decided 2026-12-15.** The GM can switch each plugin on or off from a settings screen on the GM side, without editing code: for example their own LLM plugins, notes plugins, a dice plugin, and later others. The choice is remembered between sessions (**Proposed:** per game, so a campaign without LLM use never loads it). Plugins that have a player part are switched for the whole table: when the GM turns one off, it disappears from the player pages too (the GM sends the list of active plugins as part of the snapshot, §5.3). *Why (GM, 2026-12-15):* "so I can turn on/off my own LLM plugins, plugins for my notes, plugins for dice-bot and stuff" — the GM wants to run only what a given session needs, which also keeps the session's moving parts to what is in use (principle 9) and keeps GM-only experiments out of the way of normal play. *Consequence for the core:* a plugin must work, and must not break others, whether it is on or off; nothing in the core may depend on a specific plugin.
 
 **Loading.** The core loads a fixed list of plugins (one line per plugin), like the launcher's `components/__init__.py`. GM-only plugins are loaded only on the GM side and never shipped in the player page's list. No dynamic loading from outside the repository, no versioning scheme until a second author needs one. *Why:* the GM wants plugins to keep the core clean and to add advanced features (notes, LLM) without touching it; a fixed list is the smallest thing that does that (principle 4), and keeping third-party code out avoids a security surface on a page that has camera and microphone access.
 
@@ -382,7 +384,7 @@ The GM draws on an embedded [Excalidraw](https://github.com/excalidraw/excalidra
 - **Tools:** images, freehand brush, eraser, select/move/resize, pan and zoom, undo. Other tools hidden by default to keep it simple. **Proposed:** allow text and arrows as an option.
 - **Tabs:** several boards per session. Excalidraw has no pages of its own, so the GM side adds a tab bar; each tab is its own scene. The GM switches tabs; players follow the GM's current tab.
 - **Players:** see the same board in Excalidraw's view mode, updated live. They can pan and zoom locally. **Proposed:** a "follow GM view" toggle that keeps their viewport on what the GM sees.
-- **Optional player drawing — Open (GM unsure, 2026-12-15).** A per-tab switch the GM turns on to let players draw. *Proposed shape if wanted:* players get only the brush and a pointer, their strokes are sent to the GM, and the GM's page applies them and rebroadcasts, so the GM stays the single authority (§5.3) and can clear player marks in one action. *Why this shape:* real shared editing needs merging of concurrent edits (Excalidraw's own collaboration or a CRDT), which is much more work; a brush-and-pointer layer covers "point at the map" and "sketch a plan", which is likely what players need.
+- **Optional player drawing ("playground for players") — Open, question with the GM (2026-12-15).** The GM described Excalidraw as being "for arts and playground for players"; whether players draw on the GM's boards, only on a separate scratch tab, or not at all is being asked. One option under discussion: a **scratch tab** where players may draw freely, while the GM's prepared tabs stay view-only for them. A per-tab switch the GM turns on to let players draw. *Proposed shape if wanted:* players get only the brush and a pointer, their strokes are sent to the GM, and the GM's page applies them and rebroadcasts, so the GM stays the single authority (§5.3) and can clear player marks in one action. *Why this shape:* real shared editing needs merging of concurrent edits (Excalidraw's own collaboration or a CRDT), which is much more work; a brush-and-pointer layer covers "point at the map" and "sketch a plan", which is likely what players need.
 - **Sync:** Excalidraw reports changes and accepts changes from outside; the GM side sends changed elements over the data channel and the player page applies them. Updates are throttled while drawing. A late joiner receives the full current tab on connect.
 - **Images:** large for a data channel. **Proposed first step:** images are referenced by link (a folder of game art the players' browsers can load). **Later:** send image files in chunks once per session; the SDK has file transfer with backpressure, which makes this easier than in v0.1 (**to verify** speed for a few MB). **Open:** where the art lives (§12).
 - **Preparation:** tabs can be prepared before the session and saved to a file (Excalidraw's own format), then loaded on the GM side.
@@ -413,7 +415,9 @@ A simpler mode for "show these images now": the GM picks several images and a la
 
 ### 7.7 Dice — **Decided**
 
-- **Notation:** standard dice notation (`2d6+1`, `d20`, `4dF`, keep/drop highest **Proposed**).
+- **A plugin,** like every other feature (§5.9), so it can be turned off or replaced (for example by a game-specific dice plugin).
+- **Notation:** standard dice notation (`2d6+1`, `d20`, `4dF`, keep/drop highest, exploding dice).
+- **Library — Proposed (2026-12-15):** parse and roll with [`@dice-roller/rpg-dice-roller`](https://github.com/dice-roller/rpg-dice-roller) (MIT, v5.5.4, last release 2026-11-21): full notation including keep/drop, exploding, rerolls and Fudge dice, and it reports each die, which the shared log needs. *Why:* principle 3; dice notation has many edge cases and this library is the widely used, maintained, open one. **Later, optional:** 3D dice animation with [`@3d-dice/dice-box`](https://github.com/3d-dice/dice-box) (MIT, v1.1.4, last release 2024-08: older, **to verify** it still works). *Why only optional:* nice to look at but heavy (3D engine) and not needed to play; it is a separate plugin the GM can switch off. **To verify** both before use.
 - **Shared log:** every open roll appears in everyone's log with who rolled, the expression, each die and the total.
 - **GM roll (hidden):** stays on the GM side and is never sent. By default players see "GM rolled in secret" without the result; the GM can turn that notice off. A **Reveal** button later publishes the result to everyone.
 - **Roll to GM:** a player's roll sent only to the GM (peer-targeted message). The player sees their own result; the GM sees it in their log.
@@ -556,7 +560,9 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
 | 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
 | 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
-| 2026-12-15 | **Plugin system promoted from tentative to proposed.** | The GM asked for plugins; advanced features (notes, LLM) must not touch the core. | A small registration interface from early on. | §5.9 |
+| 2026-12-15 | **Plugin system decided; the GM turns each plugin on or off** (LLM, notes, dice and others). | The GM wants to run only what a session needs ("turn on/off my own LLM plugins, plugins for my notes, plugins for dice-bot"); advanced features must not touch the core; fewer active moving parts. | A small registration interface from early on; every plugin must cope with being off. | §5.9 |
+| 2026-12-15 | **Shape confirmed by the GM:** SDK for chat, video and audio; plugins for features; embedded Excalidraw for art and as a player playground. | Matches the PRD's architecture; confirmed in the GM's own words. | | §5.1, §5.9, §7.3 |
+| 2026-12-15 | **Dice library proposed:** `@dice-roller/rpg-dice-roller` (MIT); `@3d-dice/dice-box` (MIT) as optional 3D later. | Reuse principle: notation is fiddly and this library is mature and open; 3D is optional because it is heavy. | To verify both. | §7.7 |
 | 2026-12-15 | **LLM listening is a GM-side plugin, not core.** | Not serverless: needs transcription plus a local model or paid API; players must consent. | | §7.12 |
 | 2026-12-15 | **Board moved after call, chat, dice, music and OBS in the build order.** | With the SDK the call is our own code and must work first; tab share covers the board meanwhile. | Art stays a shared tab a little longer. | §11 |
 | 2026-12-13 | **GM side is the GM's own app** that renders the Obsidian vault, not living inside Obsidian. | One browser, one site, fewest moving parts; Obsidian cannot be embedded. | Multi-window support is own work. | §5.5 |
@@ -572,5 +578,6 @@ Every decision with its reasons, newest first. Where a section gives more detail
 - **Music** goes out as its own stream captured from the GM's tab, not through a second VDO.Ninja link (§7.8).
 - **Recording view** is now §7.10 and covers per-person output too.
 - **Build order** starts with the call and moves the board to step 6 (§11).
+- **Plugins** can be switched on and off by the GM; dice library proposed (§5.9, §7.7).
 - **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
 - **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).
