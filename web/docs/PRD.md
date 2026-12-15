@@ -314,6 +314,35 @@ export default {
 
 **Open:** whether plugins exist from the first slice or after three or more features. Leaning: from the start, because chat and dice are two plugins already in the first slice.
 
+### 5.10 Games, sessions and GM settings — **Requirement decided 2026-12-15; storage and session details Open**
+
+The GM asked (2026-12-15) to create and store **games**, with **sessions** inside them, and to have **global GM settings** "similar to VDO.Ninja host settings".
+
+**Game — Decided as a requirement.** A stored object the GM creates once per campaign, holding:
+
+- the **room** (name and password) and the **player list**, each player with a fixed, more or less permanent personal link (principle 6);
+- **per-game settings**: default presets for players and the GM (§7.2), which plugins are on (§5.9), music defaults, the OBS layout;
+- the game's **boards** that outlive a single session (maps, recurring art), and a pointer to the campaign's notes folder in the vault (§5.6).
+
+*Why:* the GM runs several campaigns (Samosbor, Frostpunk) with different players and setups, and players should keep the same link for the whole campaign, so nothing about a game should be re-entered each session. The launcher already models exactly this as one private preset file per game (launcher PRD §17.3).
+
+**Session — Open (GM: "dunno").** A dated entry inside a game. Proposed content: its own **board file(s)** (Excalidraw scenes prepared for that session, plus what was drawn during it), the session's chat and roll log, and notes such as the tracks played. *Why it might be worth having:* prepared scenes per session ("Tavern", "Map", "Suspects", scenario C) and a record of what happened, for recaps and video editing. *Why it might not:* it adds a layer the GM must manage; game-level board tabs may be enough. Questions for the GM: is a session just "a set of board tabs plus a log", or more? Are boards copied from the game into each session, or shared?
+
+**GM global settings — Decided as a requirement.** Settings that apply to every game, kept on the GM's machine: devices (camera, microphone, speakers), the GM's own default preset, the plugin list and their settings (LLM keys, notes vault location), window layout across screens (§5.8), and host-level controls in the spirit of VDO.Ninja's director page: who may share screen, mute or remove a player, whether players may draw (§7.3), whether "GM rolled in secret" notices are shown (§7.7). *Why:* VDO.Ninja's host settings are what the GM uses today to control the room; the app needs the same controls in its own UI because there is no director page in the SDK model (§14). Private values (keys, passwords) never go into the repository.
+
+**Where it is stored — Open.** There is no server (principle 2), so games and sessions live on the GM's machine. Options:
+
+| Option | For | Against |
+|---|---|---|
+| **A. GM's browser storage** (IndexedDB) | Nothing to set up. | Tied to one browser profile; lost if cleared; hard to back up or move between machines. |
+| **B. A folder on disk**, opened once through the File System Access API and remembered (as for the vault, §5.6): one folder per game, JSON settings, `.excalidraw` board files | Plain files: easy to back up, sync, version with git, and open in Excalidraw itself. | Chromium only (the GM side already is); one permission prompt the first time. |
+| **C. Inside the Obsidian vault** (B, with the folder in the vault) | Games, boards and notes in one place; the Obsidian Excalidraw plugin can open the boards. | Mixes app data into notes; vault sync carries it everywhere. |
+| **D. The launcher's private presets repository** (`presets/`, TOML) | Already holds games, player links and room settings; already private and under git. | TOML is the launcher's format; the browser would need to read it (possible through option B) and both tools would write the same files. |
+
+*Leaning, not decided:* **B**, with the game folder able to sit inside the presets repository or the vault, and the web app **reading the launcher's game preset for the room and player list** rather than keeping a second copy. *Why:* one source of truth for links and passwords (they are already private there, launcher PRD §17.3), plain files the GM can back up and version, and the boards stay ordinary Excalidraw files. **Open:** whether the launcher's TOML stays the source for players and links, or the web app's game file replaces it.
+
+**Player links from a game.** The GM side generates each player's link from the game (room, password, player ID, optional preset) and copies it, like the launcher's invitations. The link stays the same for the whole game unless the GM regenerates it (for example to remove a player).
+
 ## 6. Scope
 
 ### 6.1 MVP
@@ -541,9 +570,11 @@ Each step is usable on its own and is tried before the next.
 - Whether the GM side keeps the Obsidian notes panel in the first version or adds it later (§5.5 option 2 first).
 - Which Obsidian-syntax renderer plugin, after testing on the real notes (§5.6).
 - Whether Stage stays a separate mode (§7.4).
-- Whether board tabs are prepared per game, per session, or both.
 - Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.9).
 - Which LLM and transcription setup, if any (§7.12).
+- What a session is inside a game, and whether boards belong to the game, the session, or both (§5.10).
+- Where games, sessions and settings are stored: browser storage, a folder on disk, the vault, or the launcher's presets repository (§5.10).
+- Whether the launcher's game presets stay the source of player links and room settings for the web app (§5.10).
 - Best way to get separate per-person recordings in OBS (§7.10).
 
 ## 13. Decision log
@@ -560,6 +591,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 | 2026-12-15 | **Music, screen share and processed voice are separate streams.** | Per-player music volume; show, hide and record each on its own. | One more publish per extra stream. | §5.2, §7.8 |
 | 2026-12-15 | **Quality presets with role-based defaults,** tweakable and addable. | "Most of the time I shouldn't think of it"; the mesh makes bitrate defaults important. | A settings UI to build. | §7.2 |
 | 2026-12-15 | **Chat in the app.** | Players should not need Discord open; chat and dice share a log. | | §7.6 |
+| 2026-12-15 | **Games are stored objects** with persistent player links and per-game settings; **GM global settings** with host-level controls. Sessions and storage left open. | Several campaigns with different players and setups; players keep one link per campaign; no re-entry each session; the SDK has no director page, so host controls move into the app. | Storage choice still to make; possible overlap with the launcher's presets. | §5.10 |
 | 2026-12-15 | **Plugin system decided; the GM turns each plugin on or off** (LLM, notes, dice and others). | The GM wants to run only what a session needs ("turn on/off my own LLM plugins, plugins for my notes, plugins for dice-bot"); advanced features must not touch the core; fewer active moving parts. | A small registration interface from early on; every plugin must cope with being off. | §5.9 |
 | 2026-12-15 | **Shape confirmed by the GM:** SDK for chat, video and audio; plugins for features; embedded Excalidraw for art and as a player playground. | Matches the PRD's architecture; confirmed in the GM's own words. | | §5.1, §5.9, §7.3 |
 | 2026-12-15 | **Dice library proposed:** `@dice-roller/rpg-dice-roller` (MIT); `@3d-dice/dice-box` (MIT) as optional 3D later. | Reuse principle: notation is fiddly and this library is mature and open; 3D is optional because it is heavy. | To verify both. | §7.7 |
@@ -578,6 +610,7 @@ Every decision with its reasons, newest first. Where a section gives more detail
 - **Music** goes out as its own stream captured from the GM's tab, not through a second VDO.Ninja link (§7.8).
 - **Recording view** is now §7.10 and covers per-person output too.
 - **Build order** starts with the call and moves the board to step 6 (§11).
+- **Games, sessions and GM global settings** added (§5.10).
 - **Plugins** can be switched on and off by the GM; dice library proposed (§5.9, §7.7).
 - **Decision log** with reasons added (§13); every new decision in the body carries a *Why*.
 - **Removed:** the v0.1 question "whether the GM joins as VDO.Ninja director inside the console" (there is no director page in the SDK model; GM rights are in our own code).
