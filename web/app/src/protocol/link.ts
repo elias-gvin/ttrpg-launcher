@@ -11,8 +11,16 @@ export interface JoinLink {
   game?: string;
   /** Name the GM filled in for this player. */
   name?: string;
-  /** Fixed player ID from a personal link (arrives with Game settings, M2). */
+  /** Fixed player ID from a personal link; also that player's stream ID. */
   id?: string;
+  /** Secret that proves the link is the current one for this player or guest link. */
+  key?: string;
+  /** The GM's stream ID. With it, the GM's page decides who is let in. */
+  gm?: string;
+  /** Guest link ID. */
+  guest?: string;
+  /** Watch-only guests do not send camera or microphone. */
+  role?: 'watch';
   /** Development aids: fake camera, and join without the join screen. */
   fake?: boolean;
   auto?: boolean;
@@ -36,6 +44,13 @@ export function parseLink(hash: string): JoinLink | null {
   if (name) link.name = name;
   const id = p.get('id');
   if (id) link.id = cleanId(id);
+  const key = p.get('k');
+  if (key) link.key = key;
+  const gm = p.get('gm');
+  if (gm) link.gm = cleanId(gm);
+  const guest = p.get('guest');
+  if (guest) link.guest = cleanId(guest);
+  if (p.get('role') === 'watch') link.role = 'watch';
   if (p.get('fake') === '1') link.fake = true;
   if (p.get('auto') === '1') link.auto = true;
   return link;
@@ -48,6 +63,10 @@ export function buildLink(base: string, link: JoinLink): string {
   if (link.game) p.set('game', link.game);
   if (link.name) p.set('name', link.name);
   if (link.id) p.set('id', link.id);
+  if (link.key) p.set('k', link.key);
+  if (link.gm) p.set('gm', link.gm);
+  if (link.guest) p.set('guest', link.guest);
+  if (link.role) p.set('role', link.role);
   if (link.fake) p.set('fake', '1');
   if (link.auto) p.set('auto', '1');
   return base.replace(/#.*$/, '') + '#' + p.toString();

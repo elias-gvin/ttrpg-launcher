@@ -101,6 +101,30 @@ Table / Game settings switch; game picker and "+ New game"; room password; playe
 
 *Why before chat:* chat, rolls and everything after need to know who is the GM and who is who; that identity comes from the links.
 
+**M2 as built (2026-12-16).** Code in `web/app/` (`src/state/game.ts`, `store.ts`, `session.ts`; `src/ui/GmApp.tsx`, `GameSettings.tsx`). Choices made while building, with reasons:
+
+| Choice | Why |
+|---|---|
+| The page without a link is the GM's side; there is no separate GM address or login | The GM is whoever holds the storage folder. One address to remember, nothing to sign in to. |
+| Folder layout: `table.json` (format version, GM name), `games/<id>/game.json`, `removed/` | One file per game is easy to back up, copy to another machine or read by hand. |
+| The format version is written into `table.json` and every `game.json`; a folder from a newer app opens read-only | Guards against an old page damaging newer data after a breaking change (the GM's reason for wanting a version). |
+| Remove game: type the game's name, then the folder is moved to `removed/<id>-<time>/`, not erased | A lost campaign costs far more than disk space; a slip can be undone by hand. |
+| Game settings shows only the folder's name, not the full path as on the mockup | Browsers do not tell a page the full path of a folder. |
+| The GM's side needs Chromium, Chrome or Edge | Only those can write into a real folder. Players can use any browser. |
+| Letting people in: a link carries the player's ID and a key; the page shows it to the GM's page only; the GM's page sends everyone the list of who is in; pages show the GM and that list | The key never reaches other players. One place decides, so "new link" and "remove" take effect for everyone at once. |
+| Nobody new is let in while the GM's page is away; the call between those already in goes on | Simple and predictable; the alternative (players vouching for each other) would let a removed player back in. |
+| Remove from session lasts until the table is opened again; it is kept in memory only | Matches the board text; a permanent ban is "Make a new link" or "Remove player". |
+| "This session" guest links are deleted when the GM ends the session | That is the only moment the app knows the session is over. Closing the tab without End session keeps them. |
+| The name a player types wins over the name the GM gave, and is saved back into the game | Player settings live on the GM's side (PRD §5.10); the player knows how they want to be called. Settled the open point from M1. |
+| The table stays connected while the GM looks at Game settings | The GM must be able to copy a link or add a guest mid-session without dropping the call. |
+| Writes to the folder run one after another | Two writes to one file at the same moment lost data in testing. |
+
+Limits known and accepted for now: this is not encryption (someone with the room password and their own client could still connect; changing the password is the hard stop); a removed guest can return through the same guest link in a new tab, so the link must be revoked too; the OBS link and room video quality on the Game settings board come in M5.
+
+Checks: unit tests 22 of 22; `test/gm.mjs` has 14 browser checks (create game, links, refusal of a wrong key, settings during a call, new link, guest and watch-only links, remove from session, end session, data after reload, remove game).
+
+**Result (2026-12-16):** run against the built site (`npm run preview` on 127.0.0.1:5173) with Chromium 159.0.8154.58 on Arch Linux, over the real signalling server (wss.vdo.ninja). Unit tests 22 of 22, build clean. `test/gm.mjs` 14 of 14: the old link was out 2 to 4 ms after "Make a new link", a removed player was out in about 0.2 s, End session closed the table for everyone in 12 ms. The M1 check `test/call.mjs` still passes 7 of 7 (mute shown in 2 ms, Leave in 4 ms, a closed tab in about 0.1 s, a reload back in 0 s). One fix to the test, none to the app: `gm.mjs` counted 13 checks while it runs 14, so it reported "14 of 13" and failed; the count is now 14. Also tried by hand the same evening: two machines in the same home network (Arch Linux and a Mac) joined one game and the call worked (the Mac needed Chromium started with `--unsafely-treat-insecure-origin-as-secure` for the plain-http LAN address, since camera and microphone need a secure origin).
+
 ### M3 · Chat, dice and the log (items 5, 10)
 
 Chat with the "To" chip (everyone or one person); `/r` and `/br` with the dice notation from PRD §7.7; the log of every message and roll, one file in the storage folder per time the table is opened.

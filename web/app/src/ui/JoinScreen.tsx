@@ -13,9 +13,22 @@ export interface JoinResult {
   speakerId?: string;
 }
 
-export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinResult) => void }) {
+interface Props {
+  link: JoinLink;
+  onJoin: (r: JoinResult) => void;
+  /** Shown instead of "You are invited to" (the GM opens their own table). */
+  intro?: string;
+  action?: string;
+}
+
+export function JoinScreen({ link, onJoin, intro, action }: Props) {
   const prefs = useRef(loadPrefs()).current;
-  const [name, setName] = useState(prefs.name || link.name || '');
+  // With a personal or guest link, the name belongs to that link: the same browser can
+  // hold links to several games. Without one, the last name used is offered.
+  const linkId = link.id ?? link.guest;
+  const nameKey = linkId ? `${link.room}:${linkId}` : null;
+  const watch = link.role === 'watch';
+  const [name, setName] = useState((nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
   const [password, setPassword] = useState(link.password ?? '');
   const [micId, setMicId] = useState(prefs.micId);
   const [camId, setCamId] = useState(prefs.camId);
@@ -34,13 +47,14 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
     let cancelled = false;
     let mine: MediaStream | null = null;
     (async () => {
-      const c = link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId);
+      const c = watch ? { stream: new MediaStream(), problem: undefined }
+        : link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId);
       if (cancelled) return c.stream.getTracks().forEach((t) => t.stop());
       mine = c.stream;
       setStream(c.stream);
       setProblem(c.problem);
       // Device names are only readable once permission was given.
-      setDevices(await listDevices());
+      if (!watch) setDevices(await listDevices());
     })();
     return () => {
       cancelled = true;
@@ -67,7 +81,10 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
   const join = () => {
     if (!stream || !ready) return;
     handedOver.current = true;
-    savePrefs({ name: name.trim(), micId, camId, speakerId, micOn, camOn });
+    savePrefs({
+      ...(nameKey ? { names: { ...loadPrefs().names, [nameKey]: name.trim() } } : { name: name.trim() }),
+      micId, camId, speakerId, micOn, camOn,
+    });
     onJoin({
       name: name.trim(),
       password: password || undefined,
@@ -88,11 +105,11 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
     <div className="center">
       <form className="card join" onSubmit={(e) => { e.preventDefault(); join(); }}>
         <div>
-          <div className="dim small">You are invited to</div>
-          <h1>{link.game ?? 'a table'} · join the table</h1>
+          <div className="dim small">{intro ?? (watch ? 'You are invited to watch' : 'You are invited to')}</div>
+          <h1>{link.game ?? 'a table'} · {action ?? (watch ? 'watch the table' : 'join the table')}</h1>
         </div>
         <div className="join-cols">
-          <div className="join-preview">
+          {!watch && <div className="join-preview">
             <div className="preview">
               <video ref={video} autoPlay playsInline muted style={{ visibility: hasCam && camOn ? 'visible' : 'hidden' }} />
               {(!hasCam || !camOn) && <Avatar name={name} />}
@@ -110,7 +127,7 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
               Mic level
               <div className="meter"><div style={{ width: `${Math.round((micOn ? level : 0) * 100)}%` }} /></div>
             </div>
-          </div>
+          </div>}
           <div className="join-fields">
             <label>Name
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder="How others see you" />
@@ -120,8 +137,8 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
               </label>
             )}
-            <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />
-            <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />
+            {!watch && <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />}
+            {!watch && <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />}
             {canPickSpeakers && devices.speakers.length > 0 && (
               <DeviceSelect label="Speakers" list={devices.speakers} value={speakerId} onChange={setSpeakerId} />
             )}
@@ -130,11 +147,11 @@ export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinR
         {problem && <div className="warn">{problem}</div>}
         <div className="join-foot">
           <div className="dim small grow">
-            {hasMic || hasCam || !stream
+            {watch ? 'You will see and hear the table. Nobody sees or hears you.' : hasMic || hasCam || !stream
               ? 'Use headphones if you can: it keeps your voice from echoing back to the others.'
               : 'You can still join to listen and watch.'}
           </div>
-          <button className="primary" disabled={!ready}>Join the table</button>
+          <button className="primary" disabled={!ready}>{action ? 'Open the table' : watch ? 'Watch the table' : 'Join the table'}</button>
         </div>
       </form>
     </div>

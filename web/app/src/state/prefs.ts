@@ -4,7 +4,10 @@
 // the GM's side (M2).
 
 export interface Prefs {
+  /** The name last used in a room without personal links. */
   name: string;
+  /** The name used with each personal or guest link, keyed by room and link ID. */
+  names: Record<string, string>;
   micId?: string;
   camId?: string;
   speakerId?: string;
@@ -15,7 +18,7 @@ export interface Prefs {
 }
 
 const KEY = 'table.prefs.v1';
-const defaults: Prefs = { name: '', micOn: true, camOn: true, volumes: {} };
+const defaults: Prefs = { name: '', names: {}, micOn: true, camOn: true, volumes: {} };
 
 export function loadPrefs(): Prefs {
   try {

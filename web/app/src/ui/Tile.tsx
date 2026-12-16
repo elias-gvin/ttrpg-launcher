@@ -28,11 +28,14 @@ export interface TileProps {
   volume?: number;
   onVolume?: (v: number) => void;
   speakerId?: string;
+  /** GM only: remove this person from the session. */
+  onRemove?: () => void;
 }
 
 export function Tile(p: TileProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [menu, setMenu] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const hasVideo = !!p.stream?.getVideoTracks().length;
   const showVideo = hasVideo && p.cam;
 
@@ -56,7 +59,7 @@ export function Tile(p: TileProps) {
   // Close the menu on a click elsewhere.
   useEffect(() => {
     if (!menu) return;
-    const close = () => setMenu(false);
+    const close = () => { setMenu(false); setConfirming(false); };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [menu]);
@@ -86,6 +89,18 @@ export function Tile(p: TileProps) {
               <label className="small">Volume, just for you
                 <input type="range" min={0} max={100} value={Math.round((p.volume ?? 1) * 100)} onChange={(e) => p.onVolume!(Number(e.target.value) / 100)} />
               </label>
+              {p.onRemove && !confirming && (
+                <button className="item danger" onClick={() => setConfirming(true)}>Remove from session…</button>
+              )}
+              {p.onRemove && confirming && (
+                <div className="confirm small">
+                  Remove {p.name} until the table is opened again?
+                  <div className="row">
+                    <button className="item danger" data-act="remove" onClick={p.onRemove}>Remove</button>
+                    <button className="item" onClick={() => setConfirming(false)}>Cancel</button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>

@@ -1,69 +1,89 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { buildLink, type JoinLink } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
-import { Room } from '../rtc/room';
 import { loadPrefs, savePrefs } from '../state/prefs';
+import { Session, type GmSide, type Phase } from '../state/session';
 import type { JoinResult } from './JoinScreen';
 import { Tile } from './Tile';
+
+export type LeftReason = 'left' | 'denied' | 'removed' | 'ended';
 
 interface Props {
   link: JoinLink;
   id: string;
   joined: JoinResult;
-  onLeft: () => void;
+  onLeft: (reason: LeftReason) => void;
+  /** Present on the GM's page. */
+  gm?: GmSide;
+  /** The GM's page puts its Table / Game settings switch here. */
+  topSlot?: ReactNode;
+  /** Lets the GM's Game settings page see who is at the table. */
+  onSession?: (s: Session | null) => void;
 }
 
-/** Re-render whenever the room reports a change. */
-function useRoom(room: Room): number {
-  const version = useRef(0);
-  return useSyncExternalStore(
-    (notify) => {
-      room.onChange = () => {
-        version.current++;
-        notify();
-      };
-      return () => {
-        room.onChange = () => undefined;
-      };
-    },
-    () => version.current,
-  );
+/** Re-render whenever the session reports a change. */
+export function useSession(session: Session | null): number {
+  const store = useMemo(() => {
+    let version = 0;
+    return {
+      subscribe: (notify: () => void) => session?.subscribe(() => { version++; notify(); }) ?? (() => undefined),
+      get: () => version,
+    };
+  }, [session]);
+  return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft }: Props) {
-  const room = useMemo(
-    () => new Room({ room: link.room, password: joined.password, id, name: joined.name }),
-    // One room object for the life of this screen.
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Props) {
+  const session = useMemo(
+    () => new Session({
+      room: link.room, password: joined.password, id, name: joined.name,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm,
+    }),
+    // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  useRoom(room);
+  useSession(session);
+  const room = session.room;
+  const watch = link.role === 'watch';
   const [micOn, setMicOn] = useState(joined.micOn);
   const [camOn, setCamOn] = useState(joined.camOn);
   const [error, setError] = useState<string>();
   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
-  const [open, setOpen] = useState<'mic' | 'cam' | null>(null);
+  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   const stream = joined.stream;
 
   useEffect(() => {
     let alive = true;
+    onSession?.(session);
     room.join(stream, { mic: joined.micOn, cam: joined.camOn }).catch((err: unknown) => {
       if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
     });
-    void listDevices().then((d) => alive && setDevices(d));
-    const onDevices = () => void listDevices().then((d) => alive && setDevices(d));
-    navigator.mediaDevices.addEventListener('devicechange', onDevices);
+    const refresh = () => { if (!watch) void listDevices().then((d) => alive && setDevices(d)); };
+    refresh();
+    navigator.mediaDevices.addEventListener('devicechange', refresh);
     return () => {
       alive = false;
-      navigator.mediaDevices.removeEventListener('devicechange', onDevices);
+      navigator.mediaDevices.removeEventListener('devicechange', refresh);
+      onSession?.(null);
       void room.leave();
       stream.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The GM said no, removed this page, or ended the session.
+  const phase: Phase = session.phase;
+  useEffect(() => {
+    if (phase === 'denied' || phase === 'removed' || phase === 'ended') {
+      stream.getTracks().forEach((t) => t.stop());
+      onLeft(phase);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   useEffect(() => {
     if (!open) return;
@@ -115,31 +135,43 @@ export function Table({ link, id, joined, onLeft }: Props) {
   const leave = () => {
     void room.leave();
     stream.getTracks().forEach((t) => t.stop());
-    onLeft();
+    onLeft('left');
   };
 
-  const peers = [...room.peers.values()].sort((a, b) => a.name.localeCompare(b.name));
-  const count = peers.length + 1;
-  const cols = Math.ceil(Math.sqrt(count));
+  const peers = session.visible().sort((a, b) =>
+    a.id === session.gmId ? -1 : b.id === session.gmId ? 1 : a.name.localeCompare(b.name));
+  const count = peers.length + (watch ? 0 : 1);
+  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
   const currentMic = stream.getAudioTracks()[0]?.getSettings().deviceId;
   const currentCam = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  const watchers = session.watchers();
+  const connected = room.status === 'connected';
+
+  let hint: string | null = null;
+  if (room.status === 'connecting' && !error) hint = 'Connecting…';
+  else if (connected && phase === 'waiting') {
+    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : 'The GM has not opened the table yet. This page joins by itself when they do.';
+  } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (
-    <div className="table" data-status={room.status} data-peers={peers.length}>
+    <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length}>
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
+        {watchers > 0 && <span className="dim small" title="Watch-only guests">👁 {watchers} watching</span>}
         <span className="grow" />
-        {/* Temporary until the GM's Game settings page hands out links (M2). */}
-        <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>
+        {topSlot}
+        {/* A free room has no GM page to hand out links. */}
+        {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>}
       </header>
 
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
+      {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
 
       <main className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        <Tile id={id} name={joined.name} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />
+        {!watch && <Tile id={id} name={joined.name} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
         {peers.map((p) => (
           <Tile
             key={p.id}
@@ -152,43 +184,74 @@ export function Table({ link, id, joined, onLeft }: Props) {
             volume={volumes[p.id] ?? 1}
             onVolume={(v) => setVolume(p.id, v)}
             speakerId={joined.speakerId}
+            onRemove={session.isGm ? () => session.remove(p.id) : undefined}
           />
         ))}
-        {room.status === 'connecting' && !error && <div className="hint">Connecting…</div>}
-        {room.status === 'connected' && peers.length === 0 && <div className="hint">Nobody else is here yet.</div>}
+        {hint && <div className="hint">{hint}</div>}
       </main>
 
       <footer className="bottombar">
-        <span className="grow" />
-        <DeviceButton
-          label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}
-          on={micOn && hasMic}
-          disabled={!hasMic}
-          onToggle={() => toggle('mic')}
-          open={open === 'mic'}
-          onOpen={() => setOpen(open === 'mic' ? null : 'mic')}
-          list={devices.mics}
-          current={currentMic}
-          onPick={(d) => void switchDevice('mic', d)}
-          kind="mic"
-        />
-        <DeviceButton
-          label={hasCam ? (camOn ? '📷 Camera' : '📷 Camera off') : '📷 No camera'}
-          on={camOn && hasCam}
-          disabled={!hasCam}
-          onToggle={() => toggle('cam')}
-          open={open === 'cam'}
-          onOpen={() => setOpen(open === 'cam' ? null : 'cam')}
-          list={devices.cameras}
-          current={currentCam}
-          onPick={(d) => void switchDevice('cam', d)}
-          kind="cam"
-        />
-        <button className="leave" onClick={leave}>Leave</button>
-        <span className="grow" />
+        <span className="side" />
+        {!watch && (
+          <DeviceButton
+            label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}
+            on={micOn && hasMic}
+            disabled={!hasMic}
+            onToggle={() => toggle('mic')}
+            open={open === 'mic'}
+            onOpen={() => setOpen(open === 'mic' ? null : 'mic')}
+            list={devices.mics}
+            current={currentMic}
+            onPick={(d) => void switchDevice('mic', d)}
+            kind="mic"
+          />
+        )}
+        {!watch && (
+          <DeviceButton
+            label={hasCam ? (camOn ? '📷 Camera' : '📷 Camera off') : '📷 No camera'}
+            on={camOn && hasCam}
+            disabled={!hasCam}
+            onToggle={() => toggle('cam')}
+            open={open === 'cam'}
+            onOpen={() => setOpen(open === 'cam' ? null : 'cam')}
+            list={devices.cameras}
+            current={currentCam}
+            onPick={(d) => void switchDevice('cam', d)}
+            kind="cam"
+          />
+        )}
+        {session.isGm ? (
+          <div className="split" onClick={(e) => e.stopPropagation()}>
+            <button className="leave" data-act="end" onClick={() => setOpen(open === 'end' ? null : 'end')}>End session…</button>
+            {open === 'end' && (
+              <div className="popover up confirm">
+                End the session for everyone?
+                <div className="row">
+                  <button className="item danger" data-act="end-yes" onClick={() => void session.end()}>End session</button>
+                  <button className="item" onClick={() => setOpen(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button className="leave" onClick={leave}>Leave</button>
+        )}
+        <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
       </footer>
     </div>
   );
+}
+
+/** How long the session has been going. It never pauses (GM's decision, OPEN-QUESTIONS 50). */
+function Timer({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return <span className="timer" title="Session time">⏱ {Math.floor(s / 3600)}:{pad(Math.floor(s / 60) % 60)}:{pad(s % 60)}</span>;
 }
 
 function DeviceButton(p: {

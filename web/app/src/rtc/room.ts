@@ -32,6 +32,8 @@ export interface RoomOptions {
   /** This page's stream ID. */
   id: string;
   name: string;
+  /** Watch-only: joins without sending camera or microphone. */
+  watch?: boolean;
 }
 
 const PING_EVERY_MS = 2000;
@@ -45,6 +47,10 @@ export class Room {
   newerVersionSeen = false;
   /** Called after anything above changed. */
   onChange: () => void = () => undefined;
+  /** Messages the room itself does not handle (hello, roster, ...), with the sender's connection ID. */
+  onMessage: (msg: Msg, uuid: string) => void = () => undefined;
+  /** Called every two seconds while joined. */
+  onTick: () => void = () => undefined;
 
   private sdk: SDK | null = null;
   private local: MediaStream | null = null;
@@ -66,7 +72,8 @@ export class Room {
     this.wire(sdk);
     await sdk.connect();
     await sdk.joinRoom({ room: this.opts.room });
-    await sdk.publish(stream, { streamID: this.opts.id, label: this.opts.name });
+    if (this.opts.watch) await sdk.announce({ streamID: this.opts.id, label: this.opts.name });
+    else await sdk.publish(stream, { streamID: this.opts.id, label: this.opts.name });
     this.status = 'connected';
     this.pinger = setInterval(() => this.tick(), PING_EVERY_MS);
     // A closed or reloaded tab cannot wait for anything; say bye on the way out.
@@ -112,7 +119,8 @@ export class Room {
     return make<MediaMsg>(this.opts.id, { t: 'media', ...this.media, name: this.opts.name });
   }
 
-  private send(msg: Msg, uuid?: string): void {
+  /** To everyone, or to one connection. Goes over peer-to-peer data channels only. */
+  send(msg: Msg, uuid?: string): void {
     try {
       this.sdk?.sendData(msg, uuid);
     } catch {
@@ -136,6 +144,7 @@ export class Room {
       }
     }
     if (changed) this.onChange();
+    this.onTick();
   }
 
   private peer(id: string): Peer {
@@ -242,7 +251,9 @@ export class Room {
       if (!this.isPerson(msg.from)) return;
       if (msg.t === 'bye') return this.drop(msg.from);
       const p = this.peers.get(msg.from);
-      if (!p) return;
+      // Only believe "from" when the message came over that person's own connection.
+      if (!p || (p.uuid && p.uuid !== d.uuid)) return;
+      p.uuid = d.uuid;
       p.lastHeard = Date.now();
       let changed = p.link !== 'ok';
       p.link = 'ok';
@@ -251,6 +262,8 @@ export class Room {
         p.mic = msg.mic;
         p.cam = msg.cam;
         p.name = msg.name;
+      } else if (msg.t !== 'ping') {
+        this.onMessage(msg, d.uuid);
       }
       if (changed) this.onChange();
     });

@@ -1,0 +1,219 @@
+// The GM's side: choose the storage folder, manage games, open the table.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { afterSession, gmLink, type Game } from '../state/game';
+import type { GmSide, Session } from '../state/session';
+import { folderAccessSupported, Store, type OpenResult } from '../state/store';
+import { GameSettings } from './GameSettings';
+import { JoinScreen, type JoinResult } from './JoinScreen';
+import { Table } from './Table';
+
+/** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1, auto=1. */
+function flags() {
+  const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+  return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
+}
+
+type Live = { gameId: string; joined: JoinResult | null };
+
+export function GmApp() {
+  const f = useRef(flags()).current;
+  const [opened, setOpened] = useState<OpenResult | null>(null);
+  const [error, setError] = useState<string>();
+  const [games, setGames] = useState<Game[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [currentId, setCurrentId] = useState<string | null>(() => localStorage.getItem('table.gm.game'));
+  const [view, setView] = useState<'settings' | 'table'>('settings');
+  const [live, setLive] = useState<Live | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const gamesRef = useRef<Game[]>([]);
+  gamesRef.current = games;
+
+  const store = opened?.state === 'open' ? opened.store : null;
+
+  useEffect(() => {
+    Store.restore(f.testStore).then(setOpened).catch((e: Error) => setError(e.message));
+  }, [f.testStore]);
+
+  useEffect(() => {
+    if (!store) return;
+    setLoaded(false);
+    store.listGames().then((list) => { setGames(list); setLoaded(true); }).catch((e: Error) => setError(e.message));
+  }, [store]);
+
+  useEffect(() => {
+    if (currentId) localStorage.setItem('table.gm.game', currentId);
+  }, [currentId]);
+
+  const current = games.find((g) => g.id === currentId) ?? games[0] ?? null;
+
+  const save = async (game: Game) => {
+    if (!store) return;
+    setGames((list) => (list.some((g) => g.id === game.id) ? list.map((g) => (g.id === game.id ? game : g)) : [...list, game]));
+    try {
+      await store.saveGame(game);
+    } catch (e) {
+      setError(`Could not save to the storage folder: ${(e as Error).message}`);
+    }
+  };
+
+  // What the running session needs from this page. It reads the game through a ref, so
+  // changes made in Game settings while the table is open take effect at once.
+  const gmSide = useMemo<GmSide>(() => ({
+    game: () => gamesRef.current.find((g) => g.id === live?.gameId)!,
+    seen: (playerId, name) => {
+      const game = gamesRef.current.find((g) => g.id === live?.gameId);
+      if (!game) return;
+      void save({
+        ...game,
+        players: game.players.map((p) => (p.id === playerId ? { ...p, name, lastSeen: new Date().toISOString() } : p)),
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [live?.gameId, store]);
+
+  // Game settings changed while the table is open: let the session re-check everyone.
+  useEffect(() => {
+    session?.recheck();
+  }, [games, session]);
+
+  if (error && !store) return <Gate title="Something went wrong" text={error} />;
+  if (!opened || (store && !loaded)) return <Gate title="Loading…" />;
+
+  if (opened.state !== 'open') {
+    if (!folderAccessSupported) {
+      return (
+        <Gate
+          title="The GM side needs Chromium, Chrome or Edge"
+          text="Games and settings are saved as files in a folder on your computer, and only those browsers can do that. Players can use any modern browser."
+        />
+      );
+    }
+    const pick = (fn: () => Promise<OpenResult>) => {
+      setError(undefined);
+      fn().then(setOpened).catch((e: Error) => {
+        if (e.name !== 'AbortError') setError(e.message);
+      });
+    };
+    return opened.state === 'locked' ? (
+      <Gate
+        title="Open your storage folder"
+        text={`Your games are in the folder "${opened.name}". The browser asks for a click before it lets this page use it again.`}
+        action={`Open "${opened.name}"`}
+        onAction={() => pick(opened.unlock)}
+        alt="Choose another folder…"
+        onAlt={() => pick(async () => ({ state: 'open', store: await Store.choose() }))}
+        error={error}
+      />
+    ) : (
+      <Gate
+        title="Choose a storage folder"
+        text="Your games, player links and settings are saved as plain files in a folder on this computer, so you can back them up or move them. Pick an empty folder, or one you used before. It will hold room passwords, so keep it private."
+        action="Choose folder…"
+        onAction={() => pick(async () => ({ state: 'open', store: await Store.choose() }))}
+        error={error}
+      />
+    );
+  }
+
+  const liveGame = live ? games.find((g) => g.id === live.gameId) ?? null : null;
+  const switcher = (
+    <div className="switch" role="tablist">
+      <button role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>🎲 Table</button>
+      <button role="tab" aria-selected={view === 'settings'} className={view === 'settings' ? 'on' : ''} onClick={() => setView('settings')}>⚙ Game settings</button>
+    </div>
+  );
+
+  const openTable = () => {
+    if (!current) return;
+    if (!live) setLive({ gameId: current.id, joined: null });
+    setView('table');
+  };
+
+  const sessionOver = () => {
+    if (liveGame) void save(afterSession(liveGame));
+    setLive(null);
+    setSession(null);
+    setView('settings');
+  };
+
+  return (
+    <>
+      {/* The table stays mounted while the GM looks at Game settings, so the call goes on. */}
+      {live && liveGame && (
+        <div style={{ display: view === 'table' ? 'contents' : 'none' }}>
+          {live.joined ? (
+            <Table
+              link={gmLink(liveGame, opened.store.gmName)}
+              id={liveGame.gmId}
+              joined={live.joined}
+              gm={gmSide}
+              topSlot={switcher}
+              onSession={setSession}
+              onLeft={sessionOver}
+            />
+          ) : (
+            <div className="with-top">
+              <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{switcher}</header>
+              <JoinScreen
+                link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake, auto: f.auto }}
+                intro="You are the GM of"
+                action="open the table"
+                onJoin={(joined) => {
+                  if (joined.name !== opened.store.gmName) void opened.store.setGmName(joined.name).catch(() => undefined);
+                  setLive({ gameId: liveGame.id, joined });
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {(view === 'settings' || !live) && (
+        <GameSettings
+          store={opened.store}
+          games={games}
+          current={current}
+          liveGameId={live?.gameId ?? null}
+          session={session}
+          error={error}
+          onDismissError={() => setError(undefined)}
+          onSelect={setCurrentId}
+          onSave={save}
+          onRemove={async (game) => {
+            await opened.store.removeGame(game.id);
+            setGames((list) => list.filter((g) => g.id !== game.id));
+            setCurrentId(null);
+          }}
+          onChangeFolder={async () => {
+            const next = await Store.choose();
+            setOpened({ state: 'open', store: next });
+            setCurrentId(null);
+          }}
+          onOpenTable={openTable}
+        />
+      )}
+    </>
+  );
+}
+
+function Gate(p: {
+  title: string;
+  text?: string;
+  action?: string;
+  onAction?: () => void;
+  alt?: string;
+  onAlt?: () => void;
+  error?: string;
+}) {
+  return (
+    <div className="center">
+      <div className="card narrow">
+        <h1>{p.title}</h1>
+        {p.text && <p className="dim">{p.text}</p>}
+        {p.error && <div className="warn">{p.error}</div>}
+        {p.action && <button className="primary" onClick={p.onAction}>{p.action}</button>}
+        {p.alt && <button className="quiet" onClick={p.onAlt}>{p.alt}</button>}
+      </div>
+    </div>
+  );
+}
