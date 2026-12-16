@@ -8,14 +8,14 @@ Keep the full feature list as the destination, but build and design a clean core
 
 ## In v1
 
-1. **Join by link** with name, devices and an optional room password (board 1).
+1. **Join by link** with name and devices (board 1). No password to type: the link carries a hidden room secret (GM, 2026-12-16: games should not need a password).
 2. **Call:** video tiles; per-person volume in the tile ⋮ menu; the GM can also remove someone.
 3. **Top bar** with the game name only.
 4. **Screen share in the middle.** The GM shares a tab or window; for the first game, a tab with Excalidraw. When nothing is shared, faces are shown in a grid. The GM's bottom-bar share button only starts and stops sharing.
 5. **Chat** with rolls (`/r`, `/br`) and the "To" chip.
 6. **Side rail** with Chat and Settings only. Settings, grouped: you (name and avatar, always open), microphone (device, live level with sensitivity, Auto by default; voice cleanup), camera, sound (speakers), layout (Auto / Always grid) and theme.
 7. **Bottom bar:** Mic ▾ and Camera ▾ (quick device switch), the GM's share button, Leave or End session, the session timer at the bottom right.
-8. **GM: Table / Game settings switch.** Game settings is one page with a game picker at the top (switch games, "+ New game"); each game has its own room password, room video quality, one fixed link per player, guest links, a watch-only OBS link with quality options. A game can be removed with "🗑 Remove game…", which always asks "Are you sure?" first (user, 2026-12-16). *Why:* removing a game ends all of its links.
+8. **GM: Table / Game settings switch.** Game settings is one page with a game picker at the top (switch games, "+ New game"); each game has its own room video quality, one fixed link per player, exactly one guest player link (guests are shown as "Name (Guest)") and one spectator link (players see the number of spectators; spectators are told they only watch), a "Reset all links" button instead of a room password (GM, 2026-12-16; reasons in DEV-PLAN.md, M2), a watch-only OBS link with quality options. A game can be removed with "🗑 Remove game…", which always asks "Are you sure?" first (user, 2026-12-16). *Why:* removing a game ends all of its links.
 9. **Storage folder** (user, 2026-12-16). The GM's settings, the games and the GM-side part of player settings (name, avatar) are saved in a folder on the GM's machine. Game settings shows the folder and lets the GM change it. The folder records a **format version**. *Why a folder:* plain files that can be backed up and moved, not tied to one browser profile. *Why a version:* so future breaking changes can be detected and old games upgraded instead of corrupted. Details in PRD §5.10.
 10. **The log**, recorded from day one with no UI. Each time the table is opened it gets its own log, saved in the storage folder.
 

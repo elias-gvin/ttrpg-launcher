@@ -2,7 +2,7 @@
 // (mockup V1Players.dc.html; reasons in V1-SCOPE.md items 8 and 9, PRD §5.10).
 
 import { useEffect, useState } from 'react';
-import { guestLink, newGame, newGuestLink, newPlayer, playerLink, type Game, type GuestLink, type Player } from '../state/game';
+import { guestLink, newGame, newGuestKey, newPlayer, playerLink, type Game, type Player } from '../state/game';
 import { randomId } from '../protocol/link';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
@@ -22,6 +22,7 @@ interface Props {
   onRemove: (game: Game) => Promise<void>;
   onChangeFolder: () => Promise<void>;
   onOpenTable: () => void;
+  onResetLinks: (game: Game) => Promise<void>;
 }
 
 const base = () => location.origin + location.pathname;
@@ -109,7 +110,7 @@ export function GameSettings(p: Props) {
 
         {game && !creating && (
           <p className="dim">
-            Each game has its own password, players and links. There are no sessions to set up: open the Table to play.
+            Each game has its own players and links. There are no sessions to set up: press Start session to play.
             {liveHere && <b> The table is open now.</b>}
           </p>
         )}
@@ -123,9 +124,10 @@ export function GameSettings(p: Props) {
 
         {game && !creating && (
           <>
-            <Password game={game} readOnly={readOnly} live={liveHere} onSave={p.onSave} />
+            <Start game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} otherLive={otherLive} onSave={p.onSave} onStart={p.onOpenTable} />
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
+            {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
           </>
         )}
       </main>
@@ -185,27 +187,32 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
   );
 }
 
-function Password(p: { game: Game; readOnly: boolean; live: boolean; onSave: (g: Game) => Promise<void> }) {
-  const [shown, setShown] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+/** The GM's name in this game and the one button that opens the table. */
+function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; otherLive: boolean; onSave: (g: Game) => Promise<void>; onStart: () => void }) {
+  const name = p.game.gmName || p.fallbackName;
   return (
-    <section className="rowbox" data-section="password">
-      <span className="label">🔒 ROOM PASSWORD</span>
-      {editing === null ? (
-        <>
-          <span className="mono grow">{shown ? p.game.password : '•'.repeat(Math.min(12, p.game.password.length))}</span>
-          <button className="quiet" onClick={() => setShown(!shown)}>{shown ? 'Hide' : '👁 Show'}</button>
-          {/* The open table lives in the room of the current password, so it cannot change under it. */}
-          {!p.readOnly && <button className="quiet" data-act="change-password" disabled={p.live} title={p.live ? 'End the session first: a new password means a new room' : undefined} onClick={() => setEditing(p.game.password)}>✎ Change</button>}
-        </>
-      ) : (
-        <form className="grow form" onSubmit={(e) => { e.preventDefault(); if (editing.trim()) { void p.onSave({ ...p.game, password: editing.trim() }); setEditing(null); } }}>
-          <input className="grow mono" autoFocus value={editing} maxLength={60} onChange={(e) => setEditing(e.target.value)} />
-          <span className="faint small">The password is part of every link, so nobody types it. Changing it makes all current links stop working: send everyone their new link.</span>
-          <button className="primary small-btn" disabled={!editing.trim()}>Save</button>
-          <button type="button" className="quiet" onClick={() => setEditing(null)}>Cancel</button>
-        </form>
-      )}
+    <section className="rowbox start" data-section="start">
+      <span className="label">🎭 YOU, THE GM</span>
+      <input
+        className="gm-name"
+        key={name}
+        defaultValue={name}
+        disabled={p.readOnly}
+        maxLength={40}
+        aria-label="Your name in this game"
+        placeholder="Your name in this game"
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          if (v && v !== name) void p.onSave({ ...p.game, gmName: v });
+          else e.target.value = name;
+        }}
+      />
+      <span className="faint small grow">
+        {p.liveHere ? 'The session is running.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
+      </span>
+      <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
+        {p.liveHere ? '🎲 Back to the table' : '▶ Start session'}
+      </button>
     </section>
   );
 }
@@ -304,37 +311,57 @@ function Players(p: { game: Game; readOnly: boolean; session: Session | null; on
 
 function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
   const { game } = p;
-  const set = (guestLinks: GuestLink[]) => p.onSave({ ...game, guestLinks });
-  const change = (id: string, c: Partial<GuestLink>) => set(game.guestLinks.map((g) => (g.id === id ? { ...g, ...c } : g)));
+  const rows = [
+    { id: 'guest', title: '🎟 Guest player link', text: 'For someone not on the player list. They talk and are seen, and their name gets “(Guest)” at the end.' },
+    { id: 'watch', title: '👁 Spectator link', text: 'Watch and listen only. Players see how many spectators there are, not who.' },
+  ];
   return (
     <section data-section="guests">
-      <div className="label">🎟 GUEST LINKS · for someone not on the player list</div>
+      <div className="label">SHARED LINKS · one link, several people can use it</div>
       <div className="list">
-        {game.guestLinks.map((g, i) => (
-          <div className="line" key={g.id} data-guest={g.id}>
-            <span>Guest link {i + 1}</span>
-            <label className="inline small">joins as
-              <select value={g.role} disabled={p.readOnly} onChange={(e) => void change(g.id, { role: e.target.value as GuestLink['role'] })}>
-                <option value="player">Player</option>
-                <option value="watch">Watch only</option>
-              </select>
-            </label>
-            <label className="inline small">valid
-              <select value={g.valid} disabled={p.readOnly} onChange={(e) => void change(g.id, { valid: e.target.value as GuestLink['valid'] })}>
-                <option value="session">This session</option>
-                <option value="revoked">Until revoked</option>
-              </select>
-            </label>
-            <span className="grow" />
-            <CopyButton text={guestLink(base(), game, g)} />
-            {!p.readOnly && <button className="quiet dimmed" data-act="revoke" onClick={() => void set(game.guestLinks.filter((x) => x.id !== g.id))}>Revoke</button>}
-          </div>
-        ))}
+        {rows.map((row) => {
+          const g = game.guestLinks.find((x) => x.id === row.id);
+          if (!g) return null;
+          return (
+            <div className="line" key={row.id} data-guest={row.id}>
+              <span className="link-title">{row.title}</span>
+              <span className="faint small grow">{row.text}</span>
+              <CopyButton text={guestLink(base(), game, g)} />
+              {!p.readOnly && (
+                <button className="quiet dimmed" data-act="new-guest-link" title="The old link stops working; people who came in through it are put out" onClick={() => void p.onSave(newGuestKey(game, row.id))}>↻ New link</button>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {!p.readOnly && <button className="quiet" data-act="add-guest" onClick={() => void set([...game.guestLinks, newGuestLink()])}>+ Create guest link</button>}
-      <p className="faint small">
-        Joins as Player (talks and is seen) or Watch only. “This session” links stop working when you end the session. A guest picks their own name; several people can use one link.
-      </p>
+    </section>
+  );
+}
+
+/** One button instead of a room password: it makes every link handed out so far useless. */
+function ResetLinks(p: { live: boolean; onReset: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [done, setDone] = useState(false);
+  return (
+    <section className="rowbox" data-section="reset">
+      <span className="label">↻ ALL LINKS</span>
+      {!asking ? (
+        <>
+          <span className="faint small grow">
+            {done ? 'Done. Every link is new: copy them again and send them out.' : 'If a link got into the wrong hands: make every link of this game new at once.'}
+          </span>
+          <button className="danger-btn" data-act="reset-links" onClick={() => { setAsking(true); setDone(false); }}>Reset all links…</button>
+        </>
+      ) : (
+        <>
+          <span className="grow small">
+            Every player, guest and spectator link stops working and gets replaced.
+            {p.live && <b> The table is open: this ends the session for everyone.</b>} You then send the new links.
+          </span>
+          <button onClick={() => setAsking(false)}>Cancel</button>
+          <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(() => { setAsking(false); setDone(true); })}>Reset all links</button>
+        </>
+      )}
     </section>
   );
 }

@@ -10,7 +10,7 @@
 //   games/<game id>/game.json one game
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
-import { FORMAT_VERSION, type Game } from './game';
+import { FORMAT_VERSION, normalize, type Game } from './game';
 
 export const APP_VERSION = '0.2.0';
 
@@ -199,7 +199,12 @@ export class Store {
       if (entry.kind !== 'directory') continue;
       const game = await readJson<Game>(entry as Dir, 'game.json').catch(() => null);
       if (game && typeof game.id === 'string' && Array.isArray(game.players)) {
-        games.push({ ...game, guestLinks: game.guestLinks ?? [] });
+        const ids = (game.guestLinks ?? []).map((g) => g.id).join();
+        const current = normalize(game);
+        games.push(current);
+        // A file from before the two fixed shared links: save the new links once, or
+        // they would be different after every reload.
+        if (ids !== 'guest,watch' && !this.readOnly) await this.saveGame(current);
       }
     }
     return games.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

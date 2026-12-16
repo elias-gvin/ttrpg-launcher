@@ -114,7 +114,7 @@ Table / Game settings switch; game picker and "+ New game"; room password; playe
 | Letting people in: a link carries the player's ID and a key; the page shows it to the GM's page only; the GM's page sends everyone the list of who is in; pages show the GM and that list | The key never reaches other players. One place decides, so "new link" and "remove" take effect for everyone at once. |
 | Nobody new is let in while the GM's page is away; the call between those already in goes on | Simple and predictable; the alternative (players vouching for each other) would let a removed player back in. |
 | Remove from session lasts until the table is opened again; it is kept in memory only | Matches the board text; a permanent ban is "Make a new link" or "Remove player". |
-| "This session" guest links are deleted when the GM ends the session | That is the only moment the app knows the session is over. Closing the tab without End session keeps them. |
+| (Replaced, see "Ways to join, simplified" below) "This session" guest links are deleted when the GM ends the session | That is the only moment the app knows the session is over. Closing the tab without End session keeps them. |
 | The name a player types wins over the name the GM gave, and is saved back into the game | Player settings live on the GM's side (PRD §5.10); the player knows how they want to be called. Settled the open point from M1. |
 | The table stays connected while the GM looks at Game settings | The GM must be able to copy a link or add a guest mid-session without dropping the call. |
 | Writes to the folder run one after another | Two writes to one file at the same moment lost data in testing. |
@@ -124,6 +124,27 @@ Limits known and accepted for now: this is not encryption (someone with the room
 Checks: unit tests 22 of 22; `test/gm.mjs` has 14 browser checks (create game, links, refusal of a wrong key, settings during a call, new link, guest and watch-only links, remove from session, end session, data after reload, remove game).
 
 **Result (2026-12-16):** run against the built site (`npm run preview` on 127.0.0.1:5173) with Chromium 159.0.8154.58 on Arch Linux, over the real signalling server (wss.vdo.ninja). Unit tests 22 of 22, build clean. `test/gm.mjs` 14 of 14: the old link was out 2 to 4 ms after "Make a new link", a removed player was out in about 0.2 s, End session closed the table for everyone in 12 ms. The M1 check `test/call.mjs` still passes 7 of 7 (mute shown in 2 ms, Leave in 4 ms, a closed tab in about 0.1 s, a reload back in 0 s). One fix to the test, none to the app: `gm.mjs` counted 13 checks while it runs 14, so it reported "14 of 13" and failed; the count is now 14. Also tried by hand the same evening: two machines in the same home network (Arch Linux and a Mac) joined one game and the call worked (the Mac needed Chromium started with `--unsafely-treat-insecure-origin-as-secure` for the plain-http LAN address, since camera and microphone need a secure origin). Later that evening (2026-12-16) the user found that deleting `pass` from a player link while the join screen was showing still let them in: the join screen kept its state, the old password included, when only the hash changed. Fix: the join screen and the table are rebuilt whenever the link changes (`key={location.hash}`), the waiting hint now says the link or its password may be out of date, and the password's Change button is disabled while the table is open. `test/gm.mjs` gained a check for this case and runs 15 of 15.
+
+**Ways to join, simplified after the GM's first try (2026-12-16, same evening).** The GM found the password row pointless, the guest links overlapping with the player list, and the "valid" choice unnecessary. Alternatives discussed and dropped: a single invite link where people pick themselves from a "Who are you?" list (GM: people being able to choose someone else's name is an inconvenience even among friends), and a single invite link that creates player rows by itself. Decided by the GM:
+
+| Decision | Why |
+|---|---|
+| Three ways in besides the GM: listed players (own link each), one **guest player link**, one **spectator link** | Listed players keep an identity; the two shared links cover "someone extra tonight" and "someone who only watches" without any setup. |
+| Exactly one guest link and one spectator link per game, always there; no create, no revoke, no "valid" choice. Each has "New link" | GM: "I don't need a valid button." A list of guest links with options was more machinery than the case needs. |
+| A guest player is shown to everyone as "Name (Guest)"; the GM's page adds it, the guest cannot remove it | So nobody takes a guest for a listed player. |
+| Spectators: everyone sees how many there are (top bar), not who; the spectator's own page says on the join screen and at the table that they only watch | The players should know they are watched; the spectator should not wonder why there is no microphone button. |
+| No visible room password. The app generates a room secret per game and puts it in the links | GM: wants games without passwords. Nobody ever typed it, since it travels in every link. It stays under the hood because the room's address is derived from it. |
+| "Reset all links" replaces "Change password": new room secret and new keys for every player, guest and spectator link, after a confirmation. During a game it ends the session first | GM asked for a reset button that works during a game. Everyone at the table holds an old link anyway, so ending the session is the honest effect. |
+| The GM's name is set per game, in Game settings ("You, the GM"). The avatar will sit in the same row once avatars exist (M4) | GM: name and avatar belong where the game is set up; a GM may go by a different name in each game. |
+| "Start session" button in Game settings goes straight to the table with the camera and microphone used last time; the preview screen appears only if a device cannot be opened | GM: should not have to go through several windows before a game. Devices can still be changed at the table. |
+| Until the GM starts, players, guests and spectators see a centred "The game has not started yet" and join by themselves afterwards | GM asked for a clear text; the small grey hint looked like a successful join of an empty room. |
+| Open, not decided: a chat of their own for spectators | Raised by the GM ("maybe, not sure"); to settle with chat in M3. |
+
+Also fixed the same evening: the join screen kept the old password when the link was edited in the address bar (see the Result above).
+
+Checks after this change: unit tests 24 of 24; `test/gm.mjs` has 17 browser checks (adds: the not-started screen and Start session in one click, "Name (Guest)", the spectator notice and count, Reset all links).
+
+**Result (2026-12-16, same evening):** unit tests 24 of 24, build clean; against the built site on 127.0.0.1:5174, `test/gm.mjs` 17 of 17 and `test/call.mjs` 7 of 7; a separate one-off check of "Reset all links" while the table was open put the joined player and guest out at once (both saw the session ended), returned the GM to Game settings, kept the old player and guest links on the not-started screen and never let them in, and let the new player link in after Start session.
 
 ### M3 · Chat, dice and the log (items 5, 10)
 

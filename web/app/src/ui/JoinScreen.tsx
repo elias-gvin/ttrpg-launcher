@@ -19,16 +19,18 @@ interface Props {
   /** Shown instead of "You are invited to" (the GM opens their own table). */
   intro?: string;
   action?: string;
+  /** The name in the link wins over the one this browser remembers (the GM's name lives in the game). */
+  nameFirst?: boolean;
 }
 
-export function JoinScreen({ link, onJoin, intro, action }: Props) {
+export function JoinScreen({ link, onJoin, intro, action, nameFirst }: Props) {
   const prefs = useRef(loadPrefs()).current;
   // With a personal or guest link, the name belongs to that link: the same browser can
   // hold links to several games. Without one, the last name used is offered.
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
-  const [name, setName] = useState((nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
+  const [name, setName] = useState((nameFirst && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
   const [password, setPassword] = useState(link.password ?? '');
   const [micId, setMicId] = useState(prefs.micId);
   const [camId, setCamId] = useState(prefs.camId);
@@ -131,6 +133,8 @@ export function JoinScreen({ link, onJoin, intro, action }: Props) {
           <div className="join-fields">
             <label>Name
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder="How others see you" />
+              {link.guest && !watch && <span className="faint small">You join as a guest: others see “{name.trim() || 'Guest'} (Guest)”.</span>}
+              {watch && <span className="faint small">👁 You join as a spectator: you see and hear the table, nobody sees or hears you.</span>}
             </label>
             {needsPassword && (
               <label>Room password

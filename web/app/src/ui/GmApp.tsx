@@ -1,7 +1,7 @@
 // The GM's side: choose the storage folder, manage games, open the table.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { afterSession, gmLink, type Game } from '../state/game';
+import { gmLink, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
 import { GameSettings } from './GameSettings';
@@ -131,7 +131,6 @@ export function GmApp() {
   };
 
   const sessionOver = () => {
-    if (liveGame) void save(afterSession(liveGame));
     setLive(null);
     setSession(null);
     setView('settings');
@@ -156,11 +155,15 @@ export function GmApp() {
             <div className="with-top">
               <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{switcher}</header>
               <JoinScreen
-                link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake, auto: f.auto }}
+                key={liveGame.gmName ?? ''}
+                nameFirst
+                // Start session goes straight to the table with the devices used last time;
+                // the preview stays on screen only if the camera or microphone cannot be opened.
+                link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake, auto: true }}
                 intro="You are the GM of"
                 action="open the table"
                 onJoin={(joined) => {
-                  if (joined.name !== opened.store.gmName) void opened.store.setGmName(joined.name).catch(() => undefined);
+                  if (joined.name !== (liveGame.gmName ?? '')) void save({ ...liveGame, gmName: joined.name });
                   setLive({ gameId: liveGame.id, joined });
                 }}
               />
@@ -190,6 +193,12 @@ export function GmApp() {
             setCurrentId(null);
           }}
           onOpenTable={openTable}
+          onResetLinks={async (game) => {
+            // The open table sits in the room of the old secret, and everyone at it holds
+            // an old link, so a reset during a game ends the session first.
+            if (live?.gameId === game.id && session) await session.end();
+            await save(resetLinks(game));
+          }}
         />
       )}
     </>

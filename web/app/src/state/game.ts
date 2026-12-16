@@ -20,13 +20,16 @@ export interface Player {
   lastSeen?: string;
 }
 
+/**
+ * A link several people can share. Every game has exactly two (GM, 2026-12-16): one for
+ * guest players and one for spectators. They work until the GM makes a new one.
+ */
 export interface GuestLink {
+  /** 'guest' or 'watch'. */
   id: string;
   key: string;
-  /** player: talks and is seen. watch: watches and listens only. */
+  /** player: talks and is seen, named "Name (Guest)". watch: a spectator, watches and listens only. */
   role: 'player' | 'watch';
-  /** session: deleted when the session ends. revoked: valid until the GM revokes it. */
-  valid: 'session' | 'revoked';
 }
 
 export interface Game {
@@ -38,6 +41,8 @@ export interface Game {
   password: string;
   /** The GM's stream ID. Player links carry it, so pages know whose word counts. */
   gmId: string;
+  /** How the GM is shown in this game; a GM may go by another name in each game. */
+  gmName?: string;
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;
@@ -58,7 +63,7 @@ export function newGame(name: string, now = new Date()): Game {
     password: randomId(12),
     gmId: 'gm_' + randomId(8),
     players: [],
-    guestLinks: [],
+    guestLinks: commonLinks([]),
     createdAt: now.toISOString(),
   };
 }
@@ -67,9 +72,38 @@ export function newPlayer(name: string): Player {
   return { id: 'p_' + randomId(8), key: randomId(12), name: name.trim() };
 }
 
-export function newGuestLink(): GuestLink {
-  return { id: randomId(6), key: randomId(12), role: 'player', valid: 'session' };
+/** The two shared links of a game; keys of links that already exist are kept. */
+export function commonLinks(existing: readonly GuestLink[]): GuestLink[] {
+  const key = (id: string) => existing.find((g) => g.id === id)?.key ?? randomId(12);
+  return [
+    { id: 'guest', key: key('guest'), role: 'player' },
+    { id: 'watch', key: key('watch'), role: 'watch' },
+  ];
 }
+/** Brings a game read from disk to the current shape. */
+export function normalize(game: Game): Game {
+  return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
+}
+/**
+ * "Reset all links": a new room secret and new keys for everyone, so every link handed
+ * out before stops working at once. The room secret is the `pass` part of the links.
+ * The GM never sees or types it (GM, 2026-12-16: games should not need a password);
+ * it exists because the room's address on the signalling server is derived from it,
+ * which makes this reset the hard stop even for someone with their own client.
+ */
+export function resetLinks(game: Game): Game {
+  return {
+    ...game,
+    password: randomId(12),
+    players: game.players.map((p) => ({ ...p, key: randomId(12) })),
+    guestLinks: commonLinks([]),
+  };
+}
+export function newGuestKey(game: Game, id: string): Game {
+  return { ...game, guestLinks: game.guestLinks.map((g) => (g.id === id ? { ...g, key: randomId(12) } : g)) };
+}
+/** How a guest player is shown to everyone, so nobody takes them for a listed player. */
+export const guestName = (name: string): string => `${name || 'Guest'} (Guest)`;
 
 function common(game: Game): JoinLink {
   return { room: game.room, password: game.password, game: game.name, gm: game.gmId };
@@ -84,8 +118,8 @@ export function guestLink(base: string, game: Game, g: GuestLink): string {
 }
 
 /** The link the GM's own page joins with. */
-export function gmLink(game: Game, gmName: string): JoinLink {
-  return { room: game.room, password: game.password, game: game.name, id: game.gmId, name: gmName };
+export function gmLink(game: Game, fallbackName: string): JoinLink {
+  return { room: game.room, password: game.password, game: game.name, id: game.gmId, name: game.gmName || fallbackName };
 }
 
 export interface Hello {
@@ -115,14 +149,11 @@ export function admit(game: Game, removed: ReadonlySet<string>, hello: Hello): A
     if (!g || hello.from === game.gmId || game.players.some((p) => p.id === hello.from)) {
       return { ok: false, reason: 'link' };
     }
-    return { ok: true, name: name || 'Guest', role: g.role };
+    return { ok: true, name: g.role === 'watch' ? name || 'Spectator' : guestName(name.replace(/\s*\(Guest\)$/i, '')), role: g.role };
   }
   const p = game.players.find((x) => x.id === hello.from && x.key === hello.key);
   if (!p) return { ok: false, reason: 'link' };
   return { ok: true, name: name || p.name, role: 'player', playerId: p.id };
 }
 
-/** What the end of a session does to the saved game. */
-export function afterSession(game: Game): Game {
-  return { ...game, guestLinks: game.guestLinks.filter((g) => g.valid !== 'session') };
-}
+

@@ -11,7 +11,7 @@ storage folder, GM controls**.
 
 The page without a link is the **GM's side**. It asks for a storage folder once, then
 shows Game settings: create a game, add players, copy each player's link, and press
-"Table" to open the table. Players open their link in any modern browser.
+"Start session". Until then everyone else sees "The game has not started yet". Players open their link in any modern browser.
 
 The GM's side needs Chromium, Chrome or Edge (it saves files into a folder; Firefox and
 Safari cannot). Camera and microphone work only on `localhost`/`127.0.0.1` or over HTTPS.
@@ -21,10 +21,10 @@ Safari cannot). Camera and microphone work only on `localhost`/`127.0.0.1` or ov
 The storage folder (chosen by the GM, changeable in Game settings):
 
     table.json                  format version, app version, GM name
-    games/<game-id>/game.json   name, room, password, players with link keys, guest links
+    games/<game-id>/game.json   name, room, room secret, players with link keys, shared links
     removed/<game-id>-<time>/   games removed with "Remove game" (moved, not erased)
 
-The folder holds room passwords and link keys: keep it private. A folder written by a
+The folder holds room secrets and link keys: keep it private. A folder written by a
 newer version of the app opens read-only. The browser tells a page only the folder's
 name, not its full path, so that is all Game settings can show.
 
@@ -33,16 +33,25 @@ volume choices, and the name typed for each link.
 
 ## Who is let in
 
-A player's link carries the player's ID and a key. The page shows it to the GM's page
-only; the GM's page checks it against the game and sends everyone the list of who is in.
-Pages show the GM and the people on that list, nobody else. "Make a new link" changes the
-key, "Remove from session" blocks that ID until the table is opened again, "End session"
-closes the table for everyone. Nobody new can be let in while the GM's page is away.
+Ways in, besides the GM's own page:
 
-This keeps out people with an old or guessed link. It is not encryption against someone
-who has the room password and writes their own client: changing the room password is the
-hard stop. A removed guest can come back through the same guest link in a new tab, so
-revoke the guest link too.
+- **Player link**: one per listed player, carries the player's ID and a key.
+- **Guest player link**: one per game, shared. Guests are shown as "Name (Guest)".
+- **Spectator link**: one per game, shared. Spectators send nothing; players see how
+  many there are, and the spectator's page says that it only watches.
+
+A page shows its link to the GM's page only; the GM's page checks it against the game and
+sends everyone the list of who is in. Pages show the GM and the people on that list,
+nobody else. "Make a new link" / "New link" changes one key, "Remove from session" blocks
+that ID until the table is opened again, "End session" closes the table for everyone.
+Nobody new can be let in while the GM's page is away.
+
+There is no password to type. Every link carries a hidden room secret (`pass`), from
+which the room's address on the signalling server is derived. **Reset all links** makes a
+new secret and new keys for everyone; during a game it ends the session first. This is
+the hard stop, also against someone who writes their own client. Short of that reset, the
+checks above are not encryption. A removed guest can come back through the guest link in
+a new tab, so give the guest link a "New link" too.
 
 The name a player types on the join screen wins over the name the GM gave them, and is
 saved back into the game.

@@ -150,14 +150,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
   else if (connected && phase === 'waiting') {
-    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : 'The GM has not opened the table yet. This page joins by itself when they do. If the GM is already at the table, this link or its password is out of date: ask for the current link.';
+    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : null;
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (
     <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length}>
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
-        {watchers > 0 && <span className="dim small" title="Watch-only guests">👁 {watchers} watching</span>}
+        {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
         <span className="grow" />
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
@@ -187,11 +187,20 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
             onRemove={session.isGm ? () => session.remove(p.id) : undefined}
           />
         ))}
+        {connected && phase === 'waiting' && !session.gmPresent && (
+          <div className="not-started" data-waiting="1">
+            <h1>The game has not started yet</h1>
+            <p className="dim">This page joins by itself when the GM starts the session. You can leave it open.</p>
+            <p className="faint small">If the GM says the session is already running, this link is out of date: ask for the current one.</p>
+          </div>
+        )}
         {hint && <div className="hint">{hint}</div>}
       </main>
 
       <footer className="bottombar">
-        <span className="side" />
+        <span className="side">
+          {watch && <span className="spectator" title="You came in through a spectator link">👁 Spectator · you see and hear the table; nobody sees or hears you</span>}
+        </span>
         {!watch && (
           <DeviceButton
             label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}

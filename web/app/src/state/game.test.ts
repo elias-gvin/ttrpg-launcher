@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseLink } from '../protocol/link';
 import { parse } from '../protocol/messages';
-import { admit, afterSession, guestLink, newGame, newGuestLink, newPlayer, playerLink, slug } from './game';
+import { admit, guestLink, newGame, newGuestKey, newPlayer, normalize, playerLink, resetLinks, slug } from './game';
 
 function game() {
   const g = newGame('Samosbor 2');
   const ivan = newPlayer('Ivan');
-  const guest = newGuestLink();
-  return { g: { ...g, players: [ivan], guestLinks: [guest] }, ivan, guest };
+  const guest = g.guestLinks.find((x) => x.id === 'guest')!;
+  const watch = g.guestLinks.find((x) => x.id === 'watch')!;
+  return { g: { ...g, players: [ivan] }, ivan, guest, watch };
 }
 
 describe('game', () => {
@@ -27,8 +28,8 @@ describe('game', () => {
   });
 
   it('a watch-only guest link says so', () => {
-    const { g, guest } = game();
-    const link = parseLink(new URL(guestLink('https://t.example/', g, { ...guest, role: 'watch' })).hash)!;
+    const { g, watch: guest } = game();
+    const link = parseLink(new URL(guestLink('https://t.example/', g, guest)).hash)!;
     expect(link.role).toBe('watch');
     expect(link.guest).toBe(guest.id);
     expect(link.id).toBeUndefined();
@@ -61,15 +62,23 @@ describe('who is let in', () => {
     expect(admit(g, new Set([ivan.id]), { from: ivan.id, key: ivan.key, name: 'Ivan' }))
       .toEqual({ ok: false, reason: 'removed' });
   });
-  it('a guest with a valid guest link, in the role the GM chose', () => {
+  it('a guest player is let in and marked as a guest in the name', () => {
     const { g, guest } = game();
-    const watch = { ...g, guestLinks: [{ ...guest, role: 'watch' as const }] };
-    expect(admit(watch, none, { from: 'g_x1', key: guest.key, name: '', guest: guest.id }))
-      .toEqual({ ok: true, name: 'Guest', role: 'watch' });
+    expect(admit(g, none, { from: 'g_x1', key: guest.key, name: 'Gus', guest: guest.id }))
+      .toEqual({ ok: true, name: 'Gus (Guest)', role: 'player' });
+    expect(admit(g, none, { from: 'g_x1', key: guest.key, name: '', guest: guest.id }))
+      .toEqual({ ok: true, name: 'Guest (Guest)', role: 'player' });
+    expect(admit(g, none, { from: 'g_x1', key: guest.key, name: 'Gus (Guest)', guest: guest.id }))
+      .toMatchObject({ name: 'Gus (Guest)' });
   });
-  it('not a guest after the link was revoked', () => {
+  it('a spectator is let in as watch-only, whatever the page claims', () => {
+    const { g, watch } = game();
+    expect(admit(g, none, { from: 'g_x2', key: watch.key, name: '', guest: watch.id }))
+      .toEqual({ ok: true, name: 'Spectator', role: 'watch' });
+  });
+  it('not a guest after the GM made a new guest link', () => {
     const { g, guest } = game();
-    expect(admit({ ...g, guestLinks: [] }, none, { from: 'g_x1', key: guest.key, name: 'A', guest: guest.id }))
+    expect(admit(newGuestKey(g, 'guest'), none, { from: 'g_x1', key: guest.key, name: 'A', guest: guest.id }))
       .toEqual({ ok: false, reason: 'link' });
   });
   it('a guest link cannot be used to pose as a player or the GM', () => {
@@ -77,11 +86,26 @@ describe('who is let in', () => {
     expect(admit(g, none, { from: ivan.id, key: guest.key, name: 'A', guest: guest.id }).ok).toBe(false);
     expect(admit(g, none, { from: g.gmId, key: guest.key, name: 'A', guest: guest.id }).ok).toBe(false);
   });
-  it('session-only guest links end with the session; the others stay', () => {
+  it('every game has exactly one guest link and one spectator link, also when read from an older file', () => {
     const { g, guest } = game();
-    const kept = { ...newGuestLink(), valid: 'revoked' as const };
-    expect(afterSession({ ...g, guestLinks: [guest, kept] }).guestLinks).toEqual([kept]);
+    expect(g.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch']);
+    const old = { ...g, guestLinks: [{ id: 'abc123', key: 'k', role: 'player' as const }, guest] };
+    const n = normalize(old);
+    expect(n.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch']);
+    expect(n.guestLinks[0].key).toBe(guest.key);
   });
+  it('Reset all links changes the room secret and every key, and keeps the people', () => {
+    const { g, ivan, guest, watch } = game();
+    const r = resetLinks(g);
+    expect(r.password).not.toBe(g.password);
+    expect(r.room).toBe(g.room);
+    expect(r.players.map((p) => [p.id, p.name])).toEqual([[ivan.id, ivan.name]]);
+    expect(r.players[0].key).not.toBe(ivan.key);
+    expect(r.guestLinks.map((x) => x.key)).not.toContain(guest.key);
+    expect(r.guestLinks.map((x) => x.key)).not.toContain(watch.key);
+    expect(admit(r, none, { from: ivan.id, key: ivan.key, name: '' }).ok).toBe(false);
+  });
+
 });
 
 describe('GM messages', () => {

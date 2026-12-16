@@ -110,7 +110,7 @@ const left = (page) => attr(page, '[data-left]', 'data-left');
 const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
 const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
 const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
-const showTable = () => click(gm, '[data-act=open-table]');
+const showTable = () => click(gm, '[data-act=start-session]');
 
 let gm, ann, bob, bob2, gus, eye;
 let annLink, bobLink, guestUrl, watchUrl;
@@ -140,13 +140,20 @@ try {
     if ((await text(gm, '[data-player="Ann"] .status')) !== 'never joined yet') throw new Error('wrong status');
   }, { needed: true });
 
-  await check('the GM opens the table; a player with a link joins and both see each other', async () => {
+  await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
+    await fill(gm, '[data-section=start] input', 'Master');
+    await gm.evaluate(() => document.querySelector('[data-section=start] input').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    ann = await open('ann', test(annLink));
+    await until('not-started screen', () => has(ann, '[data-waiting]'), 60000);
+    if (!(await text(ann, '[data-waiting]')).includes('has not started yet')) throw new Error('wrong text');
+  }, { needed: true });
+
+  await check('Start session opens the table in one click; the waiting player joins and both see each other', async () => {
     await showTable();
     await until('GM table', () => has(gm, '.table[data-status=connected]'), 60000);
-    ann = await open('ann', test(annLink));
     await until('Ann is let in', async () => (await phase(ann)) === 'in', 90000);
     await until('GM sees Ann', () => sees(gm, 'Ann'), 60000);
-    await until('Ann sees the GM', () => sees(ann, 'GM'), 60000);
+    await until('Ann sees the GM under the name set in Game settings', () => sees(ann, 'Master'), 60000);
   }, { needed: true });
 
   await check('the session timer runs on the GM and on the player', async () => {
@@ -194,7 +201,7 @@ try {
     await showSettings();
     await until('Ann marked as in the session', async () => (await text(gm, '[data-player="Ann"] .status')).includes('in the session now'), 10000);
     await sleep(3000);
-    if (!(await sees(ann, 'GM'))) throw new Error('Ann lost the GM while the GM looked at settings');
+    if (!(await sees(ann, 'Master'))) throw new Error('Ann lost the GM while the GM looked at settings');
   });
 
   await check('making a new link puts the old link out; the new link works', async () => {
@@ -210,26 +217,24 @@ try {
     return 'old link out after ' + ms + ' ms';
   });
 
-  await check('a guest link lets a guest in under their own name', async () => {
-    await click(gm, '[data-act=add-guest]');
-    await until('guest row', () => has(gm, '[data-guest] [data-link]'));
-    guestUrl = await attr(gm, '[data-guest] [data-link]', 'data-link');
+  await check('the guest player link lets a guest in, shown to everyone as "Name (Guest)"', async () => {
+    guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
     gus = await open('gus', test(guestUrl, '&name=Gus'));
     await until('Gus is let in', async () => (await phase(gus)) === 'in', 90000);
-    await until('Ann sees Gus', () => sees(ann, 'Gus'), 60000);
+    await until('Ann sees Gus (Guest)', () => sees(ann, 'Gus (Guest)'), 60000);
+    await until('the GM sees Gus (Guest)', () => sees(gm, 'Gus (Guest)', false), 60000);
   });
 
-  await check('a watch-only guest sees the table, has no tile, and is counted as watching', async () => {
-    await click(gm, '[data-act=add-guest]');
-    await until('second guest row', async () => (await gm.$$('[data-guest]')).length === 2);
-    await fill(gm, '[data-guest]:nth-child(2) select', 'watch');
-    await until('watch link', async () => /role=watch/.test(await attr(gm, '[data-guest]:nth-child(2) [data-link]', 'data-link')));
-    watchUrl = await attr(gm, '[data-guest]:nth-child(2) [data-link]', 'data-link');
+  await check('a spectator sees the table, is told they only watch, has no tile, and is counted for the others', async () => {
+    watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
+    if (!/role=watch/.test(watchUrl)) throw new Error('not a spectator link: ' + watchUrl);
     eye = await open('eye', test(watchUrl, '&name=Eye'));
-    await until('watcher is let in', async () => (await phase(eye)) === 'in', 90000);
-    await until('watcher sees Ann', () => sees(eye, 'Ann'), 60000);
-    await until('Ann sees the watching count', async () => /1 watching/.test(await text(ann, '.topbar')), 15000);
-    if (await sees(ann, 'Eye', false)) throw new Error('Ann shows a tile for the watcher');
+    await until('spectator is let in', async () => (await phase(eye)) === 'in', 90000);
+    await until('spectator sees Ann', () => sees(eye, 'Ann'), 60000);
+    if (!(await text(eye, '.spectator')).includes('Spectator')) throw new Error('the spectator page does not say it only watches');
+    if (await has(eye, '.split[data-kind=mic]')) throw new Error('the spectator has a microphone button');
+    await until('Ann sees the spectator count', async () => /1 spectator/.test(await text(ann, '.topbar')), 15000);
+    if (await sees(ann, 'Eye', false)) throw new Error('Ann shows a tile for the spectator');
   });
 
   await check('the GM removes a player from the session; their link stays out until the next session', async () => {
@@ -245,13 +250,13 @@ try {
     return ms + ' ms';
   });
 
-  await check('End session closes the table for everyone and drops "this session" guest links', async () => {
+  await check('End session closes the table for everyone; the shared links stay the same', async () => {
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');
     const ms = await until('Bob sees the session ended', async () => (await left(bob2)) === 'ended', 10000);
     await until('guest sees the session ended', async () => (await left(gus)) === 'ended', 10000);
     await until('GM is back on Game settings', () => has(gm, '[data-section=players]'), 10000);
-    await until('guest links are gone', async () => (await gm.$$('[data-guest]')).length === 0, 5000);
+    if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed');
     return ms + ' ms';
   });
 
@@ -259,8 +264,26 @@ try {
     await gm.reload();
     await until('game is back', async () => (await text(gm, '[data-act=picker]')).includes(GAME), 15000);
     if ((await playerLinkOf('Bob')) !== bobLink) throw new Error("Bob's link changed");
+    if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed after a reload');
     const st = await text(gm, '[data-player="Ann"] .status');
     if (!st.includes('last seen')) throw new Error('Ann status: ' + st);
+  });
+
+  await check('Reset all links asks first, then every link is new and the people are kept', async () => {
+    const before = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link') };
+    const pass = (l) => new URLSearchParams(new URL(l).hash.slice(1)).get('pass');
+    const key = (l) => new URLSearchParams(new URL(l).hash.slice(1)).get('k');
+    await click(gm, '[data-act=reset-links]');
+    if ((await playerLinkOf('Bob')) !== before.bob) throw new Error('links changed before the confirmation');
+    await click(gm, '[data-act=reset-links-yes]');
+    await until('new links', async () => (await playerLinkOf('Bob')) !== before.bob, 5000);
+    const after = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link') };
+    if (pass(after.bob) === pass(before.bob)) throw new Error('the room secret did not change');
+    for (const k of ['bob', 'guest', 'watch']) if (key(after[k]) === key(before[k])) throw new Error(k + ' link kept its key');
+    if (!(await has(gm, '[data-player="Ann"]'))) throw new Error('a player was lost');
+    await gm.reload();
+    await until('game is back', async () => (await text(gm, '[data-act=picker]')).includes(GAME), 15000);
+    if ((await playerLinkOf('Bob')) !== after.bob) throw new Error('the new link was not saved');
   });
 
   await check('Remove game asks for the name first, then the game is gone and stays gone', async () => {
@@ -281,6 +304,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 15;
+const TOTAL = 17;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
