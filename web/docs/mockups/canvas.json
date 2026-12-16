@@ -127,6 +127,13 @@
       "x": 11820,
       "y": 1300,
       "title": "GM · 3f · Settings in one place (proposal)"
+    },
+    "GMShare.dc.html": {
+      "h": 900,
+      "w": 1440,
+      "x": 13340,
+      "y": 1300,
+      "title": "GM · 3g · Share mode in the bottom bar, board picker on the stage (proposal)"
     }
   },
   "createdOnFiles": {
@@ -143,7 +150,8 @@
     "gm",
     "common",
     "gmrail",
-    "settings1"
+    "settings1",
+    "share1"
   ],
   "notes": {
     "common": {
@@ -181,6 +189,12 @@
       "x": 11820,
       "y": 1000,
       "text": "3f: settings in one place. The gear lives only in the side rail (shown open); the gear in the bottom bar is gone. Mic and Camera get a small ▾ for quick device switching, since \"wrong microphone\" is the one setting people change mid-game. Rule: what affects only you (devices, volumes, name, avatar) is in the rail panel; what affects the whole game (password, players, plugins, logging) is in Game settings in the GM cockpit, reached by the one link at the bottom (10). Players get the same panel without that link. Why: one place to look, no second copy to keep in sync."
+    },
+    "share1": {
+      "w": 520,
+      "x": 13340,
+      "y": 1000,
+      "text": "3g (user's idea): one button in the bottom bar picks the MODE: Board, Share screen or Nothing (13). It uses the standard \"share screen\" icon (screen with an up arrow) and is amber while something is shown; hover tells what is live. WHICH board or image stays in the picker on the stage (11), now boards and images only, with the \"players can draw\" checkbox. Why: switching map or handout is frequent and belongs next to the board; switching between board and screen share is rare, so it can sit in the bottom bar where video-call users look for \"share\". One control per decision, no duplicates."
     }
   },
   "order": [
@@ -197,6 +211,7 @@
     "GMV2Stage.dc.html",
     "GMV2Trim.dc.html",
     "GMSettings.dc.html",
+    "GMShare.dc.html",
     "Games.dc.html",
     "Sheet.dc.html",
     "Plugins.dc.html",
