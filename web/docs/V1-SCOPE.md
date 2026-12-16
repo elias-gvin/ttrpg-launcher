@@ -15,8 +15,9 @@ Keep the full feature list as the destination, but build and design a clean core
 5. **Chat** with rolls (`/r`, `/br`) and the "To" chip.
 6. **Side rail** with Chat and Settings only. Settings, grouped: you (name and avatar, always open), microphone (device, live level with sensitivity, Auto by default; voice cleanup), camera, sound (speakers), layout (Auto / Always grid) and theme.
 7. **Bottom bar:** Mic ▾ and Camera ▾ (quick device switch), the GM's share button, Leave or End session, the session timer at the bottom right.
-8. **GM: Table / Game settings switch.** Game settings is one page with a game picker at the top (switch games, "+ New game"); each game has its own room password, room video quality, one fixed link per player, guest links, a watch-only OBS link with quality options.
-9. **The log**, recorded from day one with no UI. Each time the table is opened it gets its own log.
+8. **GM: Table / Game settings switch.** Game settings is one page with a game picker at the top (switch games, "+ New game"); each game has its own room password, room video quality, one fixed link per player, guest links, a watch-only OBS link with quality options. A game can be removed with "🗑 Remove game…", which always asks "Are you sure?" first (user, 2026-12-16). *Why:* removing a game ends all of its links.
+9. **Storage folder** (user, 2026-12-16). The GM's settings, the games and the GM-side part of player settings (name, avatar) are saved in a folder on the GM's machine. Game settings shows the folder and lets the GM change it. The folder records a **format version**. *Why a folder:* plain files that can be backed up and moved, not tied to one browser profile. *Why a version:* so future breaking changes can be detected and old games upgraded instead of corrupted. Details in PRD §5.10.
+10. **The log**, recorded from day one with no UI. Each time the table is opened it gets its own log, saved in the storage folder.
 
 ## Cut from v1, with reasons
 

@@ -1,0 +1,132 @@
+# Development plan: from nothing to v1.2
+
+Status: **proposed by Claude on 2026-12-16**, at the GM's request ("plan development and create a v1.2"). Nothing here is decided until the GM says so. Scope comes from [V1-SCOPE.md](V1-SCOPE.md); architecture from [PRD.md](PRD.md) §5; screens from the v1, v1.1 and v1.2 rows of the design canvas (`mockups/V1*.dc.html`, `V11*`, `V12*`).
+
+## 1. How the work is cut
+
+Seven milestones. Each one ends with something the GM can open and try, and the next one starts only after that try. *Why:* the same reason as the v1 / v1.1 / v1.2 split itself: a small working thing is easier to judge than a large unfinished one, and the riskiest unknown (does the SDK route work at all) is answered first, before anything is built on top of it (PRD §11 step 1).
+
+| # | Milestone | Ends with | Size |
+|---|---|---|---|
+| M0 | **Proof that the SDK route works** | A pass/fail list, filled in | small |
+| M1 | **Join and call** | Two or more people join by link and talk | large |
+| M2 | **GM side: games, links, authority** | The GM creates a game, copies links, players join with them | large |
+| M3 | **Chat, dice and the log** | `/r 2d6+1` works, private messages work, a log file exists | medium |
+| M4 | **Screen share, layout, settings panel** | The GM shares an Excalidraw tab; players see it in the middle | medium |
+| M5 | **OBS link and room video quality** → **v1 done** | A first real session can run and be recorded | medium |
+| M6 | **v1.1:** speaking outline, soft mute, Away, bell | Break flow works end to end | small |
+| M7 | **v1.2:** music from a browser tab | Players hear the GM's music with their own volume | medium |
+
+Sizes are relative guesses, not time estimates.
+
+## 2. Choices to make before the first line of code
+
+Three choices were open in PRD §12; storage (2.2) has since been decided by the GM. Each has a recommendation; all three sit behind a small module, so changing one later is contained.
+
+### 2.1 Build stack — recommended: Vite + TypeScript + React
+
+- **TypeScript.** *Why:* the app is mostly messages between browsers (chat, rolls, mute, away, music state). Typed messages catch a renamed or missing field at build time instead of during a session. The SDK ships its own type definitions.
+- **Vite.** *Why:* one dev command with instant reload, and a build that outputs plain static files (PRD principle 2: no server of our own). The PRD's earlier leaning was plain modules with no build step; that stops being practical once TypeScript and npm packages are in.
+- **React.** *Why:* the settings panel, menus, popovers and tiles are a lot of small UI state; writing that by hand is more code and more bugs than a UI library. React rather than a smaller library because Excalidraw is a React component (PRD §7.3), so React arrives with the built-in board anyway; choosing it now means one UI library for the life of the project instead of two.
+- *Rejected:* plain DOM code (too much hand-written state handling); Svelte or Preact (smaller, but a second framework or a compatibility layer once Excalidraw comes back).
+
+### 2.2 Where games are stored — decided by the GM on 2026-12-16: a folder on disk
+
+- The GM's settings, the games, the GM-side part of player settings and the logs are saved in a **folder on the GM's machine**, chosen and changeable in Game settings, with a **format version** recorded in it (PRD §5.10, V1-SCOPE item 9).
+- *Earlier recommendation, replaced:* Claude had proposed browser storage with Export / Import for v1 as the quicker start. The GM chose the folder: plain files that can be backed up and moved, and safe upgrades through the version number.
+- *What it means for the build:* the GM side needs Chromium's folder access (File System Access API), a first-run "choose a folder" step, and an upgrade step keyed on the format version. All of it sits in one storage module. Players' pages are unaffected and work in any modern browser.
+- *To verify in M2:* that Chromium on the GM's Linux remembers the folder permission between runs (it does for installed web apps since Chrome 122, PRD §5.6).
+
+### 2.3 Hosting — recommended: local for development, a free static host for the first real test
+
+- M0 to M2 run from `localhost` on the GM's machine (browsers allow camera and microphone there).
+- From the first test with a second person on another network, the site needs HTTPS on a public address. Options: GitHub Pages (free for public repositories; a private repository needs a paid plan), Cloudflare Pages or Netlify (free, work with private repositories). *Recommendation:* decide at M1; nothing in the code depends on it. Room passwords and player IDs live in the link fragment (PRD §5.4), so the host never sees them whichever is chosen.
+
+## 3. Where the code lives and how it is built
+
+- **Folder:** `web/app/` in this repository, next to `web/docs/`. *Why:* the docs and mockups it implements stay beside it.
+- **Branch:** a new branch `web-app-v1` off `restructure-launcher-and-web`. Never `main`, never a force-push (the GM's standing rule). One or more commits per milestone, pushed only when the GM asks.
+- **Structure (four parts, so that each risk has one home):**
+  - `rtc/`: the only code that touches the VDO.Ninja SDK. *Why:* the SDK is young and may change (PRD §5.1); a change is then fixed in one place. It also keeps the rule "never use the signalling connection as a message bus" in one file.
+  - `protocol/`: every message type, with a protocol version number. *Why:* PRD §12 "version mismatch": if the site is updated mid-session, pages can warn instead of failing silently.
+  - `state/`: the GM's page as authority, snapshots for late joiners, the storage module (2.2), the log.
+  - `ui/`: screens and components, following the mockups.
+- **Pinned SDK version:** `@vdoninja/sdk` 1.6.2 (latest on npm on 2026-12-16, published 2026-10-04, MPL-2.0).
+
+## 4. Milestones in detail
+
+### M0 · Proof that the SDK route works
+
+A throwaway page, not the app. It answers the questions everything else rests on. Pass/fail list:
+
+1. Two browser pages on different networks join one room and see and hear each other.
+2. A data message goes to everyone, and to one peer only.
+3. One page publishes **three separate streams** at once (camera, a shared tab, tab audio). The SDK's `publish()` is documented for one stream per SDK object; the likely shape is one SDK object per stream. *This is the largest unknown for v1 (screen share) and v1.2 (music).*
+4. A stream published by the SDK opens in an ordinary VDO.Ninja view link (needed for the OBS link, PRD §7.10).
+5. Bitrate can be changed while publishing (`updatePublisherMedia`), for Room video quality.
+6. A page reload rejoins on its own; a pulled network cable recovers.
+7. Six pages in one room stay up for 30 minutes (fake cameras are fine).
+
+*Why a spike when the GM declined one on 2026-12-15:* that was a spike to *compare* the SDK with the iframe route. This one does not compare anything; it is PRD §11 step 1, the first slice, kept small. *If items 1, 2 or 6 fail:* stop and rethink (PRD §10, fallback: the iframe plan). *If 3, 4 or 5 fail:* the plan changes shape for that feature only (for example our own watch page for OBS).
+
+### M1 · Join and call (V1-SCOPE items 1, 2, 3, part of 7)
+
+Join screen (name, devices, password); video tiles in a grid; avatar when the camera is off; mic and camera buttons with the ▾ device switch; per-person volume in the tile ⋮ menu; Leave; top bar with the game name; reconnect states ("reconnecting…", "waiting for the GM"). No GM features yet: the room comes from a hand-written link.
+
+*Why this first:* it is the part VDO.Ninja's own app did for us and we now own (PRD §5.1 accepted cost); every later feature sits on it.
+
+### M2 · GM side: games, links, storage, authority (items 7, 8, 9)
+
+Table / Game settings switch; game picker and "+ New game"; room password; player list with one fixed link each; guest links (joins as, valid for, revoke); the storage folder (choose, change, format version); Remove game with its confirmation; the GM's page as authority with a snapshot for late joiners; Remove from session; End session; the session timer.
+
+*Why before chat:* chat, rolls and everything after need to know who is the GM and who is who; that identity comes from the links.
+
+### M3 · Chat, dice and the log (items 5, 10)
+
+Chat with the "To" chip (everyone or one person); `/r` and `/br` with the dice notation from PRD §7.7; the log of every message and roll, one file in the storage folder per time the table is opened.
+
+*Why the log now and not later:* the GM wants a game reproducible from its log (PRD §7.6a); that only works if it records from the first real session.
+
+### M4 · Screen share, layout, settings panel (items 4, 6)
+
+GM share button (start and stop); the shared tab in the middle with tiles around it; grid when nothing is shared; "Always grid" option; the grouped settings panel (you, microphone with level meter and sensitivity, camera, sound, layout and appearance); dark / light / system theme.
+
+### M5 · OBS link and room video quality → v1 done (rest of item 8)
+
+Watch-only link with resolution, frame rate and audio options; Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
+
+*Why last in v1:* both depend on M0's answers (items 4 and 5 of the list), and on the layout from M4. *Reminder:* the reading list in OPEN-QUESTIONS item 52 is best read before this milestone.
+
+### M6 · v1.1 (V1-SCOPE v1.1)
+
+Speaking outline (from audio level); GM soft mute; ☕ Away with the dimmed screen and "I'm back"; "Break's over: call everyone back", per-tile "Ring", and the "Call everyone back?" prompt.
+
+### M7 · v1.2 (V1-SCOPE v1.2)
+
+Music as its own stream from a browser tab's audio; the music bar; GM levels ("sent to everyone", "what you hear yourself"), Switch tab, Stop music; player volume and "Mute for me".
+
+Two points to settle inside this milestone:
+
+- **Cover and title "read from the tab".** A web page cannot read another tab's title or artwork directly. Options, in order of effort: a low-frame-rate video of the tab shown as the cover with no text title; the GM types a title; a small browser extension that reads the tab's media information (PRD §7.8). *Recommendation:* start with the tab picture and an editable title; add the extension only if the GM misses automatic titles.
+- **What the GM hears.** The tab keeps playing on the GM's speakers at its own volume unless the capture asks the browser to silence it (`suppressLocalAudioPlayback`), after which the app plays it back at the GM's chosen level. To verify on the GM's Chromium on Linux.
+
+## 5. Testing
+
+- **Automated, on every change:** unit tests for the dice notation, the message protocol and the GM-authority logic (no browser needed).
+- **Automated, several fake people:** a browser-automation run (Playwright) that opens several pages with Chromium's fake camera and microphone, joins one room and checks tiles, chat and a roll. *Why:* PRD §12 "testing plan": six people cannot be gathered for every change.
+- **By hand, per milestone:** the GM tries the milestone; the result and anything surprising is written into this file.
+- **Limit to know about:** Claude's own cloud workspace is not allowed to reach VDO.Ninja's servers today (checked 2026-12-16). Either the GM allows `vdo.ninja` and `wss.vdo.ninja` for it (one approval card), or anything that needs a real connection (M0, the multi-page run) runs on the GM's machine through Remote Control, the same way commits are made today. Real cameras, microphones and tab capture can only be tried on the GM's machine either way.
+
+## 6. Risks specific to this plan
+
+| Risk | What happens then |
+|---|---|
+| Three streams from one page do not work (M0 item 3) | Screen share replaces the camera while sharing; music waits for an SDK fix or goes through a virtual audio device (launcher PRD §17.8). |
+| SDK streams do not open in VDO.Ninja links (M0 item 4) | Our own watch-only page for OBS; more work in M5. |
+| Tab audio capture is unreliable on the GM's Linux Chromium | Capture from an input device instead (PRD §7.8 already allows it). |
+| The rebuilt call is worse than VDO.Ninja's (echo, device switching) | Found in the M5 dress rehearsal, before a real game depends on it; fallback for a session is plain VDO.Ninja as today. |
+| Hosted signalling throttles reconnects | Back-off in `rtc/`; no tight reconnect loops (PRD §5.2). |
+
+## 7. What this plan changes about earlier rules
+
+Until now the standing rule was documentation only, no code (GM, 2026-12-15). Building starts **only when the GM confirms**, and starts with M0. Decisions made during the build are written back into the PRD or V1-SCOPE with their reasons, as before (PRD principle 15).

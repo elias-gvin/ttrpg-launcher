@@ -367,7 +367,15 @@ Only two things stay in the **player's own browser**:
 
 *Why (GM, 2026-12-15):* a first draft kept everything in the player's browser; the GM did not like settings living only there ("not sure that I like that. Mb settings could be saved on host side, in the related to the game settings"). Keeping them with the game also matches the rest of the design: the GM's page is the authority for shared state (§5.3) and the game is the one place that describes the table. *Accepted costs:* the GM's page must be online for a player's change to be saved (until then the player's page keeps it and resends on the next connection); avatar images make the game folder somewhat larger. *Defaults and overrides:* the GM's game defaults apply until a player changes something; the GM can still force some settings for everyone (for example audio only) through host settings.
 
-**Where it is stored — Open.** There is no server (principle 2), so games and sessions live on the GM's machine. Options:
+**Where it is stored — Decided 2026-12-16: a folder on the GM's machine, chosen in Game settings** (option B below; details Proposed). There is no server (principle 2), so games and sessions live on the GM's machine.
+
+- **What goes in the folder (GM, 2026-12-16):** the GM's settings, every game (password, players, links, guest links, room video quality), the part of each player's settings that is kept on the GM's side (name, avatar and the like, see "Player settings" above), and the logs. Device choices and a player's own volume levels stay in that player's browser, as before.
+- **Configured in Game settings (GM cockpit).** The page shows the current folder and a "Change folder…" button (mockup `V1Players.dc.html`, marker 15). On first run the app asks for a folder before the first game can be created. **Proposed:** one folder for the whole app, with one sub-folder per game, so the game picker simply lists what is in it; "Change folder…" switches to another folder and does not move files by itself.
+- **The folder records its format version (GM, 2026-12-16: "save a version of a project, in case there would be breaking changes in the future").** Each settings file carries a `formatVersion` number and the app version that last wrote it. **Proposed behaviour:** an older format is upgraded on opening, after a copy of the old files is put aside; a format newer than the app is opened read-only with a clear message, never overwritten. *Why:* the file layout will change as features arrive (sessions, boards, notes); without a version number the app cannot tell an old game from a broken one, and a silent overwrite could destroy a campaign's links and passwords.
+- **Remove game (GM, 2026-12-16).** Game settings has a "🗑 Remove game…" button (marker 14). It always asks first ("Are you sure?"): the dialog names the game and says what goes with it (its players, their links, guest links and the OBS link stop working; its logs). **Proposed:** the GM confirms by typing the game's name, and the game's sub-folder is moved to a `removed/` sub-folder instead of being erased, so a mistake can be undone by hand. *Why a confirmation:* removing a game cannot be taken back from inside the app, and players' links die with it. *Why not erase:* disk space is cheap, a lost campaign is not.
+- *Why a folder and not browser storage (GM's requirement, with the reasons from the table below):* plain files can be backed up, synced, put under git and moved to another machine; they do not disappear when a browser profile is cleared; and settings living "on the GM's side, with the game" is what the GM asked for on 2026-12-15. *Accepted costs:* the GM side must run in Chromium (it already does, §5.6); one folder prompt on first run; the folder holds room passwords, so it must stay private and out of this repository.
+
+Options that were considered:
 
 | Option | For | Against |
 |---|---|---|
@@ -376,7 +384,7 @@ Only two things stay in the **player's own browser**:
 | **C. Inside the Obsidian vault** (B, with the folder in the vault) | Games, boards and notes in one place; the Obsidian Excalidraw plugin can open the boards. | Mixes app data into notes; vault sync carries it everywhere. |
 | ~~**D. The launcher's private presets repository**~~ (`presets/`, TOML) | Already holds games, player links and room settings; already private and under git. | **Ruled out 2026-12-15:** the web app and the launcher are not connected (below). |
 
-*Leaning, not decided:* **B**, a folder on disk (which may sit inside the vault, option C). *Why:* plain files the GM can back up, sync and version with git; boards stay ordinary Excalidraw files; no dependence on one browser profile. The folder holds room passwords, so it must stay private and out of this repository, like the launcher's presets.
+*Chosen 2026-12-16:* **B**, a folder on disk (which may sit inside the vault, option C; that is the GM's choice of folder). *Why:* plain files the GM can back up, sync and version with git; boards stay ordinary Excalidraw files; no dependence on one browser profile. The folder holds room passwords, so it must stay private and out of this repository, like the launcher's presets.
 
 **Not connected to the launcher — Decided 2026-12-15.** The web app has its **own game files** and does not read the launcher's presets; the GM has "no such plans" to connect the two tools for now. *Why:* the two tools stay independent, so either can change or be dropped without breaking the other, and the web app needs no TOML reader or knowledge of the launcher's layout (principle 4). *Accepted cost:* while both tools are used, a game's room and player links exist in two places and must be kept in step by hand. **Revisit if** the GM keeps using both and the duplication becomes annoying.
 
@@ -805,7 +813,7 @@ Each step is usable on its own and is tried before the next.
 - Voice effects: EasyEffects only, a local helper, a URL scheme, an in-browser panel, or a mix (§7.9).
 - Which LLM and transcription setup, if any (§7.12).
 - What a session is inside a game, and whether boards belong to the game, the session, or both (§5.10).
-- Where games, sessions and settings are stored: browser storage, a folder on disk, or the vault (§5.10).
+- ~~Where games, sessions and settings are stored~~ — decided 2026-12-16: a folder on the GM's machine, chosen in Game settings (§5.10). Still open: the exact file layout inside it.
 - Best way to get separate per-person recordings in OBS (§7.10).
 
 **Gaps found in review (2026-12-15), not yet designed:**
@@ -825,6 +833,9 @@ Every decision with its reasons, newest first. Where a section gives more detail
 
 | Date | Decision | Reasons | Accepted costs | Section |
 |---|---|---|---|---|
+| 2026-12-16 | **Games and settings are stored in a folder on the GM's machine,** chosen and changeable in Game settings. It holds the GM's settings, the games, the GM-side part of player settings and the logs. | GM's requirement; plain files can be backed up, synced and moved, and survive a cleared browser profile. | Chromium only on the GM side; one folder prompt on first run; the folder holds passwords and must stay private. | §5.10 |
+| 2026-12-16 | **The storage folder records a format version.** | GM: "in case there would be breaking changes in the future"; lets the app upgrade old games safely and refuse to overwrite newer ones. | A small upgrade step to maintain whenever the format changes. | §5.10 |
+| 2026-12-16 | **Remove game** button in Game settings, always behind an "Are you sure?" confirmation. | GM's request (it was missing from the v1 mockup); removal ends every link of that game, so it must not happen by a slip. | One more dialog. | §5.10 |
 | 2026-12-15 | **Clean scene view rejected** (no player mode that hides all UI around the scene). | GM: the UI should be simple enough that it isn't needed; fix clutter in the default screen instead of adding a mode. | If the screen does get cluttered, the fix has to come from simplifying it. | §7.13a |
 | 2026-12-15 | **Blind rolls** in the dice plugin: a player asks for a roll, the GM's page rolls it, only the GM sees the result, Reveal later. | GM's decision; common for perception-type checks; nearly free next to hidden GM rolls and roll-to-GM; rolling on the GM side means the result never reaches the player's browser. | One more roll mode in the dice box. | §7.7 |
 | 2026-12-15 | **Turn order deferred;** possibly a plugin later (draggable list plus a highlight on the active person's tile), not core. | GM: "don't need that for now. Mb a plugin"; no fixed game system means no initiative rules to automate; the plugin slots can carry it later. | | §7.15 |

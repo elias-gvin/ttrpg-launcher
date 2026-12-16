@@ -31,7 +31,7 @@ Static UX sketches with fake content, made 2026-12-15 to see the layout before a
 | `V1Player.dc.html` | v1 · Player table: GM shares a screen/tab in the centre |
 | `V1GM.dc.html` | v1 · GM table: share button, tab preview, Stop sharing |
 | `V1Settings.dc.html` | v1 · Settings panel (you, microphone, camera and video, sound, layout and appearance) |
-| `V1Players.dc.html` | v1 · Game settings with game picker (room video quality, password, player links, guest links, OBS link) |
+| `V1Players.dc.html` | v1 · Game settings with game picker (storage folder, room video quality, password, player links, guest links, OBS link, Remove game) |
 | **v1.1** · speaking outline, GM soft mute, ☕ Away and the bell | |
 | `V11Player.dc.html` | v1.1 · Player while away |
 | `V11GM.dc.html` | v1.1 · GM: Away tile with Ring, call everyone back, soft mute |
