@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M0 · SDK proof</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #17181c; color: #e8e6e3; }
+  header { padding: 10px 16px; background: #1f2026; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  header b { font-size: 15px; }
+  input, select, button { font: inherit; background: #24262d; color: inherit; border: 1px solid #3a3d46; border-radius: 6px; padding: 5px 9px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.on { border-color: #e0a64a; color: #e0a64a; }
+  main { display: grid; grid-template-columns: 1fr 420px; gap: 12px; padding: 12px 16px; }
+  #tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; align-content: start; }
+  .tile { background: #24262d; border-radius: 8px; overflow: hidden; }
+  .tile video { width: 100%; aspect-ratio: 16/9; background: #000; display: block; }
+  .tile .cap { padding: 5px 8px; font-size: 12px; color: #a3a7b0; display: flex; gap: 8px; }
+  .tile .cap b { color: #e8e6e3; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  #log { height: 46vh; overflow: auto; background: #101114; border-radius: 8px; padding: 8px; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+  #log .e { color: #e5484d; } #log .ok { color: #6cc070; } #log .d { color: #7aa7ff; }
+  h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: .08em; color: #6f737c; }
+  a { color: #e0a64a; word-break: break-all; }
+  #stats { font: 11px ui-monospace, monospace; color: #a3a7b0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b>M0 · SDK proof</b>
+  <label>Room <input id="room" size="14"></label>
+  <label>Password <input id="pass" size="10"></label>
+  <label>Name <input id="name" size="10"></label>
+  <label><input id="fake" type="checkbox"> fake camera</label>
+  <button id="join">Join</button>
+  <button id="leave" disabled>Leave</button>
+  <span id="state">not connected</span>
+</header>
+<main>
+  <section id="tiles"></section>
+  <aside>
+    <h3>STREAMS FROM THIS PAGE</h3>
+    <div class="row">
+      <button id="screen" disabled>Share a tab (screen stream)</button>
+      <button id="music" disabled>Share tab audio (music stream)</button>
+    </div>
+    <h3>CAMERA BITRATE</h3>
+    <div class="row">
+      <button class="br" data-k="150" disabled>150 kbps</button>
+      <button class="br" data-k="600" disabled>600</button>
+      <button class="br" data-k="2500" disabled>2500</button>
+      <button class="br" data-k="0" disabled>clear</button>
+    </div>
+    <h3>DATA</h3>
+    <div class="row">
+      <button id="sendAll" disabled>Send to everyone</button>
+      <select id="peer"><option value="">(pick one person)</option></select>
+      <button id="sendOne" disabled>Send to one</button>
+    </div>
+    <h3>VDO.NINJA VIEW LINK FOR MY CAMERA (for OBS)</h3>
+    <div id="link">join first</div>
+    <h3>CONNECTIONS</h3>
+    <div id="stats"></div>
+    <h3>LOG</h3>
+    <div id="log"></div>
+  </aside>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
