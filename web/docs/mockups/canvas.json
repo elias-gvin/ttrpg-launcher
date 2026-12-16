@@ -145,6 +145,7 @@
     "view": "canvas"
   },
   "noteOrder": [
+    "playersync",
     "intro",
     "player",
     "gm",
@@ -154,6 +155,7 @@
     "share1"
   ],
   "notes": {
+    "playersync": {"w": 520, "x": 4080, "y": -320, "text": "2b and 2d updated to match GM 3f/3g (2026-12-16): the gear is gone from the bottom bar (Settings only in the rail); Mic and Camera have ▾ for quick device switching; ☕ Away (zone out: mic and camera off, screen dimmed, silent except the GM's bell, chat still works); session timer at the bottom right. Players have no share button: what they see is chosen by the GM."},
     "common": {
       "text": "COMMON VIEWS: shared by both sides (table layouts everyone uses; watch-only page for OBS, spectators and the GM's player view).",
       "w": 520,

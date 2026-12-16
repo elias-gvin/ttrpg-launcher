@@ -108,10 +108,9 @@ button{font:inherit;cursor:pointer}
   <footer style="height: 72px; flex: none; display: flex; align-items: center; padding: 0 18px; position: relative">
     <div style="flex: 1; color: #6f737c; font-size: 12px">Connection status shows here only when something is wrong (“Reconnecting…”)<span class="n" style="position: relative; display: inline-flex; margin-left: 8px">10</span></div>
     <div style="display: flex; gap: 12px; align-items: center; position: relative">
-      <button class="rb" style="background: #2f323b; color: #e8e6e3" aria-label="Microphone on">🎤</button>
-      <button class="rb" style="background: #c0473a; color: #fff" aria-label="Camera off">📷</button>
-      <button class="rb" style="background: #2f323b; color: #e8e6e3" title="Step away: mutes mic, turns camera off, shows Away on your tile" aria-label="Away">☕</button>
-      <button class="rb" style="background: #2f323b; color: #e8e6e3" aria-label="Settings">⚙</button>
+      <div style="display: flex; align-items: center; background: #2f323b; border-radius: 22px"><button class="rb" style="background: transparent; color: #e8e6e3" aria-label="Microphone on">🎤</button><button style="border: 0; background: transparent; font-size: 11px; padding: 0 6px 0 0; color: #8b8f98" aria-label="Choose microphone">▾</button></div>
+      <div style="display: flex; align-items: center; background: #c0473a; border-radius: 22px"><button class="rb" style="background: transparent; color: #fff" aria-label="Camera off">📷</button><button style="border: 0; background: transparent; font-size: 11px; padding: 0 6px 0 0; color: #fff" aria-label="Choose camera">▾</button></div>
+      <button class="rb" style="background: #2f323b; color: #e8e6e3" title="Step away: mic and camera off, screen dimmed, everything silent except the GM's bell; chat still works" aria-label="Away">☕</button>
       <button style="background: #c0473a; color: #fff; border: 0; border-radius: 22px; padding: 12px 20px; font-weight: 600">Leave</button>
       <span class="n" style="left: -12px; top: -8px">1</span>
     </div>
