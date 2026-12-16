@@ -150,7 +150,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
   else if (connected && phase === 'waiting') {
-    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : 'The GM has not opened the table yet. This page joins by itself when they do.';
+    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : 'The GM has not opened the table yet. This page joins by itself when they do. If the GM is already at the table, this link or its password is out of date: ask for the current link.';
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (

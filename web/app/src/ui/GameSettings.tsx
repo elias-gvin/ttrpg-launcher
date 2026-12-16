@@ -123,7 +123,7 @@ export function GameSettings(p: Props) {
 
         {game && !creating && (
           <>
-            <Password game={game} readOnly={readOnly} onSave={p.onSave} />
+            <Password game={game} readOnly={readOnly} live={liveHere} onSave={p.onSave} />
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
           </>
@@ -185,7 +185,7 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
   );
 }
 
-function Password(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+function Password(p: { game: Game; readOnly: boolean; live: boolean; onSave: (g: Game) => Promise<void> }) {
   const [shown, setShown] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   return (
@@ -195,12 +195,13 @@ function Password(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promi
         <>
           <span className="mono grow">{shown ? p.game.password : '•'.repeat(Math.min(12, p.game.password.length))}</span>
           <button className="quiet" onClick={() => setShown(!shown)}>{shown ? 'Hide' : '👁 Show'}</button>
-          {!p.readOnly && <button className="quiet" onClick={() => setEditing(p.game.password)}>✎ Change</button>}
+          {/* The open table lives in the room of the current password, so it cannot change under it. */}
+          {!p.readOnly && <button className="quiet" data-act="change-password" disabled={p.live} title={p.live ? 'End the session first: a new password means a new room' : undefined} onClick={() => setEditing(p.game.password)}>✎ Change</button>}
         </>
       ) : (
         <form className="grow form" onSubmit={(e) => { e.preventDefault(); if (editing.trim()) { void p.onSave({ ...p.game, password: editing.trim() }); setEditing(null); } }}>
           <input className="grow mono" autoFocus value={editing} maxLength={60} onChange={(e) => setEditing(e.target.value)} />
-          <span className="faint small">Every link contains the password: after a change, send everyone their link again.</span>
+          <span className="faint small">The password is part of every link, so nobody types it. Changing it makes all current links stop working: send everyone their new link.</span>
           <button className="primary small-btn" disabled={!editing.trim()}>Save</button>
           <button type="button" className="quiet" onClick={() => setEditing(null)}>Cancel</button>
         </form>

@@ -61,10 +61,13 @@ export function App() {
     );
   }
   if (screen.at === 'join') {
-    return <JoinScreen link={link} onJoin={(joined) => setScreen({ at: 'table', joined })} />;
+    // The key rebuilds the screen when the link is edited in the address bar, so nothing
+    // typed or read from the old link (password, name) is carried over to the new one.
+    return <JoinScreen key={location.hash} link={link} onJoin={(joined) => setScreen({ at: 'table', joined })} />;
   }
   return (
     <Table
+      key={location.hash}
       link={link}
       id={tabId(link)}
       joined={screen.joined}

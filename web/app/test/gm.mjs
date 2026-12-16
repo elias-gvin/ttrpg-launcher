@@ -161,6 +161,28 @@ try {
     } finally { await bad.close(); }
   });
 
+  await check('without the right room password a page never reaches the table, also when the link is edited on the join screen', async () => {
+    const noPass = bobLink.replace(/([#&])pass=[^&]*&?/, '$1');
+    const wrong = await open('nopass', test(noPass.replace('#', '#pass=wrongpass&')));
+    // Opened without auto-join, then the password is cut out of the address while the
+    // join screen is showing: the screen must not keep the old password.
+    const edited = await open('edited', bobLink + '&fake=1');
+    try {
+      await until('join screen', () => has(edited, '.card.join'), 15000);
+      await edited.evaluate((h) => { location.hash = h; }, new URL(noPass + '&fake=1').hash);
+      await until('password field is shown and empty', () => edited.evaluate(() => document.querySelector('.card.join input[type=password]')?.value === ''), 10000);
+      await click(edited, '.card.join button.primary');
+      await until('edited page is at the table screen', () => has(edited, '.table[data-status=connected]'), 60000);
+      await until('wrong-password page is at the table screen', () => has(wrong, '.table[data-status=connected]'), 60000);
+      await sleep(15000);
+      for (const [label, page] of [['wrong password', wrong], ['password removed', edited]]) {
+        if ((await phase(page)) === 'in') throw new Error(label + ': the page was let in');
+        if ((await tiles(page)).length) throw new Error(label + ': the page sees someone');
+      }
+      if (await sees(gm, 'Bob', false)) throw new Error('the GM shows a tile for a page without the password');
+    } finally { await wrong.close(); await edited.close(); }
+  });
+
   await check('a second player joins and the players see each other', async () => {
     bob = await open('bob', test(bobLink));
     await until('Bob is let in', async () => (await phase(bob)) === 'in', 90000);
@@ -259,6 +281,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 14;
+const TOTAL = 15;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
