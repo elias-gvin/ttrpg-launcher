@@ -79,7 +79,7 @@ Proposed cuts and changes after a pass over all player and GM boards. Not decide
 
 ## F. Reading list for the user
 
-52. **Read before deciding video quality** (the user asked to be reminded, 2026-12-16). Context: in VDO.Ninja the *viewer* sets a receive budget that is split across visible videos, a director can set it for the room, and a sender can cap it; Claude proposed a GM "table video quality" (default and ceiling) in Game settings, plus a player control that can only go lower.
+52. **Read before deciding video quality** (the user asked to be reminded, 2026-12-16). Context: in VDO.Ninja the *viewer* sets a receive budget that is split across visible videos, a director can set it for the room, and a sender can cap it; **For now (user, 2026-12-16):** only the GM sets "Room video quality" (Auto / Low / Balanced / High) in Game settings; players have no quality setting and their video adapts on its own. *Why:* simplest, and it matches VDO.Ninja, where the director sets the room budget. Revisit after reading; a player "my connection is weak" switch could come later.
     - https://docs.vdo.ninja/guides/video-bitrate-in-rooms
     - https://docs.vdo.ninja/guides/video-bitrate-for-push-view-links
     - https://docs.vdo.ninja/guides/room-only-mobile-bitrate-tiers
