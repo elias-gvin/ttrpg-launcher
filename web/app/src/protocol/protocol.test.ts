@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { buildLink, cleanId, parseLink } from './link';
+import { make, parse, PROTOCOL, type MediaMsg } from './messages';
+
+describe('join link', () => {
+  it('reads room, password, game and name from the fragment', () => {
+    expect(parseLink('#room=samosbor_2&pass=s3cret&game=SAMOSBOR+2&name=Ivan')).toEqual({
+      room: 'samosbor_2', password: 's3cret', game: 'SAMOSBOR 2', name: 'Ivan',
+    });
+  });
+  it('returns null without a room', () => {
+    expect(parseLink('')).toBeNull();
+    expect(parseLink('#pass=x')).toBeNull();
+  });
+  it('cleans IDs the way the SDK does', () => {
+    expect(cleanId('ivan-7f3a')).toBe('ivan_7f3a');
+    expect(parseLink('#room=my-room&id=ivan-7f3a')).toMatchObject({ room: 'my_room', id: 'ivan_7f3a' });
+  });
+  it('round-trips through buildLink, with special characters in the password', () => {
+    const link = { room: 'r1', password: 'a&b#c %20', game: 'Гра', id: 'p1' };
+    const url = buildLink('https://table.example/app/#old', link);
+    expect(url.startsWith('https://table.example/app/#')).toBe(true);
+    expect(parseLink(new URL(url).hash)).toEqual(link);
+  });
+});
+
+describe('messages', () => {
+  it('round-trips a media message', () => {
+    const m = make<MediaMsg>('u1', { t: 'media', mic: true, cam: false, name: 'Ivan' });
+    expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });
+  });
+  it('ignores traffic that is not ours', () => {
+    expect(parse({ info: { label: 'x' } })).toEqual({ ok: false, reason: 'not-ours' });
+    expect(parse('hello')).toEqual({ ok: false, reason: 'not-ours' });
+    expect(parse(null)).toEqual({ ok: false, reason: 'not-ours' });
+  });
+  it('refuses a newer protocol version instead of guessing', () => {
+    expect(parse({ app: 'table', v: PROTOCOL + 1, from: 'u1', t: 'bye' }))
+      .toEqual({ ok: false, reason: 'newer-version' });
+  });
+  it('rejects malformed messages', () => {
+    expect(parse({ app: 'table', v: 1, from: 'u1', t: 'media', mic: 'yes', cam: true, name: 'x' }))
+      .toEqual({ ok: false, reason: 'malformed' });
+    expect(parse({ app: 'table', v: 1, from: 'u1', t: 'nope' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(parse({ app: 'table', v: 1, t: 'bye' })).toEqual({ ok: false, reason: 'malformed' });
+  });
+});

@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from 'react';
+import type { JoinLink } from '../protocol/link';
+import { canPickSpeakers, capture, fakeCapture, listDevices, watchLevel, type Devices } from '../rtc/media';
+import { loadPrefs, savePrefs } from '../state/prefs';
+import { Avatar } from './Tile';
+
+export interface JoinResult {
+  name: string;
+  password?: string;
+  stream: MediaStream;
+  micOn: boolean;
+  camOn: boolean;
+  speakerId?: string;
+}
+
+export function JoinScreen({ link, onJoin }: { link: JoinLink; onJoin: (r: JoinResult) => void }) {
+  const prefs = useRef(loadPrefs()).current;
+  const [name, setName] = useState(prefs.name || link.name || '');
+  const [password, setPassword] = useState(link.password ?? '');
+  const [micId, setMicId] = useState(prefs.micId);
+  const [camId, setCamId] = useState(prefs.camId);
+  const [speakerId, setSpeakerId] = useState(prefs.speakerId);
+  const [micOn, setMicOn] = useState(prefs.micOn);
+  const [camOn, setCamOn] = useState(prefs.camOn);
+  const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [problem, setProblem] = useState<string>();
+  const [level, setLevel] = useState(0);
+  const video = useRef<HTMLVideoElement>(null);
+  const handedOver = useRef(false);
+
+  // Open camera and microphone; again whenever a device is switched.
+  useEffect(() => {
+    let cancelled = false;
+    let mine: MediaStream | null = null;
+    (async () => {
+      const c = link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId);
+      if (cancelled) return c.stream.getTracks().forEach((t) => t.stop());
+      mine = c.stream;
+      setStream(c.stream);
+      setProblem(c.problem);
+      // Device names are only readable once permission was given.
+      setDevices(await listDevices());
+    })();
+    return () => {
+      cancelled = true;
+      if (!handedOver.current) mine?.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [micId, camId, link.fake]);
+
+  useEffect(() => {
+    if (video.current) video.current.srcObject = stream;
+    return stream ? watchLevel(stream, setLevel) : undefined;
+  }, [stream]);
+
+  useEffect(() => {
+    stream?.getAudioTracks().forEach((t) => (t.enabled = micOn));
+    stream?.getVideoTracks().forEach((t) => (t.enabled = camOn));
+  }, [stream, micOn, camOn]);
+
+  const hasCam = !!stream?.getVideoTracks().length;
+  const hasMic = !!stream?.getAudioTracks().length;
+  const needsPassword = !link.password;
+  const ready = !!stream && name.trim().length > 0;
+
+  const join = () => {
+    if (!stream || !ready) return;
+    handedOver.current = true;
+    savePrefs({ name: name.trim(), micId, camId, speakerId, micOn, camOn });
+    onJoin({
+      name: name.trim(),
+      password: password || undefined,
+      stream,
+      micOn: micOn && hasMic,
+      camOn: camOn && hasCam,
+      speakerId,
+    });
+  };
+
+  // Automated runs: join without a click.
+  useEffect(() => {
+    if (link.auto && ready) join();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link.auto, ready]);
+
+  return (
+    <div className="center">
+      <form className="card join" onSubmit={(e) => { e.preventDefault(); join(); }}>
+        <div>
+          <div className="dim small">You are invited to</div>
+          <h1>{link.game ?? 'a table'} · join the table</h1>
+        </div>
+        <div className="join-cols">
+          <div className="join-preview">
+            <div className="preview">
+              <video ref={video} autoPlay playsInline muted style={{ visibility: hasCam && camOn ? 'visible' : 'hidden' }} />
+              {(!hasCam || !camOn) && <Avatar name={name} />}
+              <span className="nameplate">{name || 'You'}</span>
+            </div>
+            <div className="row">
+              <button type="button" className={camOn && hasCam ? '' : 'off'} disabled={!hasCam} onClick={() => setCamOn(!camOn)}>
+                {hasCam ? (camOn ? 'Camera on' : 'Camera off') : 'No camera'}
+              </button>
+              <button type="button" className={micOn && hasMic ? '' : 'off'} disabled={!hasMic} onClick={() => setMicOn(!micOn)}>
+                {hasMic ? (micOn ? 'Mic on' : 'Mic off') : 'No microphone'}
+              </button>
+            </div>
+            <div className="meter-row dim small">
+              Mic level
+              <div className="meter"><div style={{ width: `${Math.round((micOn ? level : 0) * 100)}%` }} /></div>
+            </div>
+          </div>
+          <div className="join-fields">
+            <label>Name
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder="How others see you" />
+            </label>
+            {needsPassword && (
+              <label>Room password
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
+              </label>
+            )}
+            <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />
+            <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />
+            {canPickSpeakers && devices.speakers.length > 0 && (
+              <DeviceSelect label="Speakers" list={devices.speakers} value={speakerId} onChange={setSpeakerId} />
+            )}
+          </div>
+        </div>
+        {problem && <div className="warn">{problem}</div>}
+        <div className="join-foot">
+          <div className="dim small grow">
+            {hasMic || hasCam || !stream
+              ? 'Use headphones if you can: it keeps your voice from echoing back to the others.'
+              : 'You can still join to listen and watch.'}
+          </div>
+          <button className="primary" disabled={!ready}>Join the table</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function DeviceSelect(props: {
+  label: string;
+  list: MediaDeviceInfo[];
+  value?: string;
+  onChange: (id: string) => void;
+}) {
+  const { label, list, value, onChange } = props;
+  return (
+    <label>{label}
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={list.length === 0}>
+        {(!value || !list.some((d) => d.deviceId === value)) && <option value="">{list.length ? 'Default' : 'None found'}</option>}
+        {list.map((d, i) => (
+          <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
