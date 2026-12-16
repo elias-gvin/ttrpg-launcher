@@ -1,0 +1,49 @@
+# First version (v1): scope and reasons
+
+Status: decided by the user on 2026-12-16, except where marked *open*. Mockups: the "v1" row on the design canvas (`mockups/V1*.dc.html`).
+
+## Approach
+
+Keep the full feature list as the destination, but build and design a clean core first, then add features one at a time, each with its own design pass. *Why (user):* the user likes all the features but is not sure yet how some of them should look (for example notes and music); a calm core makes each new feature easier to judge.
+
+## In v1
+
+1. **Join by link** with name, devices and an optional room password (board 1).
+2. **Call:** video tiles; per-person volume in the tile ⋮ menu; the GM can also remove someone.
+3. **Top bar** with the game name only.
+4. **Screen share in the middle.** The GM shares a tab or window; for the first game, a tab with Excalidraw. When nothing is shared, faces are shown in a grid. The GM's bottom-bar share button only starts and stops sharing.
+5. **Chat** with rolls (`/r`, `/br`) and the "To" chip.
+6. **Side rail** with Chat and Settings only. Settings, grouped: you (name and avatar, always open), microphone (device, live level with sensitivity, Auto by default; voice cleanup), camera, sound (speakers), layout (Auto / Always grid) and theme.
+7. **Bottom bar:** Mic ▾ and Camera ▾ (quick device switch), the GM's share button, Leave or End session, the session timer at the bottom right.
+8. **GM: Table / Game settings switch.** Game settings is one page with a game picker at the top (switch games, "+ New game"); each game has its own room password, room video quality, one fixed link per player, guest links, a watch-only OBS link with quality options.
+9. **The log**, recorded from day one with no UI. Each time the table is opened it gets its own log.
+
+## Cut from v1, with reasons
+
+- **Built-in Excalidraw board, the "Players see" picker, images, follow-the-GM's-view** (user, 2026-12-16). *Why:* screen sharing a browser tab with Excalidraw gives the same picture for the first game; the board integration was the largest piece of v1. Players drawing was already out.
+- **Sessions** (user, 2026-12-16): no sessions and no session title. *Why:* not needed to run a first game; the log still separates each time the table is opened. **Games stay** (user, same day): the GM can add and switch games, because each game has its own players, links and password, so different groups can use the app.
+- **Player video quality setting** (user, for now): only the GM sets room video quality; players' video adapts on its own. *Why:* simplest, and it matches VDO.Ninja, where the director sets the room budget. Revisit after the reading list in OPEN-QUESTIONS item 52.
+- **Everyone's-voices volume slider.** *Why:* system volume and per-person volume already cover it; it only mattered for balancing voices against music.
+
+## v1.1: the first additions (user, 2026-12-16)
+
+Mockups: the "v1.1" row (`mockups/V11*.dc.html`).
+
+1. **Speaking highlight:** the person talking gets a blue outline.
+2. **GM tile menu: Mute** (the player can unmute themselves later), next to Remove from session from v1. *Why mute is soft:* it fixes a forgotten open mic or background noise without taking control away from the player.
+3. **☕ Away**, one mode ("zone out"): mic and camera off, screen dimmed, everything silent except the GM's bell, chat still readable and writable; "I'm back" restores mic and camera as they were. *Why one mode:* "just mute me" is already the Mic and Camera buttons.
+4. **GM bell:** the GM's ☕ ▾ has "🔔 Break's over: call everyone back" (a chat line plus a sound for everyone, including people who are away), and an away player's tile shows "🔔 Ring" to call back one person. When the GM returns from Away, the app offers "Call everyone back?". *Why:* breaks are agreed by voice and nobody knows how long they take, so there are no break timers or away minutes; what is missing is a way to get attention back, and a sound reaches people who left the screen.
+
+## v1.2: music from a browser tab (user, 2026-12-16)
+
+Mockups: the "v1.2" row (`mockups/V12*.dc.html`).
+
+- The GM shares the **audio of a browser tab** (YouTube Music, Spotify web, anything) as its own stream, separate from the mic and the screen share.
+- A **music bar** in the top bar shows cover and title read from the tab, and "LIVE" while playing.
+- **GM menu:** music level sent to everyone, what the GM hears, "Switch tab…", "Stop music". Play, pause and skip happen in that tab.
+- **Player menu:** only what they hear: music volume and "Mute for me". Players cannot stop, pause or change the music (user, 2026-12-16).
+- *Why:* music is critical to the GM, and tab capture is the quickest way to use the music they already play. The app's own player (loop / stop / next, playlists) stays for later.
+
+## Out for now (to add one by one later)
+
+The app's own music player, players drawing, Notes, character sheets, plugins, split panels, per-person OBS streams, the player-view window.

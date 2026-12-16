@@ -27,12 +27,17 @@ Static UX sketches with fake content, made 2026-12-15 to see the layout before a
 | `Games.dc.html` | 4 · Games, player and guest links |
 | `Sheet.dc.html` | 7 · Character sheets (GM view) |
 | `Plugins.dc.html` | 8 · GM settings: plugins |
-| **First version (v1), 2026-12-16** · only what is needed to run one real session | |
-| `V1Player.dc.html` | v1 · Player table |
-| `V1GM.dc.html` | v1 · GM table |
-| `V1Cockpit.dc.html` | v1 · GM cockpit: game, sessions, boards and images |
+| **First version (v1), 2026-12-16** · only what is needed to run one real session (scope and reasons: ../V1-SCOPE.md) | |
+| `V1Player.dc.html` | v1 · Player table: GM shares a screen/tab in the centre |
+| `V1GM.dc.html` | v1 · GM table: share button, tab preview, Stop sharing |
 | `V1Settings.dc.html` | v1 · Settings panel (you, microphone, camera and video, sound, layout and appearance) |
-| `V1Players.dc.html` | v1 · GM cockpit: game settings (password, player links, guest links, OBS link) |
+| `V1Players.dc.html` | v1 · Game settings with game picker (room video quality, password, player links, guest links, OBS link) |
+| **v1.1** · speaking outline, GM soft mute, ☕ Away and the bell | |
+| `V11Player.dc.html` | v1.1 · Player while away |
+| `V11GM.dc.html` | v1.1 · GM: Away tile with Ring, call everyone back, soft mute |
+| **v1.2** · music from a browser tab | |
+| `V12Player.dc.html` | v1.2 · Player music bar: own volume and Mute for me only |
+| `V12GM.dc.html` | v1.2 · GM music bar: tab source, sent level, own level, stop |
 | **Common views** (both sides) | |
 | `Layouts.dc.html` | 6 · Table layouts |
 | `OBS.dc.html` | 5 · Watch-only page: OBS, spectators, the GM's player view |
