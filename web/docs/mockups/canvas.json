@@ -120,6 +120,13 @@
       "w": 1440,
       "x": 10300,
       "y": 1300
+    },
+    "GMSettings.dc.html": {
+      "h": 900,
+      "w": 1440,
+      "x": 11820,
+      "y": 1300,
+      "title": "GM · 3f · Settings in one place (proposal)"
     }
   },
   "createdOnFiles": {
@@ -135,7 +142,8 @@
     "player",
     "gm",
     "common",
-    "gmrail"
+    "gmrail",
+    "settings1"
   ],
   "notes": {
     "common": {
@@ -167,6 +175,12 @@
       "w": 520,
       "x": 10300,
       "y": 1000
+    },
+    "settings1": {
+      "w": 520,
+      "x": 11820,
+      "y": 1000,
+      "text": "3f: settings in one place. The gear lives only in the side rail (shown open); the gear in the bottom bar is gone. Mic and Camera get a small ▾ for quick device switching, since \"wrong microphone\" is the one setting people change mid-game. Rule: what affects only you (devices, volumes, name, avatar) is in the rail panel; what affects the whole game (password, players, plugins, logging) is in Game settings in the GM cockpit, reached by the one link at the bottom (10). Players get the same panel without that link. Why: one place to look, no second copy to keep in sync."
     }
   },
   "order": [
@@ -182,6 +196,7 @@
     "GMSessions.dc.html",
     "GMV2Stage.dc.html",
     "GMV2Trim.dc.html",
+    "GMSettings.dc.html",
     "Games.dc.html",
     "Sheet.dc.html",
     "Plugins.dc.html",
