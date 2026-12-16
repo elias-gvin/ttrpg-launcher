@@ -47,3 +47,24 @@
 35. Backups of the game folder without leaking passwords.
 36. Phones and tablets: can players join, and what the page looks like.
 37. Acceptance criteria for the first slice.
+
+## D. Claude's simplification review (2026-12-16) — the GM likes these but is still thinking
+
+Proposed cuts and changes after a pass over all player and GM boards. Not decided; each needs a yes or no from the GM.
+
+**Simplify or drop**
+
+38. **One music source in the first version: "Game music" only** (the app's own player: loop / stop / next, any browser). Tab capture later. *Why:* two sources mean two code paths and two menus; tab capture needs Chromium and the share picker every session, while the app's own player is the only way to get loop / next (PRD §7.8). Note: this would reverse the 2026-12-15 decision to start with tab capture.
+39. **No "session copy" of game files:** sessions only link to game files; for a variant, duplicate the file in the game files. *Why:* one rule instead of two (answers item 1 the simple way).
+40. **Drop `/gmr`;** a roll goes wherever the "To" chip points (Everyone = open roll, GM = roll only the GM sees); keep `/br` for blind rolls. *Why:* `/gmr` and `/br` are too close and confusing; the "To" chip already exists for messages.
+41. **Drop the 🔒 locked level;** only the "✎ players" checkbox per board. *Why:* Excalidraw can lock single elements, which covers "don't touch my finished map"; one control instead of three levels.
+42. **Drop "Share with GM" per player note;** player notes stay private, the character sheet is always visible to the GM. *Why:* one switch fewer to explain; the sheet is the note the GM actually needs.
+43. **Postpone the split panel and pop-out windows (UI.md §2e)** and per-player chat-off (PRD §7.1). *Why:* nice to have, not needed to play; fewer things in the first version.
+44. **Log now, replay later:** record everything from day one, no replay player in the first version. *Why:* the log is cheap and cannot be recreated afterwards; a replay player is a project of its own.
+
+**Do differently**
+
+45. **Drop "Bring everyone to my view".** *Why:* following the GM is already the default and each player has "Back to GM view"; the button would rarely be needed.
+46. **Clean up the mockup canvas:** mark boards 2, 3, 3b and 3d as superseded by 2b–2d and 3e. *Why:* so it is clear which design is current.
+
+**Keep as is (no change proposed):** the rail (Chat, Notes, Settings) on both sides, the "Players see" drop-down, tile ⋮ menus, the two-level top bar, the cockpit / table switch, image tabs, the join screen.
