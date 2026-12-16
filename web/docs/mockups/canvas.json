@@ -102,9 +102,23 @@
     },
     "GMSessions.dc.html": {
       "h": 900,
-      "title": "GM · 3c · Games, files and sessions (prep)",
+      "title": "GM · 3c · GM cockpit: games, files and sessions",
       "w": 1440,
       "x": 7260,
+      "y": 1300
+    },
+    "GMV2Stage.dc.html": {
+      "h": 900,
+      "title": "GM · 3d · Variant: \"Players see\" picker on the stage",
+      "w": 1440,
+      "x": 8780,
+      "y": 1300
+    },
+    "GMV2Trim.dc.html": {
+      "h": 900,
+      "title": "GM · 3e · Variant 3d with the same rail as players (Chat, Notes, Settings)",
+      "w": 1440,
+      "x": 10300,
       "y": 1300
     }
   },
@@ -120,7 +134,8 @@
     "intro",
     "player",
     "gm",
-    "common"
+    "common",
+    "gmrail"
   ],
   "notes": {
     "common": {
@@ -146,6 +161,12 @@
       "w": 520,
       "x": 0,
       "y": -320
+    },
+    "gmrail": {
+      "text": "3e: the GM gets the same rail as players: Chat, Notes, Settings. Characters and People tabs are gone. Character sheets and handouts are notes of other kinds, so they live in Notes (shown open) next to session notes and the vault; a player's sheet also opens from their tile's ⋮ menu. Connection trouble shows on tiles, and mute or remove are in the tile ⋮ menu; invites and player links live in Game settings on the prep screen (3c). Why: one layout to learn on both sides, fewer places to look during play, and the empty rail space stays free for plugins.",
+      "w": 520,
+      "x": 10300,
+      "y": 1000
     }
   },
   "order": [
@@ -159,6 +180,8 @@
     "GM.dc.html",
     "GMV2.dc.html",
     "GMSessions.dc.html",
+    "GMV2Stage.dc.html",
+    "GMV2Trim.dc.html",
     "Games.dc.html",
     "Sheet.dc.html",
     "Plugins.dc.html",
