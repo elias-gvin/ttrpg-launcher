@@ -2,6 +2,11 @@
   "v": 3,
   "attachments": {},
   "boards": {
+    "V1Players.dc.html": {"h": 900, "title": "v1 · GM · Cockpit: game settings (password, players, guest links, OBS)", "w": 1440, "x": 6160, "y": 3700},
+    "V1Settings.dc.html": {"h": 900, "title": "v1 · Settings panel (player; the GM adds a Game settings link)", "w": 1440, "x": 4620, "y": 3700},
+    "V1Player.dc.html": {"h": 900, "title": "v1 · Player · Table", "w": 1440, "x": 0, "y": 3700},
+    "V1GM.dc.html": {"h": 900, "title": "v1 · GM · Table", "w": 1440, "x": 1540, "y": 3700},
+    "V1Cockpit.dc.html": {"h": 900, "title": "v1 · GM · Cockpit", "w": 1440, "x": 3080, "y": 3700},
     "GM.dc.html": {
       "h": 900,
       "title": "GM · 3 · Command center",
@@ -145,6 +150,7 @@
     "view": "canvas"
   },
   "noteOrder": [
+    "v1",
     "playersync",
     "intro",
     "player",
@@ -155,6 +161,7 @@
     "share1"
   ],
   "notes": {
+    "v1": {"w": 1400, "x": 0, "y": 3420, "text": "FIRST VERSION (v1), 2026-12-16: only what is needed to run one real session; everything else gets added one by one later. IN: (1) top bar with game and session title, (2) GM: Table / GM cockpit switch, (3) the board, with the GM's \"Players see\" picker for boards and images (players follow the GM's view), (4) video tiles with per-person volume (GM can also remove someone), (5) chat with rolls (/r, /br) and the To chip, (6) rail: Chat and Settings only; Settings has devices, video quality (Auto / Low / Balanced / High), voice cleanup on/off, volume, name and avatar, (7) bottom bar: Mic ▾, Camera ▾, the GM's share button (Board / Screen / Nothing), Leave or End session, the session timer, (8) cockpit: game, password, sessions, one \"Game settings\" screen (room password, one fixed link per player, guest links, a watch-only OBS link for recording), (9) boards and images, plus the log recorded with no UI. The join screen is board 1 as it is. OUT FOR NOW: music (critical for the GM, but left out of the first test), players drawing, Notes, Away and the bell, character sheets, plugins, split panels, layouts beyond the automatic one, guest links, OBS views, the player-view window."},
     "playersync": {"w": 520, "x": 4080, "y": -320, "text": "2b and 2d updated to match GM 3f/3g (2026-12-16): the gear is gone from the bottom bar (Settings only in the rail); Mic and Camera have ▾ for quick device switching; ☕ Away (zone out: mic and camera off, screen dimmed, silent except the GM's bell, chat still works); session timer at the bottom right. Players have no share button: what they see is chosen by the GM."},
     "common": {
       "text": "COMMON VIEWS: shared by both sides (table layouts everyone uses; watch-only page for OBS, spectators and the GM's player view).",
@@ -200,6 +207,11 @@
     }
   },
   "order": [
+    "V1Player.dc.html",
+    "V1GM.dc.html",
+    "V1Cockpit.dc.html",
+    "V1Settings.dc.html",
+    "V1Players.dc.html",
     "Join.dc.html",
     "Main.dc.html",
     "PlayerV2.dc.html",

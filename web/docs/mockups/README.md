@@ -27,6 +27,12 @@ Static UX sketches with fake content, made 2026-12-15 to see the layout before a
 | `Games.dc.html` | 4 · Games, player and guest links |
 | `Sheet.dc.html` | 7 · Character sheets (GM view) |
 | `Plugins.dc.html` | 8 · GM settings: plugins |
+| **First version (v1), 2026-12-16** · only what is needed to run one real session | |
+| `V1Player.dc.html` | v1 · Player table |
+| `V1GM.dc.html` | v1 · GM table |
+| `V1Cockpit.dc.html` | v1 · GM cockpit: game, sessions, boards and images |
+| `V1Settings.dc.html` | v1 · Settings panel (you, microphone, camera and video, sound, layout and appearance) |
+| `V1Players.dc.html` | v1 · GM cockpit: game settings (password, player links, guest links, OBS link) |
 | **Common views** (both sides) | |
 | `Layouts.dc.html` | 6 · Table layouts |
 | `OBS.dc.html` | 5 · Watch-only page: OBS, spectators, the GM's player view |
