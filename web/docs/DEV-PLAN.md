@@ -69,11 +69,31 @@ A throwaway page, not the app. It answers the questions everything else rests on
 
 *Why a spike when the GM declined one on 2026-12-15:* that was a spike to *compare* the SDK with the iframe route. This one does not compare anything; it is PRD §11 step 1, the first slice, kept small. *If items 1, 2 or 6 fail:* stop and rethink (PRD §10, fallback: the iframe plan). *If 3, 4 or 5 fail:* the plan changes shape for that feature only (for example our own watch page for OBS).
 
+**Results so far (2026-12-16, automated run on the GM's machine: Chromium 159, six headless pages with fake cameras, hosted VDO.Ninja signalling):**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Pages join and see and hear each other | **Pass** with 6 pages on one machine. Two different networks: still to try by hand. |
+| 2 | Data to everyone and to one peer | **Pass.** The broadcast arrived exactly once; the private message reached only its target. |
+| 3 | Three separate streams from one page | **Pass,** with one SDK object per stream. The SDK's source confirms one publish per object ("Already publishing on this connection"). Real tab capture: still to try by hand. |
+| 4 | Stream opens in a VDO.Ninja view link | **Pass** (`salt: "vdo.ninja"`, room and password in the link). In OBS itself: still to try by hand. |
+| 5 | Bitrate change while publishing | **Not proven.** The call succeeds, but the fake camera needs so little bitrate (about 100 kbps per person) that a cap makes no visible difference. Needs a real camera. |
+| 6 | Reload rejoins | **Pass,** same stream ID, everyone sees the page again within about 40 seconds. Network drop: still to try by hand. |
+| 7 | Six pages for 30 minutes | Not run yet (`node test/auto.mjs --soak 30`). |
+
+*What this settles:* the SDK route works for the basics, and the "one SDK object per stream" shape is the design for screen share (v1) and music (v1.2). *Learned on the way:* hidden browser tabs are throttled, so the app must not depend on timers in a background tab; the test script starts Chromium with throttling off.
+
 ### M1 · Join and call (V1-SCOPE items 1, 2, 3, part of 7)
 
 Join screen (name, devices, password); video tiles in a grid; avatar when the camera is off; mic and camera buttons with the ▾ device switch; per-person volume in the tile ⋮ menu; Leave; top bar with the game name; reconnect states ("reconnecting…", "waiting for the GM"). No GM features yet: the room comes from a hand-written link.
 
 *Why this first:* it is the part VDO.Ninja's own app did for us and we now own (PRD §5.1 accepted cost); every later feature sits on it.
+
+**Result (2026-12-16):** built in `web/app/` (commit 2141527). Unit tests 8 of 8; the automated call check (`test/call.mjs`, three fake-camera pages) 7 of 7: join with picture and sound, mute and camera-off shown on the others, a late joiner learns who is muted, Leave removes the tile in milliseconds, a closed tab in about 0.1 s, a reloaded page is back in 0 to 2 s. **Not yet confirmed by hand** with real devices and a second person (the GM could not test properly on one machine: two windows share one microphone and one pair of headphones, so the two directions cannot be told apart by ear).
+
+*Added during M1, from the GM's first try of the M0 page:* a page that leaves or closes sends "bye", and every page pings the others every 2 seconds. *Why:* the SDK alone notices a vanished peer only after about 25 seconds (it tries to recover the connection first), which showed as frozen tiles and red errors on the test page. With "bye" the tile goes at once; a peer silent for 6 seconds shows "reconnecting…".
+
+*Known gaps in M1:* the avatar is the name's first letter (picture upload comes with the settings panel, M4); "Camera off" stops sending video but keeps the camera light on; nothing shows who is talking (the speaking outline is v1.1, and the one-machine test above suggests pulling a simple version forward).
 
 ### M2 · GM side: games, links, storage, authority (items 7, 8, 9)
 
