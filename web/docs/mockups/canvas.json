@@ -9,6 +9,48 @@
       "x": 0,
       "y": 1300
     },
+    "GMSessions.dc.html": {
+      "h": 900,
+      "title": "GM · 3c · GM cockpit: games, files and sessions",
+      "w": 1440,
+      "x": 7260,
+      "y": 1300
+    },
+    "GMSettings.dc.html": {
+      "h": 900,
+      "title": "GM · 3f · Settings in one place (proposal)",
+      "w": 1440,
+      "x": 11820,
+      "y": 1300
+    },
+    "GMShare.dc.html": {
+      "h": 900,
+      "title": "GM · 3g · Share mode in the bottom bar, board picker on the stage (proposal)",
+      "w": 1440,
+      "x": 13340,
+      "y": 1300
+    },
+    "GMV2.dc.html": {
+      "h": 900,
+      "title": "GM · 3b · Command center v2 (proposal)",
+      "w": 1440,
+      "x": 5740,
+      "y": 1300
+    },
+    "GMV2Stage.dc.html": {
+      "h": 900,
+      "title": "GM · 3d · Variant: \"Players see\" picker on the stage",
+      "w": 1440,
+      "x": 8780,
+      "y": 1300
+    },
+    "GMV2Trim.dc.html": {
+      "h": 900,
+      "title": "GM · 3e · Variant 3d with the same rail as players (Chat, Notes, Settings)",
+      "w": 1440,
+      "x": 10300,
+      "y": 1300
+    },
     "Games.dc.html": {
       "h": 900,
       "title": "GM · 4 · Games, player and guest links",
@@ -44,11 +86,39 @@
       "x": 1360,
       "y": 2600
     },
+    "PlayerChat.dc.html": {
+      "h": 900,
+      "title": "Player · 2c · Chat tab: who to send to",
+      "w": 420,
+      "x": 5600,
+      "y": 0
+    },
+    "PlayerCollapsed.dc.html": {
+      "h": 900,
+      "title": "Player · 2d · Panel collapsed, Map made editable by the GM",
+      "w": 1440,
+      "x": 6100,
+      "y": 0
+    },
     "PlayerSheet.dc.html": {
       "h": 900,
       "title": "Player · 9 · My character sheet",
       "w": 1440,
       "x": 2560,
+      "y": 0
+    },
+    "PlayerSplit.dc.html": {
+      "h": 900,
+      "title": "Player · 2e · Split panel and pop-out window",
+      "w": 1440,
+      "x": 7620,
+      "y": 0
+    },
+    "PlayerV2.dc.html": {
+      "h": 900,
+      "title": "Player · 2b · Player page v2 (proposal)",
+      "w": 1440,
+      "x": 4080,
       "y": 0
     },
     "Plugins.dc.html": {
@@ -64,76 +134,6 @@
       "w": 1440,
       "x": 2700,
       "y": 1300
-    },
-    "PlayerV2.dc.html": {
-      "h": 900,
-      "title": "Player · 2b · Player page v2 (proposal)",
-      "w": 1440,
-      "x": 4080,
-      "y": 0
-    },
-    "PlayerChat.dc.html": {
-      "h": 900,
-      "title": "Player · 2c · Chat tab: who to send to",
-      "w": 420,
-      "x": 5600,
-      "y": 0
-    },
-    "PlayerCollapsed.dc.html": {
-      "h": 900,
-      "title": "Player · 2d · Panel collapsed, Map made editable by the GM",
-      "w": 1440,
-      "x": 6100,
-      "y": 0
-    },
-    "GMV2.dc.html": {
-      "h": 900,
-      "title": "GM · 3b · Command center v2 (proposal)",
-      "w": 1440,
-      "x": 5740,
-      "y": 1300
-    },
-    "PlayerSplit.dc.html": {
-      "h": 900,
-      "title": "Player · 2e · Split panel and pop-out window",
-      "w": 1440,
-      "x": 7620,
-      "y": 0
-    },
-    "GMSessions.dc.html": {
-      "h": 900,
-      "title": "GM · 3c · GM cockpit: games, files and sessions",
-      "w": 1440,
-      "x": 7260,
-      "y": 1300
-    },
-    "GMV2Stage.dc.html": {
-      "h": 900,
-      "title": "GM · 3d · Variant: \"Players see\" picker on the stage",
-      "w": 1440,
-      "x": 8780,
-      "y": 1300
-    },
-    "GMV2Trim.dc.html": {
-      "h": 900,
-      "title": "GM · 3e · Variant 3d with the same rail as players (Chat, Notes, Settings)",
-      "w": 1440,
-      "x": 10300,
-      "y": 1300
-    },
-    "GMSettings.dc.html": {
-      "h": 900,
-      "w": 1440,
-      "x": 11820,
-      "y": 1300,
-      "title": "GM · 3f · Settings in one place (proposal)"
-    },
-    "GMShare.dc.html": {
-      "h": 900,
-      "w": 1440,
-      "x": 13340,
-      "y": 1300,
-      "title": "GM · 3g · Share mode in the bottom bar, board picker on the stage (proposal)"
     }
   },
   "createdOnFiles": {
@@ -166,6 +166,12 @@
       "x": 0,
       "y": 1000
     },
+    "gmrail": {
+      "text": "3e: the GM gets the same rail as players: Chat, Notes, Settings. Characters and People tabs are gone. Character sheets and handouts are notes of other kinds, so they live in Notes (shown open) next to session notes and the vault; a player's sheet also opens from their tile's ⋮ menu. Connection trouble shows on tiles, and mute or remove are in the tile ⋮ menu; invites and player links live in Game settings on the prep screen (3c). Why: one layout to learn on both sides, fewer places to look during play, and the empty rail space stays free for plugins.",
+      "w": 520,
+      "x": 10300,
+      "y": 1000
+    },
     "intro": {
       "text": "UX sketch, not a working app. Fake content. Dark theme, board-first layout. Each frame: one screen from web/docs/UI.md.",
       "w": 520,
@@ -178,23 +184,17 @@
       "x": 0,
       "y": -320
     },
-    "gmrail": {
-      "text": "3e: the GM gets the same rail as players: Chat, Notes, Settings. Characters and People tabs are gone. Character sheets and handouts are notes of other kinds, so they live in Notes (shown open) next to session notes and the vault; a player's sheet also opens from their tile's ⋮ menu. Connection trouble shows on tiles, and mute or remove are in the tile ⋮ menu; invites and player links live in Game settings on the prep screen (3c). Why: one layout to learn on both sides, fewer places to look during play, and the empty rail space stays free for plugins.",
-      "w": 520,
-      "x": 10300,
-      "y": 1000
-    },
     "settings1": {
+      "text": "3f: settings in one place. The gear lives only in the side rail (shown open); the gear in the bottom bar is gone. Mic and Camera get a small ▾ for quick device switching, since \"wrong microphone\" is the one setting people change mid-game. Rule: what affects only you (devices, volumes, name, avatar) is in the rail panel; what affects the whole game (password, players, plugins, logging) is in Game settings in the GM cockpit, reached by the one link at the bottom (10). Players get the same panel without that link. Why: one place to look, no second copy to keep in sync.",
       "w": 520,
       "x": 11820,
-      "y": 1000,
-      "text": "3f: settings in one place. The gear lives only in the side rail (shown open); the gear in the bottom bar is gone. Mic and Camera get a small ▾ for quick device switching, since \"wrong microphone\" is the one setting people change mid-game. Rule: what affects only you (devices, volumes, name, avatar) is in the rail panel; what affects the whole game (password, players, plugins, logging) is in Game settings in the GM cockpit, reached by the one link at the bottom (10). Players get the same panel without that link. Why: one place to look, no second copy to keep in sync."
+      "y": 1000
     },
     "share1": {
+      "text": "3g (user's idea): one button in the bottom bar picks the MODE: Board, Share screen or Nothing (13). It uses the standard \"share screen\" icon (screen with an up arrow) and is amber while something is shown; hover tells what is live. WHICH board or image stays in the picker on the stage (11), now boards and images only, with the \"players can draw\" checkbox. Why: switching map or handout is frequent and belongs next to the board; switching between board and screen share is rare, so it can sit in the bottom bar where video-call users look for \"share\". One control per decision, no duplicates. Also (14): a session timer \"⏱ 2:14:07\" at the bottom right, where a taskbar clock sits, the same for the GM and players (also on 2b). (15) ☕ Away button for everyone: one click mutes mic, turns camera off, shows \"☕ Away\" on the tile, no minutes (user: nobody needs to know how long) (Ivan here) and a quiet chat line; one click back restores mic and camera. The GM's ▾ adds \"🔔 Break's over: call everyone back\": a message in the group chat plus a sound for everyone. No break timers (user: breaks are agreed by voice and nobody knows how long they take). The session timer does not pause (user).",
       "w": 520,
       "x": 13340,
-      "y": 1000,
-      "text": "3g (user's idea): one button in the bottom bar picks the MODE: Board, Share screen or Nothing (13). It uses the standard \"share screen\" icon (screen with an up arrow) and is amber while something is shown; hover tells what is live. WHICH board or image stays in the picker on the stage (11), now boards and images only, with the \"players can draw\" checkbox. Why: switching map or handout is frequent and belongs next to the board; switching between board and screen share is rare, so it can sit in the bottom bar where video-call users look for \"share\". One control per decision, no duplicates."
+      "y": 882
     }
   },
   "order": [
