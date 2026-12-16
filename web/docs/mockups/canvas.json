@@ -81,10 +81,31 @@
     },
     "PlayerCollapsed.dc.html": {
       "h": 900,
-      "title": "Player · 2d · Side panel collapsed to icons",
+      "title": "Player · 2d · Panel collapsed, Map made editable by the GM",
       "w": 1440,
       "x": 6100,
       "y": 0
+    },
+    "GMV2.dc.html": {
+      "h": 900,
+      "title": "GM · 3b · Command center v2 (proposal)",
+      "w": 1440,
+      "x": 5740,
+      "y": 1300
+    },
+    "PlayerSplit.dc.html": {
+      "h": 900,
+      "title": "Player · 2e · Split panel and pop-out window",
+      "w": 1440,
+      "x": 7620,
+      "y": 0
+    },
+    "GMSessions.dc.html": {
+      "h": 900,
+      "title": "GM · 3c · Games, files and sessions (prep)",
+      "w": 1440,
+      "x": 7260,
+      "y": 1300
     }
   },
   "createdOnFiles": {
@@ -133,8 +154,11 @@
     "PlayerV2.dc.html",
     "PlayerCollapsed.dc.html",
     "PlayerChat.dc.html",
+    "PlayerSplit.dc.html",
     "PlayerSheet.dc.html",
     "GM.dc.html",
+    "GMV2.dc.html",
+    "GMSessions.dc.html",
     "Games.dc.html",
     "Sheet.dc.html",
     "Plugins.dc.html",
