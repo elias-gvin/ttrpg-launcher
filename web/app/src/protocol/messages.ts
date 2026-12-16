@@ -5,6 +5,8 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { validAvatar } from '../ui/avatar';
+
 export const PROTOCOL = 2;
 
 interface Base {
@@ -16,7 +18,7 @@ interface Base {
 }
 
 /** Microphone and camera state, so others can show the avatar and the muted badge. */
-export interface MediaMsg extends Base { t: 'media'; mic: boolean; cam: boolean; name: string }
+export interface MediaMsg extends Base { t: 'media'; mic: boolean; cam: boolean; name: string; /** Small picture as a data URL, shown when the camera is off. */ avatar?: string }
 /** "I am leaving": lets others drop the tile at once instead of after a timeout. */
 export interface ByeMsg extends Base { t: 'bye' }
 /** Heartbeat, so a vanished peer is noticed in seconds. */
@@ -56,6 +58,8 @@ export function parse(data: unknown): Parsed {
       if (typeof d.mic !== 'boolean' || typeof d.cam !== 'boolean' || typeof d.name !== 'string') {
         return { ok: false, reason: 'malformed' };
       }
+      // A picture that is too big or not an image is dropped; the rest still counts.
+      if (d.avatar !== undefined && !validAvatar(d.avatar)) delete d.avatar;
       return { ok: true, msg: d as unknown as MediaMsg };
     case 'bye':
     case 'ping':

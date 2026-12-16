@@ -32,6 +32,8 @@ function findChrome() {
   throw new Error('No Chromium or Chrome found. Set CHROME=/path/to/browser');
 }
 
+// A 1x1 JPEG, standing in for a picture someone chose.
+const PICTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, timeoutMs = 45000, stepMs = 200) {
   const t0 = Date.now();
@@ -74,10 +76,12 @@ const browser = await puppeteer.launch({
 const errors = [];
 const contexts = [];
 /** A page in its own browser profile, like a separate person. */
-async function open(label, url, own = true) {
+async function open(label, url, own = true, prefs = null) {
   const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
   if (own) contexts.push(ctx);
   const page = await ctx.newPage();
+  // What this "person" chose earlier in their browser, for example a picture.
+  if (prefs) await page.evaluateOnNewDocument((p) => localStorage.setItem('table.prefs.v1', JSON.stringify(p)), prefs);
   page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
   await page.goto(url);
   return page;
@@ -137,7 +141,7 @@ try {
     bobLink = await playerLinkOf('Bob');
     if (!annLink || !bobLink || annLink === bobLink) throw new Error('links missing or equal');
     if (!/[#&]k=/.test(annLink) || !/[#&]gm=/.test(annLink)) throw new Error('link has no key: ' + annLink);
-    if ((await text(gm, '[data-player="Ann"] .status')) !== 'never joined yet') throw new Error('wrong status');
+    if ((await text(gm, '[data-player="Ann"] .status')) !== '') throw new Error('a player who is not in the session has a status text');
   }, { needed: true });
 
   await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
@@ -199,7 +203,7 @@ try {
 
   await check('Game settings can be opened during the call: it shows who is in, and the call goes on', async () => {
     await showSettings();
-    await until('Ann marked as in the session', async () => (await text(gm, '[data-player="Ann"] .status')).includes('in the session now'), 10000);
+    await until('Ann marked as in the session', async () => (await text(gm, '[data-player="Ann"] .status')).includes('in the session'), 10000);
     await sleep(3000);
     if (!(await sees(ann, 'Master'))) throw new Error('Ann lost the GM while the GM looked at settings');
   });
@@ -219,10 +223,22 @@ try {
 
   await check('the guest player link lets a guest in, shown to everyone as "Name (Guest)"', async () => {
     guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
-    gus = await open('gus', test(guestUrl, '&name=Gus'));
+    gus = await open('gus', test(guestUrl, '&name=Gus'), true, { avatar: PICTURE });
     await until('Gus is let in', async () => (await phase(gus)) === 'in', 90000);
     await until('Ann sees Gus (Guest)', () => sees(ann, 'Gus (Guest)'), 60000);
     await until('the GM sees Gus (Guest)', () => sees(gm, 'Gus (Guest)', false), 60000);
+  });
+
+  await check('with the camera off, the others see the picture that person chose', async () => {
+    const picture = (page) => page.evaluate(() => {
+      const t = [...document.querySelectorAll('.tile')].find((x) => x.querySelector('.nameplate')?.textContent.includes('Gus'));
+      return t?.querySelector('img.avatar.picture')?.src ?? null;
+    });
+    await click(gus, '.split[data-kind=cam] .split-main');
+    await until('Ann sees the picture of Gus', async () => (await picture(ann)) === PICTURE, 10000);
+    await until('the GM sees the picture of Gus', async () => (await picture(gm)) === PICTURE, 10000);
+    await click(gus, '.split[data-kind=cam] .split-main');
+    await until('camera picture is back', () => sees(ann, 'Gus (Guest)'), 10000);
   });
 
   await check('a spectator sees the table, is told they only watch, has no tile, and is counted for the others', async () => {
@@ -260,13 +276,12 @@ try {
     return ms + ' ms';
   });
 
-  await check('after a reload the game, its players and "last seen" are still there', async () => {
+  await check('after a reload the game, its players and their links are still there', async () => {
     await gm.reload();
     await until('game is back', async () => (await text(gm, '[data-act=picker]')).includes(GAME), 15000);
     if ((await playerLinkOf('Bob')) !== bobLink) throw new Error("Bob's link changed");
     if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed after a reload');
-    const st = await text(gm, '[data-player="Ann"] .status');
-    if (!st.includes('last seen')) throw new Error('Ann status: ' + st);
+    if (!(await has(gm, '[data-player="Ann"]'))) throw new Error('Ann is gone');
   });
 
   await check('Reset all links asks first, then every link is new and the people are kept', async () => {
@@ -304,6 +319,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 17;
+const TOTAL = 18;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

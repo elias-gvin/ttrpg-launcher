@@ -27,6 +27,7 @@ export interface SessionOptions {
   password?: string;
   id: string;
   name: string;
+  avatar?: string;
   /** The GM's stream ID from the link; absent in a free room. */
   gmId?: string;
   key?: string;
@@ -59,7 +60,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, watch: opts.watch });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     if (opts.gm) {
       this.startedAt = Date.now();

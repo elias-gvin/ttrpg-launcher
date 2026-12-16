@@ -16,6 +16,8 @@ export interface Peer {
   /** The SDK's ID of the current connection; changes when the person reloads. */
   uuid: string | null;
   name: string;
+  /** Their picture for when the camera is off, if they chose one. */
+  avatar?: string;
   stream: MediaStream;
   mic: boolean;
   cam: boolean;
@@ -32,6 +34,7 @@ export interface RoomOptions {
   /** This page's stream ID. */
   id: string;
   name: string;
+  avatar?: string;
   /** Watch-only: joins without sending camera or microphone. */
   watch?: boolean;
 }
@@ -116,7 +119,7 @@ export class Room {
   // -------------------------------------------------------------------------
 
   private mediaMsg(): MediaMsg {
-    return make<MediaMsg>(this.opts.id, { t: 'media', ...this.media, name: this.opts.name });
+    return make<MediaMsg>(this.opts.id, { t: 'media', ...this.media, name: this.opts.name, avatar: this.opts.avatar });
   }
 
   /** To everyone, or to one connection. Goes over peer-to-peer data channels only. */
@@ -258,7 +261,8 @@ export class Room {
       let changed = p.link !== 'ok';
       p.link = 'ok';
       if (msg.t === 'media') {
-        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name;
+        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name || p.avatar !== msg.avatar;
+        p.avatar = msg.avatar;
         p.mic = msg.mic;
         p.cam = msg.cam;
         p.name = msg.name;

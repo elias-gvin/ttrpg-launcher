@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { JoinLink } from '../protocol/link';
 import { canPickSpeakers, capture, fakeCapture, listDevices, watchLevel, type Devices } from '../rtc/media';
 import { loadPrefs, savePrefs } from '../state/prefs';
+import { pickAvatar } from './avatar';
 import { Avatar } from './Tile';
 
 export interface JoinResult {
   name: string;
+  avatar?: string;
   password?: string;
   stream: MediaStream;
   micOn: boolean;
@@ -21,15 +23,24 @@ interface Props {
   action?: string;
   /** The name in the link wins over the one this browser remembers (the GM's name lives in the game). */
   nameFirst?: boolean;
+  /** A picture decided elsewhere (the GM's, from Game settings); hides the picker here. */
+  fixedAvatar?: string | null;
 }
 
-export function JoinScreen({ link, onJoin, intro, action, nameFirst }: Props) {
+export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar }: Props) {
   const prefs = useRef(loadPrefs()).current;
   // With a personal or guest link, the name belongs to that link: the same browser can
   // hold links to several games. Without one, the last name used is offered.
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
+  const [ownAvatar, setOwnAvatar] = useState(prefs.avatar);
+  const avatar = fixedAvatar !== undefined ? fixedAvatar ?? undefined : ownAvatar;
+  const chooseAvatar = async (remove = false) => {
+    const next = remove ? undefined : (await pickAvatar()) ?? ownAvatar;
+    setOwnAvatar(next);
+    savePrefs({ avatar: next });
+  };
   const [name, setName] = useState((nameFirst && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
   const [password, setPassword] = useState(link.password ?? '');
   const [micId, setMicId] = useState(prefs.micId);
@@ -89,6 +100,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst }: Props) {
     });
     onJoin({
       name: name.trim(),
+      avatar,
       password: password || undefined,
       stream,
       micOn: micOn && hasMic,
@@ -114,7 +126,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst }: Props) {
           {!watch && <div className="join-preview">
             <div className="preview">
               <video ref={video} autoPlay playsInline muted style={{ visibility: hasCam && camOn ? 'visible' : 'hidden' }} />
-              {(!hasCam || !camOn) && <Avatar name={name} />}
+              {(!hasCam || !camOn) && <Avatar name={name} image={avatar} />}
               <span className="nameplate">{name || 'You'}</span>
             </div>
             <div className="row">
@@ -129,6 +141,14 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst }: Props) {
               Mic level
               <div className="meter"><div style={{ width: `${Math.round((micOn ? level : 0) * 100)}%` }} /></div>
             </div>
+            {fixedAvatar === undefined && (
+              <div className="avatar-row dim small">
+                <Avatar name={name} image={avatar} />
+                <span className="grow">Picture others see when your camera is off</span>
+                <button type="button" className="quiet" data-act="avatar" onClick={() => void chooseAvatar()}>{avatar ? 'Change…' : 'Choose…'}</button>
+                {avatar && <button type="button" className="quiet dimmed" onClick={() => void chooseAvatar(true)}>Remove</button>}
+              </div>
+            )}
           </div>}
           <div className="join-fields">
             <label>Name

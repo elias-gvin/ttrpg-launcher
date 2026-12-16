@@ -6,6 +6,8 @@ import { guestLink, newGame, newGuestKey, newPlayer, playerLink, type Game, type
 import { randomId } from '../protocol/link';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
+import { pickAvatar } from './avatar';
+import { Avatar } from './Tile';
 import { useSession } from './Table';
 
 interface Props {
@@ -58,7 +60,13 @@ export function GameSettings(p: Props) {
   return (
     <div className="settings-page">
       <header className="topbar">
-        <span className="game">{game?.name ?? 'Table'}</span>
+        {/* The folder is the workspace for all games, so it sits above any one game (GM, 2026-12-16). */}
+        <span className="workspace" data-section="storage">
+          <span className="label">📁 WORKSPACE</span>
+          <span className="mono" title="The folder where all games and settings are saved. The browser only tells a page the folder's name, not its full path.">{store.folderName}/</span>
+          <span className="faint small">format v{store.formatVersion}</span>
+          <button className="quiet" disabled={p.liveGameId !== null} title={p.liveGameId ? 'End the session first' : undefined} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change folder…</button>
+        </span>
         <span className="grow" />
         {game && (
           <div className="switch" role="tablist">
@@ -114,13 +122,6 @@ export function GameSettings(p: Props) {
             {liveHere && <b> The table is open now.</b>}
           </p>
         )}
-
-        <section className="rowbox" data-section="storage">
-          <span className="label">📁 STORAGE FOLDER</span>
-          <span className="mono grow" title="The browser only tells a page the folder's name, not its full path.">{store.folderName}/</span>
-          <span className="faint small">all games and settings · format v{store.formatVersion}</span>
-          <button className="quiet" disabled={p.liveGameId !== null} title={p.liveGameId ? 'End the session first' : undefined} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change folder…</button>
-        </section>
 
         {game && !creating && (
           <>
@@ -193,6 +194,17 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
   return (
     <section className="rowbox start" data-section="start">
       <span className="label">🎭 YOU, THE GM</span>
+      <button
+        type="button"
+        className="avatar-btn"
+        data-act="gm-avatar"
+        disabled={p.readOnly}
+        title="Your picture for when the camera is off. Click to choose."
+        onClick={() => void pickAvatar().then((a) => { if (a) void p.onSave({ ...p.game, gmAvatar: a }); })}
+      >
+        <Avatar name={name} image={p.game.gmAvatar} />
+      </button>
+      {p.game.gmAvatar && !p.readOnly && <button className="quiet dimmed" title="Remove the picture" onClick={() => void p.onSave({ ...p.game, gmAvatar: undefined })}>✕</button>}
       <input
         className="gm-name"
         key={name}
@@ -208,7 +220,7 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
         }}
       />
       <span className="faint small grow">
-        {p.liveHere ? 'The session is running.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
+        {p.liveHere ? 'The session is running. A new name or picture shows from the next session.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
       </span>
       <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
         {p.liveHere ? '🎲 Back to the table' : '▶ Start session'}
@@ -235,9 +247,9 @@ function CopyButton({ text, label = '⧉ Copy link' }: { text: string; label?: s
 }
 
 function status(p: Player, session: Session | null): { text: string; live: boolean } {
-  if (session?.roster.has(p.id)) return { text: 'in the session now', live: true };
-  if (!p.lastSeen) return { text: 'never joined yet', live: false };
-  return { text: 'last seen ' + new Date(p.lastSeen).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), live: false };
+  // Only "in the session" is shown (GM, 2026-12-16: "never joined yet" and dates are
+  // excessive). lastSeen is still saved with the player.
+  return session?.roster.has(p.id) ? { text: 'in the session', live: true } : { text: '', live: false };
 }
 
 function Players(p: { game: Game; readOnly: boolean; session: Session | null; onSave: (g: Game) => Promise<void> }) {

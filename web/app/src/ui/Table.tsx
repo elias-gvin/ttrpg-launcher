@@ -36,7 +36,7 @@ export function useSession(session: Session | null): number {
 export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Props) {
   const session = useMemo(
     () => new Session({
-      room: link.room, password: joined.password, id, name: joined.name,
+      room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
       gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm,
     }),
     // One session object for the life of this screen.
@@ -171,12 +171,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
 
       <main className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {!watch && <Tile id={id} name={joined.name} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
+        {!watch && <Tile id={id} name={joined.name} avatar={joined.avatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
         {peers.map((p) => (
           <Tile
             key={p.id}
             id={p.id}
             name={p.name}
+            avatar={p.avatar}
             stream={p.stream}
             mic={p.mic}
             cam={p.cam}

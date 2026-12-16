@@ -155,8 +155,9 @@ export function GmApp() {
             <div className="with-top">
               <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{switcher}</header>
               <JoinScreen
-                key={liveGame.gmName ?? ''}
+                key={(liveGame.gmName ?? '') + (liveGame.gmAvatar?.length ?? 0)}
                 nameFirst
+                fixedAvatar={liveGame.gmAvatar ?? null}
                 // Start session goes straight to the table with the devices used last time;
                 // the preview stays on screen only if the camera or microphone cannot be opened.
                 link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake, auto: true }}

@@ -8,8 +8,9 @@ function hueOf(text: string): number {
   return h;
 }
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({ name, image }: { name: string; image?: string }) {
   const initial = [...name.trim()][0]?.toUpperCase() ?? '?';
+  if (image) return <img className="avatar picture" src={image} alt="" />;
   return (
     <div className="avatar" style={{ background: `hsl(${hueOf(name)} 25% 32%)` }} aria-hidden>
       {initial}
@@ -20,6 +21,7 @@ export function Avatar({ name }: { name: string }) {
 export interface TileProps {
   id: string;
   name: string;
+  avatar?: string;
   stream: MediaStream | null;
   mic: boolean;
   cam: boolean;
@@ -75,7 +77,7 @@ export function Tile(p: TileProps) {
     >
       {/* The element stays mounted with the camera off, because it also plays the sound. */}
       <video ref={video} autoPlay playsInline muted={p.me} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
-      {!showVideo && <Avatar name={p.name} />}
+      {!showVideo && <Avatar name={p.name} image={p.avatar} />}
       {p.link === 'recovering' && <div className="veil">reconnecting…</div>}
       <span className="nameplate">
         {!p.mic && <span className="muted" title="Microphone off">🔇</span>}

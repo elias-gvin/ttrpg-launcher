@@ -43,6 +43,8 @@ export interface Game {
   gmId: string;
   /** How the GM is shown in this game; a GM may go by another name in each game. */
   gmName?: string;
+  /** The GM's picture for when the camera is off (a small data URL). */
+  gmAvatar?: string;
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;

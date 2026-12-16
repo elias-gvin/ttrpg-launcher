@@ -8,6 +8,8 @@ export interface Prefs {
   name: string;
   /** The name used with each personal or guest link, keyed by room and link ID. */
   names: Record<string, string>;
+  /** This person's picture for when the camera is off (a small data URL). */
+  avatar?: string;
   micId?: string;
   camId?: string;
   speakerId?: string;
