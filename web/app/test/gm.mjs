@@ -76,12 +76,19 @@ const browser = await puppeteer.launch({
 const errors = [];
 const contexts = [];
 /** A page in its own browser profile, like a separate person. */
-async function open(label, url, own = true, prefs = null) {
+async function open(label, url, own = true, prefs = null, tab = null) {
   const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
   if (own) contexts.push(ctx);
   const page = await ctx.newPage();
   // What this "person" chose earlier in their browser, for example a picture.
   if (prefs) await page.evaluateOnNewDocument((p) => localStorage.setItem('table.prefs.v1', JSON.stringify(p)), prefs);
+  // What a guest chose earlier in this tab: a shared link keeps it only in sessionStorage.
+  if (tab) await page.evaluateOnNewDocument((t) => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (!h.get('guest')) return;
+    const key = `table.guest.${h.get('room')}.${h.get('guest')}`;
+    sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(key) ?? '{}'), ...t }));
+  }, tab);
   page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
   await page.goto(url);
   return page;
@@ -114,6 +121,7 @@ const left = (page) => attr(page, '[data-left]', 'data-left');
 const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
 const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
 const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
 const showTable = () => click(gm, '[data-act=start-session]');
 
 let gm, ann, bob, bob2, gus, eye;
@@ -145,6 +153,7 @@ try {
   }, { needed: true });
 
   await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
+    if (!(await disabled(gm, '[data-act=open-table]'))) throw new Error('the Table tab is usable before Start session');
     await fill(gm, '[data-section=start] input', 'Master');
     await gm.evaluate(() => document.querySelector('[data-section=start] input').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
     ann = await open('ann', test(annLink));
@@ -223,7 +232,7 @@ try {
 
   await check('the guest player link lets a guest in, shown to everyone as "Name (Guest)"', async () => {
     guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
-    gus = await open('gus', test(guestUrl, '&name=Gus'), true, { avatar: PICTURE });
+    gus = await open('gus', test(guestUrl, '&name=Gus'), true, null, { avatar: PICTURE });
     await until('Gus is let in', async () => (await phase(gus)) === 'in', 90000);
     await until('Ann sees Gus (Guest)', () => sees(ann, 'Gus (Guest)'), 60000);
     await until('the GM sees Gus (Guest)', () => sees(gm, 'Gus (Guest)', false), 60000);
@@ -251,6 +260,32 @@ try {
     if (await has(eye, '.split[data-kind=mic]')) throw new Error('the spectator has a microphone button');
     await until('Ann sees the spectator count', async () => /1 spectator/.test(await text(ann, '.topbar')), 15000);
     if (await sees(ann, 'Eye', false)) throw new Error('Ann shows a tile for the spectator');
+  });
+
+  await check('a second guest on the same link starts with a blank name and picture', async () => {
+    const other = await open('guest2', guestUrl + '&fake=1');
+    try {
+      await until('join screen', () => has(other, '.card.join'), 15000);
+      const name = await other.evaluate(() => document.querySelector('.join-fields input').value);
+      if (name !== '') throw new Error('the name field is filled with "' + name + '"');
+      if (await has(other, '.card.join img.avatar.picture')) throw new Error('a picture is already chosen');
+    } finally { await other.close(); }
+    // The first guest's own tab still knows them after a reload.
+    await gus.reload();
+    await until('Gus is back under his name', () => sees(ann, 'Gus (Guest)'), 60000);
+  });
+
+  await check('reloading the GM page keeps the session: same timer, and everyone is back by themselves', async () => {
+    const secs = async () => { const m = (await text(gm, '.timer')).match(/(\d+):(\d\d):(\d\d)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : -1; };
+    await click(gm, '.table .switch button:nth-child(1)').catch(() => undefined);
+    const before = await secs();
+    await gm.reload();
+    await until('GM is at the table again', () => has(gm, '.table[data-status=connected]'), 60000);
+    await until('GM sees Ann again', () => sees(gm, 'Ann'), 60000);
+    await until('Ann is in again and sees the GM', async () => (await phase(ann)) === 'in' && (await sees(ann, 'Master')), 60000);
+    await until('Gus is in again', async () => (await phase(gus)) === 'in', 60000);
+    const after = await secs();
+    if (after < before) throw new Error(`the timer went back from ${before} s to ${after} s`);
   });
 
   await check('the GM removes a player from the session; their link stays out until the next session', async () => {
@@ -319,6 +354,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 18;
+const TOTAL = 20;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

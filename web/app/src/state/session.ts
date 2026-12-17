@@ -35,6 +35,8 @@ export interface SessionOptions {
   watch?: boolean;
   /** Present on the GM's own page. */
   gm?: GmSide;
+  /** GM only: the session was already running before this page was reloaded. */
+  startedAt?: number;
 }
 
 export type Phase =
@@ -63,7 +65,7 @@ export class Session {
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     if (opts.gm) {
-      this.startedAt = Date.now();
+      this.startedAt = opts.startedAt ?? Date.now();
       this.gmName = opts.name;
     }
     this.room.onChange = () => {

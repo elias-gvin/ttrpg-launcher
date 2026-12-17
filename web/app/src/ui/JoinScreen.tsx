@@ -34,14 +34,27 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
-  const [ownAvatar, setOwnAvatar] = useState(prefs.avatar);
+  // A shared link (guest or spectator) is used by different people, so nothing is
+  // remembered for it beyond this tab: every guest starts with a blank name and picture
+  // (GM, 2026-12-17). The tab keeps them, so a reload does not ask again.
+  const shared = !!link.guest;
+  const tabKey = `table.guest.${link.room}.${link.guest ?? ''}`;
+  const tab = useRef<{ name?: string; avatar?: string }>(
+    (() => { try { return shared ? JSON.parse(sessionStorage.getItem(tabKey) ?? '{}') : {}; } catch { return {}; } })(),
+  ).current;
+  const saveTab = (change: { name?: string; avatar?: string }) => {
+    Object.assign(tab, change);
+    try { sessionStorage.setItem(tabKey, JSON.stringify(tab)); } catch { /* not kept, that is all */ }
+  };
+  const [ownAvatar, setOwnAvatar] = useState(shared ? tab.avatar : prefs.avatar);
   const avatar = fixedAvatar !== undefined ? fixedAvatar ?? undefined : ownAvatar;
   const chooseAvatar = async (remove = false) => {
     const next = remove ? undefined : (await pickAvatar()) ?? ownAvatar;
     setOwnAvatar(next);
-    savePrefs({ avatar: next });
+    if (shared) saveTab({ avatar: next });
+    else savePrefs({ avatar: next });
   };
-  const [name, setName] = useState((nameFirst && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
+  const [name, setName] = useState(shared ? tab.name ?? link.name ?? '' : (nameFirst && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
   const [password, setPassword] = useState(link.password ?? '');
   const [micId, setMicId] = useState(prefs.micId);
   const [camId, setCamId] = useState(prefs.camId);
@@ -94,8 +107,9 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const join = () => {
     if (!stream || !ready) return;
     handedOver.current = true;
+    if (shared) saveTab({ name: name.trim() });
     savePrefs({
-      ...(nameKey ? { names: { ...loadPrefs().names, [nameKey]: name.trim() } } : { name: name.trim() }),
+      ...(shared ? {} : nameKey ? { names: { ...loadPrefs().names, [nameKey]: name.trim() } } : { name: name.trim() }),
       micId, camId, speakerId, micOn, camOn,
     });
     onJoin({

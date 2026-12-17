@@ -19,6 +19,8 @@ interface Props {
   topSlot?: ReactNode;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;
+  /** GM only: continue the timer of a session that ran before a reload. */
+  startedAt?: number;
 }
 
 /** Re-render whenever the session reports a change. */
@@ -33,11 +35,11 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,6 +172,15 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
 
+      {/* Above the tiles, not over them: the person's own camera picture made it hard to read (GM, 2026-12-16). */}
+      {connected && phase === 'waiting' && !session.gmPresent && (
+        <div className="not-started" data-waiting="1">
+          <b>The game has not started yet</b>
+          <span>This page joins by itself when the GM starts the session. You can leave it open.</span>
+          <span className="small">If the GM says the session is already running, this link is out of date: ask for the current one.</span>
+        </div>
+      )}
+
       <main className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {!watch && <Tile id={id} name={joined.name} avatar={joined.avatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
         {peers.map((p) => (
@@ -188,13 +199,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession }: Prop
             onRemove={session.isGm ? () => session.remove(p.id) : undefined}
           />
         ))}
-        {connected && phase === 'waiting' && !session.gmPresent && (
-          <div className="not-started" data-waiting="1">
-            <h1>The game has not started yet</h1>
-            <p className="dim">This page joins by itself when the GM starts the session. You can leave it open.</p>
-            <p className="faint small">If the GM says the session is already running, this link is out of date: ask for the current one.</p>
-          </div>
-        )}
         {hint && <div className="hint">{hint}</div>}
       </main>
 

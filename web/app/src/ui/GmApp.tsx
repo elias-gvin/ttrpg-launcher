@@ -14,7 +14,19 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null };
+type Live = { gameId: string; joined: JoinResult | null; startedAt?: number };
+
+// A reload of the GM's page must not end the game (GM, 2026-12-17): this tab remembers
+// which session is running and since when, and goes back into it.
+const LIVE_KEY = 'table.gm.live';
+function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table' } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LIVE_KEY) ?? 'null');
+    return v && typeof v.gameId === 'string' && typeof v.startedAt === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 export function GmApp() {
   const f = useRef(flags()).current;
@@ -38,7 +50,16 @@ export function GmApp() {
   useEffect(() => {
     if (!store) return;
     setLoaded(false);
-    store.listGames().then((list) => { setGames(list); setLoaded(true); }).catch((e: Error) => setError(e.message));
+    store.listGames().then((list) => {
+      setGames(list);
+      const was = rememberedLive();
+      if (was && list.some((g) => g.id === was.gameId)) {
+        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt });
+        setCurrentId(was.gameId);
+        setView(was.view === 'table' ? 'table' : 'settings');
+      }
+      setLoaded(true);
+    }).catch((e: Error) => setError(e.message));
   }, [store]);
 
   useEffect(() => {
@@ -71,6 +92,13 @@ export function GmApp() {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
+
+  useEffect(() => {
+    if (!live || !session || session.startedAt === null) return;
+    try {
+      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view }));
+    } catch { /* the reload then simply starts fresh */ }
+  }, [live, session, view]);
 
   // Game settings changed while the table is open: let the session re-check everyone.
   useEffect(() => {
@@ -131,6 +159,7 @@ export function GmApp() {
   };
 
   const sessionOver = () => {
+    sessionStorage.removeItem(LIVE_KEY);
     setLive(null);
     setSession(null);
     setView('settings');
@@ -149,6 +178,7 @@ export function GmApp() {
               gm={gmSide}
               topSlot={switcher}
               onSession={setSession}
+              startedAt={live.startedAt}
               onLeft={sessionOver}
             />
           ) : (
@@ -165,7 +195,7 @@ export function GmApp() {
                 action="open the table"
                 onJoin={(joined) => {
                   if (joined.name !== (liveGame.gmName ?? '')) void save({ ...liveGame, gmName: joined.name });
-                  setLive({ gameId: liveGame.id, joined });
+                  setLive({ gameId: liveGame.id, joined, startedAt: live.startedAt });
                 }}
               />
             </div>

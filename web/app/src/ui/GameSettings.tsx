@@ -70,7 +70,7 @@ export function GameSettings(p: Props) {
         <span className="grow" />
         {game && (
           <div className="switch" role="tablist">
-            <button role="tab" aria-selected={false} data-act="open-table" disabled={otherLive} title={otherLive ? 'End the session of the other game first' : undefined} onClick={p.onOpenTable}>🎲 Table</button>
+            <button role="tab" aria-selected={false} data-act="open-table" disabled={!liveHere} title={liveHere ? undefined : 'Press Start session first'} onClick={p.onOpenTable}>🎲 Table</button>
             <button role="tab" aria-selected className="on">⚙ Game settings</button>
           </div>
         )}
@@ -194,17 +194,7 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
   return (
     <section className="rowbox start" data-section="start">
       <span className="label">🎭 YOU, THE GM</span>
-      <button
-        type="button"
-        className="avatar-btn"
-        data-act="gm-avatar"
-        disabled={p.readOnly}
-        title="Your picture for when the camera is off. Click to choose."
-        onClick={() => void pickAvatar().then((a) => { if (a) void p.onSave({ ...p.game, gmAvatar: a }); })}
-      >
-        <Avatar name={name} image={p.game.gmAvatar} />
-      </button>
-      {p.game.gmAvatar && !p.readOnly && <button className="quiet dimmed" title="Remove the picture" onClick={() => void p.onSave({ ...p.game, gmAvatar: undefined })}>✕</button>}
+      <Avatar name={name} image={p.game.gmAvatar} />
       <input
         className="gm-name"
         key={name}
@@ -219,7 +209,16 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
           else e.target.value = name;
         }}
       />
-      <span className="faint small grow">
+      {/* Same wording and buttons as on a player's join screen, so both sides look alike. */}
+      {!p.readOnly && (
+        <span className="avatar-pick small dim">
+          Picture when your camera is off
+          <button type="button" className="quiet" data-act="gm-avatar" onClick={() => void pickAvatar().then((a) => { if (a) void p.onSave({ ...p.game, gmAvatar: a }); })}>{p.game.gmAvatar ? 'Change…' : 'Choose…'}</button>
+          {p.game.gmAvatar && <button type="button" className="quiet dimmed" onClick={() => void p.onSave({ ...p.game, gmAvatar: undefined })}>Remove</button>}
+        </span>
+      )}
+      <span className="grow" />
+      <span className="faint small start-note">
         {p.liveHere ? 'The session is running. A new name or picture shows from the next session.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
       </span>
       <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
@@ -296,7 +295,7 @@ function Players(p: { game: Game; readOnly: boolean; session: Session | null; on
                   {menu === pl.id && (
                     <div className="popover down right">
                       <button className="item" data-act="new-link" onClick={() => { void set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setMenu(null); }}>
-                        ↻ Make a new link (the old one stops working)
+                        ↻ Replace link (the old one stops working)
                       </button>
                       <button className="item danger" data-act="remove-player" onClick={() => { void set(game.players.filter((x) => x.id !== pl.id)); setMenu(null); }}>
                         Remove {pl.name} from the game
@@ -323,6 +322,7 @@ function Players(p: { game: Game; readOnly: boolean; session: Session | null; on
 
 function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
   const { game } = p;
+  const [replaced, setReplaced] = useState<string | null>(null);
   const rows = [
     { id: 'guest', title: '🎟 Guest player link', text: 'For someone not on the player list. They talk and are seen, and their name gets “(Guest)” at the end.' },
     { id: 'watch', title: '👁 Spectator link', text: 'Watch and listen only. Players see how many spectators there are, not who.' },
@@ -330,6 +330,7 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
   return (
     <section data-section="guests">
       <div className="label">SHARED LINKS · one link, several people can use it</div>
+      <p className="dim small">Every guest types their own name and picture. “Replace link” makes a new link and switches the old one off.</p>
       <div className="list">
         {rows.map((row) => {
           const g = game.guestLinks.find((x) => x.id === row.id);
@@ -340,7 +341,13 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
               <span className="faint small grow">{row.text}</span>
               <CopyButton text={guestLink(base(), game, g)} />
               {!p.readOnly && (
-                <button className="quiet dimmed" data-act="new-guest-link" title="The old link stops working; people who came in through it are put out" onClick={() => void p.onSave(newGuestKey(game, row.id))}>↻ New link</button>
+                <button
+                  data-act="new-guest-link"
+                  title="Throws this link away and makes a new one. Use it when the link reached someone it should not have. The old link stops working at once."
+                  onClick={() => { void p.onSave(newGuestKey(game, row.id)); setReplaced(row.id); setTimeout(() => setReplaced(null), 2500); }}
+                >
+                  {replaced === row.id ? 'Replaced ✓ copy it again' : '↻ Replace link'}
+                </button>
               )}
             </div>
           );

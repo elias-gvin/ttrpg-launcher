@@ -42,7 +42,7 @@ Ways in, besides the GM's own page:
 
 A page shows its link to the GM's page only; the GM's page checks it against the game and
 sends everyone the list of who is in. Pages show the GM and the people on that list,
-nobody else. "Make a new link" / "New link" changes one key, "Remove from session" blocks
+nobody else. "Replace link" changes one key, "Remove from session" blocks
 that ID until the table is opened again, "End session" closes the table for everyone.
 Nobody new can be let in while the GM's page is away.
 
@@ -51,7 +51,7 @@ which the room's address on the signalling server is derived. **Reset all links*
 new secret and new keys for everyone; during a game it ends the session first. This is
 the hard stop, also against someone who writes their own client. Short of that reset, the
 checks above are not encryption. A removed guest can come back through the guest link in
-a new tab, so give the guest link a "New link" too.
+a new tab, so replace the guest link too.
 
 The name a player types on the join screen wins over the name the GM gave them, and is
 saved back into the game.
