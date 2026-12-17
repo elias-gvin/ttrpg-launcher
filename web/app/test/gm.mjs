@@ -334,6 +334,11 @@ try {
       await showSettings();
       await until('End session button in settings', () => has(gm, '[data-act=end-session]'), 10000);
       if (await has(gm, '[data-act=start-session]')) throw new Error('Start session is shown while the session runs');
+      if (!(await has(gm, '[data-act=go-table]'))) throw new Error('no Go to the table button beside End session');
+      await click(gm, '[data-act=go-table]');
+      await until('Go to the table shows the table again', () => has(gm, '.table[data-status=connected]'), 10000);
+      await showSettings();
+      await until('End session button in settings again', () => has(gm, '[data-act=end-session]'), 10000);
       await click(gm, '[data-act=end-session]');
       await sleep(1000);
       if ((await left(bob3)) === 'ended') throw new Error('the session ended before the confirmation');

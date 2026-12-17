@@ -73,6 +73,7 @@ export function Chat({ session, me, watch }: Props) {
   };
 
   const can = session.canSay;
+  const blind = /^\/br(\s|$)/i.test(text);
 
   // Typing "/" lists the commands; once a roll command is there, the dice notation.
   const word = /^\/\S*$/.test(text) ? text.toLowerCase() : null;
@@ -139,7 +140,15 @@ export function Chat({ session, me, watch }: Props) {
         <div className="chat-foot dim small">👁 Spectators can read the chat, not write in it.</div>
       ) : (
         <form className="chat-foot" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <label className="chat-to">
+          {/* A blind roll is for the GM's eyes whatever "To" says; say so instead of
+              silently ignoring the choice (GM, 2026-12-17: "it's not obvious"). */}
+          {blind && (
+            <div className="chat-to blind" data-chat-blind>
+              <span className="dim small">To</span>
+              <span className="chat-blind">🔒 {isGm ? 'Secret roll: only you see the result' : 'Blind roll: only the GM sees the result'}</span>
+            </div>
+          )}
+          <label className="chat-to" hidden={blind}>
             <span className="dim small">To</span>
             <select data-chat-to value={to} onChange={(e) => setTo(e.target.value)} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
@@ -170,7 +179,7 @@ export function Chat({ session, me, watch }: Props) {
               value={text}
               maxLength={MAX_TEXT}
               disabled={!can}
-              placeholder={!can ? 'The chat works when the GM is connected' : toName ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
+              placeholder={!can ? 'The chat works when the GM is connected' : toName && !blind ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"

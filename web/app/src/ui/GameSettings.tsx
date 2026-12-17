@@ -223,16 +223,19 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
       )}
       <span className="grow" />
       <span className="faint small start-note">
-        {p.liveHere ? 'The session is running; the Table tab above takes you back to it. A new name or picture shows to everyone at once.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
+        {p.liveHere ? 'The session is running. A new name or picture shows to everyone at once.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
       </span>
-      {/* While the session runs, the Table tab above goes back to it; this place is for
-          ending it (GM, 2026-12-17: "Back to the table" here should be "End game"). */}
+      {/* While the session runs: both the way back to the table and the way to end it
+          (GM, 2026-12-17: "I have a button to end the game, but not the button to jump there. I'd prefer having 2"). */}
       {!p.liveHere ? (
         <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
           ▶ Start session
         </button>
       ) : !asking ? (
-        <button className="danger-btn start-btn" data-act="end-session" onClick={() => setAsking(true)}>■ End session…</button>
+        <span className="end-ask">
+          <button className="primary start-btn" data-act="go-table" onClick={p.onStart}>🎲 Go to the table</button>
+          <button className="danger-btn start-btn" data-act="end-session" onClick={() => setAsking(true)}>■ End session…</button>
+        </span>
       ) : (
         <span className="end-ask">
           <span className="small">End the session for everyone?</span>

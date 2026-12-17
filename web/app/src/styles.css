@@ -231,3 +231,5 @@ body.resizing { cursor: col-resize; user-select: none; }
 .chat-offers.dice > div:not(.dim) { padding: 3px 8px; }
 .end-ask { display: flex; align-items: center; gap: 8px; }
 .danger-btn.start-btn { padding: 10px 22px; border-radius: 8px; }
+.chat-to[hidden] { display: none; }
+.chat-blind { flex: 1; padding: 4px 8px; border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 13px; color: var(--accent); }

@@ -194,6 +194,13 @@ Chat with the "To" chip (everyone or one person); `/r` and `/br` with the dice n
 | The GM's name and picture, changed in Game settings **during** a session, show to everyone at once | GM, 2026-12-17: "when I am updating my image or name, it's not updated right away during the game". Until then it applied from the next session, which looked like the change was lost. Messages already in the chat keep the name they were sent under, like any chat. |
 | Messages changed the protocol number to 3 | Pages still on the old version show "someone uses a newer version, reload" instead of silently missing the chat. |
 
+**From the GM's try on 2026-12-17 (evening), written down before any change:**
+
+| What the GM said | What follows, and why |
+|---|---|
+| "In Game settings when I started the game, I have a button to end the game, but not the button to jump there. I'd prefer having 2." | While the session runs, the "You, the GM" row gets **both**: "🎲 Go to the table" and "■ End session…". *Why:* the afternoon's change swapped one for the other on the grounds that the Table tab at the top already goes back; in use the GM looks for the way back where Start was pressed, not in the top corner. The Table tab stays too. Going to the table is the main button; ending is the quieter, red one beside it, and still asks first. |
+| "When I am doing the roll, it goes to the person that I chose. But when I do /br it goes only to the GM, independent of whom you chose. I think it's not obvious and should either behave differently, or have some explicit marking (don't know which)." | **Decided for now by Claude, open to change: explicit marking.** As soon as `/br` is typed, the "To" chip is replaced by a fixed label: for a player "Blind roll: only the GM sees the result", for the GM "Secret roll: only you see the result"; the choice made in "To" comes back when the command is gone. *Why marking and not different behaviour:* a blind roll is defined by who sees the result (the GM alone), so "To" has nothing to choose there. The other behaviour would be "`/br` with To = Ann means Ann and the GM see it", which is the same as a private `/r` to Ann plus the GM looking over her shoulder, a new kind of roll with nobody asking for it. If the GM later wants "show this roll only to Ann", a private `/r` already does it. |
+
 Not in M3, on purpose: the GM's "show me private messages" setting, turning the log off, `/w` and `/gm` commands, 3D dice, roll buttons.
 
 ### M4 · Screen share, layout, settings panel (items 4, 6)

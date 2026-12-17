@@ -217,6 +217,9 @@ try {
   });
 
   await check('a blind roll: only the GM sees the result, until the GM reveals it', async () => {
+    await fill(ann, '[data-chat-input]', '/br d20');
+    await until('the blind roll label', () => has(ann, '[data-chat-blind]'), 5000);
+    if (!(await ann.evaluate(() => document.querySelector('[data-chat-to]').closest('label').hidden))) throw new Error('the To chooser is shown for a blind roll');
     await say(ann, '/br d20');
     await until('the GM sees the result', async () => (await chat(gm)).some((x) => x.kind === 'roll' && x.from === 'Ann' && x.total !== null), 15000);
     for (const p of [ann, bob, eye]) {
