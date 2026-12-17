@@ -182,3 +182,68 @@ Spoken in Russian and transcribed by the phone, so a few words came out garbled;
     - *Why (from the GM's words):* nobody at the table should drop out of sight because a panel was resized or the screen is small.
     - *Relates to:* PRD §7.13a (switchable table layouts), item 47 (layouts), M4 (layout and settings panel), the resizable chat built on 2026-12-17, the speaking outline of v1.1 (the "speaker big" option needs to know who speaks).
     - *Against item 61 (Claude's remark):* one rule, "the tiles always fit the space that is left", applied everywhere (chat wide or narrow, big screen or phone), is more consistent than a separate layout per situation; the listed options then are only where the tiles sit relative to the board, not different behaviours.
+
+## K. Decided on 2026-12-17, 22:37: music comes from one "music device", titles through MPRIS, a tab as fallback
+
+75. **Decision (GM).** Asked whether the three music sources discussed (the app's own file player, a shared Chrome tab, an input device) can be unified "через этот самый MPRIS" (through MPRIS), the GM accepted the proposal that came back with "оке, го, и вкладку, как фоллбек" (ok, go, and the tab as a fallback).
+    - **What it means, for "what players hear as music":**
+      1. **The app does not play music itself.** The GM plays music in whatever player they like: VLC for their own files, Spotify, YouTube Music in Chrome.
+      2. **Sound: one input.** The GM routes that player to a virtual audio device, a PipeWire sink (for example "TTRPG Music"), and the app takes that device as its one music input and sends it to the players. Setting up the sink is a one-time step that could be automated, for example by the launcher.
+      3. **Title, artist and cover: MPRIS.** A small optional helper on the GM's machine reads what is playing through MPRIS (the standard Linux players speak) and the GM's page reaches it over a WebSocket on localhost. The bar at the top then shows the title and cover for any player.
+      4. **Controls come with it.** MPRIS can also play, pause and skip, so the GM's page can offer those buttons for any player.
+      5. **Fallback: a shared Chrome tab,** which needs nothing installed (for a GM on a machine without the helper). The title is then typed, or the bar just says "Music from a tab".
+      6. **Linux first.** macOS and Windows have their own equivalents (Now Playing, SMTC) and come later; until then those machines use the tab.
+    - **Why:**
+      1. *Consistency (item 61).* One path instead of three: one input for the sound, one source for the title, the same for every player program. This is the "just pick a source for audio, whatever it is" the GM sketched in item 55.
+      2. *It answers the GM's own doubt* from item 55 ("I don't know how to reliably parse song names"): nothing is parsed; the player program itself reports the title.
+      3. *MPRIS is common to Linux players:* VLC, Spotify, Chrome and others expose it. YouTube Music has no official Linux app, but Chrome or its installed web app and th-ch/youtube-music expose MPRIS.
+      4. *Don't reinvent the wheel* (principle of 2026-12-13): playing local files well is what VLC already does.
+      5. *A plain input device alone carries no title*, which is why the helper is there; it stays optional so the app still works without it.
+    - **What it drops:** the app's own file player (item 53's "audio tracks as game files that the app plays", and the "music the app plays itself" proposal of 2026-12-16). Files on disk are simply played in VLC.
+    - **What it settles:** item 63 (how to get titles), the music half of item 55, item 38 ("one music source").
+    - **Costs, accepted:** a helper to install and a sink to set up once; Linux only at first.
+    - **Not changed:** this is documentation only. Music is still v1.2 in the plan (after v1 and v1.1), and v1.2 as written in V1-SCOPE ("music from a browser tab") becomes the fallback path; V1-SCOPE and DEV-PLAN M7 need rewriting to match when v1.2 is planned in detail.
+    - **To verify before building** (Claude's notes): that a page can pick the PipeWire sink's monitor as an input in Chromium without echo processing spoiling the music; that a page served over HTTPS may open a WebSocket to localhost in current browsers; which MPRIS fields each player really fills (cover art differs).
+
+## L. Decided for now on 2026-12-17, 22:39: a session has no settings or files of its own
+
+76. **Decision (GM), "for now":** "да, го таким макаром пока" (yes, let's go this way for now), in answer to this proposal:
+    - **The game is the only place for settings and files:** boards, pictures, players, theme.
+    - **A session is just one evening:** a start and an end, a log, and maybe a title for the evening (for example "Chapter 3: The Crypt"). It has no settings and no files of its own.
+    - **A different set of settings?** Make another game, possibly as a copy of an existing one.
+    - **Why:**
+      1. *The GM's own weighing* (item 57): sessions with their own settings bring "less value than complexity (suddenly you need session management and separate file storage for each session ... what if you want to share multiple resources between sessions)".
+      2. *Consistency (item 61):* one place to look for any setting or file, instead of "is this in the game or in the session".
+      3. *Nothing to change:* the app already works this way. A session in the code is one opening of the table with its own log file.
+    - **What it settles:** item 57; the open "Session" block of PRD §5.10 (sessions with their own board files and settings); the per-session override of the log switch proposed in PRD §5.10 goes away with it, so item 69's checkbox is per game only.
+    - **"For now":** the GM left the door open. If per-evening material is missed later, the first thing to try is the evening's title and the log, not per-session storage.
+    - **Not built and not decided:** the evening's title ("maybe"); copying a game.
+
+## M. The GM's model for notes and files, 2026-12-17, 22:48 (decided in outline: "чёт такое", something like this)
+
+77. **The model, in the GM's words:** "Кароч. Сделаем проще. У каждого игрока есть свой список файлов. У мастера тоже есть свой список файлов. Мастер видит списки файлов игроков. Может через файловую систему отредактировать список файлов игроков (т.е. не через эту аппку). Игроки могут сохранять и редактировать через аппку только свои файлы. Мастер только свои (через аппку). Игроки могут создавать/редактировать .md файлы. И сохранять/просматривать изображения. У мастера список файлов чуть более широкий: музыка, Excalidraw файлы, изображения, .md записи. Чёт такое."
+    - **In short:**
+      1. **Every player has their own list of files; the GM has their own list too.**
+      2. **In the app, everyone edits only their own files.** Players theirs, the GM theirs.
+      3. **The GM sees the players' file lists.** To change a player's files the GM goes through the file system (the game's folder on disk), not through the app.
+      4. **Players' files:** `.md` notes they create and edit, and images they save and view.
+      5. **The GM's files, a wider set:** music, Excalidraw files, images, `.md` notes.
+    - **What came before it** (the same evening, replaced by this): one Markdown file per player holding sheet and notes together; then a folder per player with `sheet.md` plus notes. The GM's answer to the first was "я хочу дать игрокам возможность создавать свои файлы с записками" (I want players to be able to create their own note files), and to the second this simpler model.
+    - **Why (from the GM's words and the evening's discussion):** "сделаем проще", make it simpler. One rule for everybody, "you edit what is yours", with no finer permissions, no templates and no simultaneous editing; that was the "nightmare" of item 56. The GM needing the file system to touch a player's files keeps the app free of a second, privileged editing path. It fits item 61: players and the GM have the same thing (a list of files), differing only in which kinds of file it may hold.
+    - **How it sits with other decisions:** files belong to the game, not to a session (item 76); a player's files are part of "me in this game" (item 60, group 2); they are stored on the GM's side in the game's folder, which is what "the GM can edit them through the file system" implies, so players should be told their notes live with the GM, as the chat already says about its log.
+    - **Two answers from the GM, 22:50:**
+      - *Can the GM open and read a player's file in the app, without editing?* "Пусть будет да" (let it be yes). So **the GM reads players' files in the app, read-only**; editing them still goes through the file system. *Why it fits:* the files are on the GM's disk anyway, so hiding them in the app would be politeness, not privacy; showing them is the honest version, and players are told their notes live with the GM.
+      - *Music in the GM's list, given that the app does not play music (item 75): does a click open the track in an external player such as VLC, which then goes out through the music device?* "Тип да" (kind of, yes). So **a music file in the GM's list is opened in the GM's own player**, and reaches the players the same way as any other music. *Why it fits:* one path for music stays one path. *To check when building:* a web page cannot start a desktop program by itself, so this probably goes through the same local helper that reads MPRIS (item 75), or the launcher.
+    - **A third answer, 22:50:** *Is a character sheet simply one of the player's notes (for example a `sheet.md` the GM puts there when the player is created), with no special logic?* "Да." So **a character sheet is just one of the player's `.md` files.** *Why:* the fewest kinds of thing. It replaces the separate sheet feature of PRD §7.11a (templates per game, GM notes per character) with "a note like any other"; the GM uses no fixed game system, so a free Markdown file was the format anyway.
+    - **Open:**
+      - How a player's images are sent and how big they may be (the same question as for images in chat, item 68).
+
+## N. Decided on 2026-12-17, 22:51: no plugin system now; features are modules the GM switches on and off
+
+78. **Decision (GM):** "последнее не уверен. Но вообще, да. Го так" (not sure about the last point. But overall, yes. Let's go this way), in answer to a four-point proposal:
+    1. **No plugin system now.** *Why:* the GM's own point in item 59: a plugin system does not take complexity out of the core, it adds its own (installing, versions, trust, sharing), and the complexities that worry the GM are complexities of the core.
+    2. **Inside the code, each feature is a separate module with a clear boundary** (dice, board, files, music), **and the GM can switch each one on or off in the game's settings.** To the person using the app these are the "plugins"; there is no outside API. *Why:* it keeps the flexibility the GM asked for ("simple, yet flexible and extensible") at the cost of one switch per feature, and clear boundaries are what a later plugin API would need anyway. It fits item 61: every feature is switched in the same place in the same way.
+    3. **Outside (community) plugins open later, once there are two or three real cases** (reverb, LLM). *Why:* real cases show what a plugin actually needs; an API invented ahead of them is almost always the wrong one.
+    4. **NOT decided, the GM is "not sure":** that when plugins do open, they are installed only on the GM's side, in the workspace folder, and players get their effect through the GM (for example the GM applies a reverb to the sound), with nothing installed on a player's machine. Kept as a leaning, to revisit when point 3 comes up. *For it:* players stay "open a link and play"; one place to install and trust. *Against it, to weigh then:* an effect on a player's own voice has to run on that player's page (item 54), so "through the GM" would mean the GM's page sends the effect's settings and each page applies a built-in effect, which is not a plugin running at the player's side but does limit what a plugin can do.
+    - **What it settles:** item 59 and the plugin part of item 54; the three tiers of PRD §5.11 (core, core plugins, community plugins) become: core, plus built-in modules with a switch, with community plugins postponed. The "Plugins" page of the mockups (board 8) becomes the list of module switches in Game settings.
+    - **Open besides point 4:** which features get a switch and which are always on (chat and the call itself are likely always on).
