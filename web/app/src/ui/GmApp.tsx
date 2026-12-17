@@ -231,6 +231,11 @@ export function GmApp() {
             setCurrentId(null);
           }}
           onOpenTable={openTable}
+          onEndSession={() => {
+            // Before the table has opened there is no session to end yet, only the wish to start one.
+            if (session) void session.end();
+            else sessionOver();
+          }}
           onResetLinks={async (game) => {
             // The open table sits in the room of the old secret, and everyone at it holds
             // an old link, so a reset during a game ends the session first.

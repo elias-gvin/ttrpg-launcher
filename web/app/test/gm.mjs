@@ -289,7 +289,7 @@ try {
   });
 
   await check('the GM removes a player from the session; their link stays out until the next session', async () => {
-    await click(gm, '.table .switch button:nth-child(1)').catch(() => showTable());
+    await click(gm, '.table .switch button:nth-child(1)').catch(() => click(gm, '[data-act=open-table]'));
     const tile = await gm.evaluateHandle(() => [...document.querySelectorAll('.tile')].find((t) => t.querySelector('.nameplate')?.textContent.includes('Ann')));
     await tile.evaluate((t) => t.querySelector('.tile-menu').click());
     await tile.evaluate((t) => [...t.querySelectorAll('.popover .item')].find((b) => b.textContent.includes('Remove from session')).click());
@@ -309,6 +309,25 @@ try {
     await until('GM is back on Game settings', () => has(gm, '[data-section=players]'), 10000);
     if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed');
     return ms + ' ms';
+  });
+
+  await check('End session in Game settings asks first, then ends the session for everyone', async () => {
+    await showTable();
+    await until('GM is at the table again', () => has(gm, '.table[data-status=connected]'), 60000);
+    const bob3 = await open('bob3', test(bobLink));
+    try {
+      await until('Bob is let in to the new session', async () => (await phase(bob3)) === 'in', 90000);
+      await showSettings();
+      await until('End session button in settings', () => has(gm, '[data-act=end-session]'), 10000);
+      if (await has(gm, '[data-act=start-session]')) throw new Error('Start session is shown while the session runs');
+      await click(gm, '[data-act=end-session]');
+      await sleep(1000);
+      if ((await left(bob3)) === 'ended') throw new Error('the session ended before the confirmation');
+      await click(gm, '[data-act=end-session-yes]');
+      const ms = await until('Bob sees the session ended', async () => (await left(bob3)) === 'ended', 10000);
+      await until('GM shows Start session again', () => has(gm, '[data-act=start-session]'), 10000);
+      return ms + ' ms';
+    } finally { await bob3.close(); }
   });
 
   await check('after a reload the game, its players and their links are still there', async () => {
@@ -354,6 +373,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 20;
+const TOTAL = 21;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

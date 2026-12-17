@@ -24,6 +24,8 @@ interface Props {
   onRemove: (game: Game) => Promise<void>;
   onChangeFolder: () => Promise<void>;
   onOpenTable: () => void;
+  /** Ends the running session for everyone. */
+  onEndSession: () => void;
   onResetLinks: (game: Game) => Promise<void>;
 }
 
@@ -126,7 +128,7 @@ export function GameSettings(p: Props) {
 
         {game && !creating && (
           <>
-            <Start game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} otherLive={otherLive} onSave={p.onSave} onStart={p.onOpenTable} />
+            <Start game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} otherLive={otherLive} onSave={p.onSave} onStart={p.onOpenTable} onEnd={p.onEndSession} />
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
@@ -190,8 +192,9 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
 }
 
 /** The GM's name in this game and the one button that opens the table. */
-function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; otherLive: boolean; onSave: (g: Game) => Promise<void>; onStart: () => void }) {
+function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; otherLive: boolean; onSave: (g: Game) => Promise<void>; onStart: () => void; onEnd: () => void }) {
   const name = p.game.gmName || p.fallbackName;
+  const [asking, setAsking] = useState(false);
   return (
     <section className="rowbox start" data-section="start">
       <span className="label">🎭 YOU, THE GM</span>
@@ -220,11 +223,23 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
       )}
       <span className="grow" />
       <span className="faint small start-note">
-        {p.liveHere ? 'The session is running. A new name or picture shows from the next session.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
+        {p.liveHere ? 'The session is running; the Table tab above takes you back to it. A new name or picture shows from the next session.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
       </span>
-      <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
-        {p.liveHere ? '🎲 Back to the table' : '▶ Start session'}
-      </button>
+      {/* While the session runs, the Table tab above goes back to it; this place is for
+          ending it (GM, 2026-12-17: "Back to the table" here should be "End game"). */}
+      {!p.liveHere ? (
+        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
+          ▶ Start session
+        </button>
+      ) : !asking ? (
+        <button className="danger-btn start-btn" data-act="end-session" onClick={() => setAsking(true)}>■ End session…</button>
+      ) : (
+        <span className="end-ask">
+          <span className="small">End the session for everyone?</span>
+          <button onClick={() => setAsking(false)}>Cancel</button>
+          <button className="danger-btn solid" data-act="end-session-yes" onClick={() => { setAsking(false); p.onEnd(); }}>End session</button>
+        </span>
+      )}
     </section>
   );
 }
