@@ -76,6 +76,8 @@ export class Session {
   constructor(private readonly opts: SessionOptions) {
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
+    this.selfName = opts.name;
+    this.selfAvatar = opts.avatar;
     if (opts.gm) {
       this.startedAt = opts.startedAt ?? Date.now();
       this.gmName = opts.name;
@@ -252,6 +254,24 @@ export class Session {
     const me = this.opts.id;
     const items = this.chat.filter((it) => !it.error).flatMap((it) => viewFor(it, id, me) ?? []);
     this.sendItems(items.slice(-HISTORY), id);
+  }
+
+  /** How this page shows itself: the GM can change both in Game settings while the table is open. */
+  selfName: string;
+  selfAvatar: string | undefined;
+
+  /**
+   * GM: the name or picture was changed in Game settings during the session. Everyone
+   * sees it at once (GM, 2026-12-17); messages already in the chat keep the old name.
+   */
+  setProfile(name: string, avatar: string | undefined): void {
+    if (!this.opts.gm || (name === this.selfName && avatar === this.selfAvatar)) return;
+    this.selfName = name;
+    this.selfAvatar = avatar;
+    this.gmName = name;
+    this.room.setProfile(name, avatar);
+    this.sendRoster();
+    this.emit();
   }
 
   // --- GM actions ---

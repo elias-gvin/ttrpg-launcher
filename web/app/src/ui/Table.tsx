@@ -202,7 +202,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       )}
 
       <main className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {!watch && <Tile id={id} name={joined.name} avatar={joined.avatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
+        {!watch && <Tile id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
         {peers.map((p) => (
           <Tile
             key={p.id}

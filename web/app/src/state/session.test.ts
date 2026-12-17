@@ -34,6 +34,7 @@ vi.mock('../rtc/room', () => {
         other.onChange();
       }
     }
+    setProfile(name: string) { this.opts.name = name; }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -167,6 +168,17 @@ describe('chat through the GM', () => {
     expect(late.phase).toBe('in');
     expect(texts(late)).toEqual(['one']);
     expect(texts(t.gm)).toEqual(['one', 'for the GM']);
+  });
+
+  it('a new GM name during the session reaches everyone at once and is used for new messages', async () => {
+    const t = await table();
+    t.gm.setProfile('Morgana', undefined);
+    await settle();
+    expect(t.a.gmName).toBe('Morgana');
+    expect(t.gm.selfName).toBe('Morgana');
+    t.gm.say({ kind: 'text', text: 'as the new me' });
+    await settle();
+    expect(t.b.chatView()[0].name).toBe('Morgana');
   });
 
   it('a GM page that comes back with the history from the log passes it on', async () => {

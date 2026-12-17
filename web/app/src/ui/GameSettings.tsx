@@ -223,7 +223,7 @@ function Start(p: { game: Game; fallbackName: string; readOnly: boolean; liveHer
       )}
       <span className="grow" />
       <span className="faint small start-note">
-        {p.liveHere ? 'The session is running; the Table tab above takes you back to it. A new name or picture shows from the next session.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
+        {p.liveHere ? 'The session is running; the Table tab above takes you back to it. A new name or picture shows to everyone at once.' : 'Until you start, players, guests and spectators see “The game has not started yet”.'}
       </span>
       {/* While the session runs, the Table tab above goes back to it; this place is for
           ending it (GM, 2026-12-17: "Back to the table" here should be "End game"). */}

@@ -122,6 +122,14 @@ export class Room {
     return make<MediaMsg>(this.opts.id, { t: 'media', ...this.media, name: this.opts.name, avatar: this.opts.avatar });
   }
 
+  /** This page's name or picture changed during the call: tell everyone at once. */
+  setProfile(name: string, avatar: string | undefined): void {
+    if (name === this.opts.name && avatar === this.opts.avatar) return;
+    this.opts.name = name;
+    this.opts.avatar = avatar;
+    this.send(this.mediaMsg());
+  }
+
   /** To everyone, or to one connection. Goes over peer-to-peer data channels only. */
   send(msg: Msg, uuid?: string): void {
     try {

@@ -111,6 +111,14 @@ export function GmApp() {
     session?.recheck();
   }, [games, session]);
 
+  // The GM's name or picture changed while the table is open: show it to everyone now.
+  const liveNow = live ? games.find((g) => g.id === live.gameId) : undefined;
+  const liveName = liveNow?.gmName;
+  const liveAvatar = liveNow?.gmAvatar;
+  useEffect(() => {
+    if (session && liveName) session.setProfile(liveName, liveAvatar);
+  }, [session, liveName, liveAvatar]);
+
   if (error && !store) return <Gate title="Something went wrong" text={error} />;
   if (!opened || (store && !loaded)) return <Gate title="Loading…" />;
 

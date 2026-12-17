@@ -217,6 +217,20 @@ try {
     if (!(await sees(ann, 'Master'))) throw new Error('Ann lost the GM while the GM looked at settings');
   });
 
+  await check('a new GM name in Game settings reaches the players at once, without a reload', async () => {
+    const rename = async (v) => {
+      await fill(gm, 'input.gm-name', v);
+      await gm.evaluate(() => document.querySelector('input.gm-name').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    };
+    if (await sees(ann, 'Keeper', false)) throw new Error('Ann sees the new name before it was set');
+    await rename('Keeper');
+    const ms = await until('Ann sees the GM as Keeper', () => sees(ann, 'Keeper'), 5000);
+    // Back to the old name: the later checks look for it.
+    await rename('Master');
+    await until('Ann sees the GM as Master again', () => sees(ann, 'Master'), 5000);
+    return 'seen after ' + ms + ' ms';
+  });
+
   await check('making a new link puts the old link out; the new link works', async () => {
     await click(gm, '[data-player="Bob"] [aria-label="More for Bob"]');
     await click(gm, '[data-player="Bob"] [data-act=new-link]');
@@ -373,6 +387,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 21;
+const TOTAL = 22;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
