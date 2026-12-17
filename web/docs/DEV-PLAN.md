@@ -188,6 +188,8 @@ Chat with the "To" chip (everyone or one person); `/r` and `/br` with the dice n
 | The chat sits in a panel on the right with an **icon rail** beside it; clicking 💬 hides or shows the panel; a hidden chat shows a count of new messages | UI.md §2c (rail decided 2026-12-15). Settings joins the rail in M4. The panel is open by default so nobody has to find it; whether it is open is remembered per browser. |
 | Web addresses in messages are clickable; nothing else in a message is interpreted | Sharing a link is the common case; rendering anything more (HTML, Markdown) would let one page change what another shows. |
 | Dice that cannot be read give a note to the sender only, not stored | Nobody else needs to see a typo. |
+| Typing `/` opens a small list of the commands above the input (arrows, Tab or Enter to take one); after `/r ` it shows the dice notation with examples | GM, 2026-12-17: "I don't see any suggestions when I type /". A slash that offers nothing looks broken, and nobody remembers `4d6kh3`. The list goes away once the first die is typed, so it does not cover the chat. |
+| The chat's left edge can be dragged (260 px up to 60% of the window; double-click for the usual width); the width is remembered per browser | GM, 2026-12-17: "I can't increase the size of the chat". UI.md §2c already said the panel is resizable. Per browser because screens differ between the GM's and each player's machine. |
 | Messages changed the protocol number to 3 | Pages still on the old version show "someone uses a newer version, reload" instead of silently missing the chat. |
 
 Not in M3, on purpose: the GM's "show me private messages" setting, turning the log off, `/w` and `/gm` commands, 3D dice, roll buttons.

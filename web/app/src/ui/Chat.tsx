@@ -10,6 +10,25 @@ interface Props {
   watch: boolean;
 }
 
+/** What "/" offers. Shown as soon as the person types a slash (GM, 2026-12-17: "I don't see any suggestions"). */
+const COMMANDS = (isGm: boolean) => [
+  { cmd: '/r', example: '/r 2d6+1', what: 'Roll for everyone' },
+  { cmd: '/br', example: '/br d20', what: isGm ? 'Secret roll: the others see only that you rolled' : 'Blind roll: only the GM sees the result' },
+];
+const DICE_HELP = [
+  ['2d6+1', 'two six-sided dice plus 1'],
+  ['d20', 'one twenty-sided die'],
+  ['4d6kh3', 'keep the highest 3'],
+  ['2d20kl1', 'keep the lowest (disadvantage)'],
+  ['3d6!', 'exploding dice'],
+  ['4dF', 'Fudge dice'],
+];
+const MIN_WIDTH = 260;
+const savedWidth = () => {
+  const n = Number(localStorage.getItem('table.chat.width'));
+  return n >= MIN_WIDTH ? n : 330;
+};
+
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Text with web addresses made clickable. Nothing else is interpreted. */
@@ -24,6 +43,9 @@ export function Chat({ session, me, watch }: Props) {
   const [text, setText] = useState('');
   const [to, setTo] = useState('');
   const [note, setNote] = useState<string>();
+  const [pick, setPick] = useState(0);
+  const [width, setWidth] = useState(savedWidth);
+  const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const isGm = session.isGm;
@@ -51,10 +73,53 @@ export function Chat({ session, me, watch }: Props) {
   };
 
   const can = session.canSay;
+
+  // Typing "/" lists the commands; once a roll command is there, the dice notation.
+  const word = /^\/\S*$/.test(text) ? text.toLowerCase() : null;
+  const offers = word === null ? [] : COMMANDS(isGm).filter((c) => c.cmd.startsWith(word) || word === '/');
+  // Only until the first die is typed, so the list does not sit over the chat while writing.
+  const rolling = /^\/(r|roll|br)\s+$/i.test(text);
+  const choose = (cmd: string) => {
+    setText(cmd + ' ');
+    setPick(0);
+    input.current?.focus();
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (offers.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setPick((pick + (e.key === 'ArrowDown' ? 1 : offers.length - 1)) % offers.length);
+    } else if (e.key === 'Tab' || (e.key === 'Enter' && !offers.some((c) => c.cmd === word))) {
+      e.preventDefault();
+      choose(offers[Math.min(pick, offers.length - 1)].cmd);
+    } else if (e.key === 'Escape') setText('');
+  };
+
+  // The left edge can be dragged to make the chat wider or narrower; the width is kept per browser.
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const from = e.clientX;
+    const was = width;
+    let now = was;
+    const move = (ev: PointerEvent) => {
+      now = Math.round(Math.max(MIN_WIDTH, Math.min(window.innerWidth * 0.6, was + from - ev.clientX)));
+      setWidth(now);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing');
+      localStorage.setItem('table.chat.width', String(now));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    document.body.classList.add('resizing');
+  };
   const toName = people.find((p) => p.id === to)?.name;
 
   return (
-    <aside className="chat" data-chat={items.length}>
+    <aside className="chat" data-chat={items.length} style={{ width }}>
+      <div className="chat-resize" data-act="chat-resize" title="Drag to resize · double-click for the usual width" onPointerDown={startResize} onDoubleClick={() => { setWidth(330); localStorage.removeItem('table.chat.width'); }} />
       <div className="chat-head">
         <b>Chat</b>
         <span className="dim small" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
@@ -82,13 +147,31 @@ export function Chat({ session, me, watch }: Props) {
             </select>
           </label>
           <div className="chat-row">
+            {offers.length > 0 && can && (
+              <div className="chat-offers" data-chat-offers role="listbox">
+                {offers.map((c, i) => (
+                  <button type="button" key={c.cmd} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); choose(c.cmd); }}>
+                    <code>{c.example}</code><span>{c.what}</span>
+                  </button>
+                ))}
+                <div className="dim small">↑ ↓ to choose · Tab or Enter to take it</div>
+              </div>
+            )}
+            {rolling && can && (
+              <div className="chat-offers dice" data-chat-dice>
+                {DICE_HELP.map(([d, what]) => <div key={d}><code>{d}</code><span>{what}</span></div>)}
+                <div className="dim small">Add and multiply as you like: <code>(2d6+3)*2</code></div>
+              </div>
+            )}
             <input
+              ref={input}
+              onKeyDown={onKey}
               data-chat-input
               value={text}
               maxLength={MAX_TEXT}
               disabled={!can}
               placeholder={!can ? 'The chat works when the GM is connected' : toName ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
-              onChange={(e) => { setText(e.target.value); setNote(undefined); }}
+              onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"
             />
@@ -96,7 +179,7 @@ export function Chat({ session, me, watch }: Props) {
           </div>
           {note
             ? <div className="chat-note" data-chat-note>{note}</div>
-            : <div className="dim small"><code>/r 2d6+1</code> rolls for everyone · <code>/br d20</code> {isGm ? 'rolls in secret' : 'is a blind roll: only the GM sees the result'}</div>}
+            : <div className="dim small">Type <code>/</code> for dice rolls.</div>}
         </form>
       )}
     </aside>
