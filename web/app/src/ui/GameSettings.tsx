@@ -84,8 +84,9 @@ export function GameSettings(p: Props) {
         )}
 
         <div className="title-row">
-          <h1>Game settings{game ? ' ·' : ''}</h1>
-          {game && (
+          <h1>{creating ? 'New game' : `Game settings${game ? ' ·' : ''}`}</h1>
+          {/* While a new game is being named, the current one is out of the picture: no picker, no Remove (GM, 2026-12-17). */}
+          {game && !creating && (
             <div className="picker" onClick={(e) => e.stopPropagation()}>
               <button className="picker-btn" data-act="picker" onClick={() => setPicker(!picker)}>{game.name} ▾</button>
               {picker && (
@@ -102,7 +103,7 @@ export function GameSettings(p: Props) {
             </div>
           )}
           <span className="grow" />
-          {game && !readOnly && (
+          {game && !readOnly && !creating && (
             <button className="danger-btn" data-act="remove-game" disabled={liveHere} title={liveHere ? 'End the session first' : undefined} onClick={() => setRemoving(true)}>🗑 Remove game…</button>
           )}
         </div>

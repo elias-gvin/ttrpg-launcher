@@ -129,6 +129,12 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [link.auto, ready]);
 
+  // Joining without a click (the GM's Start session): do not flash the preview form for
+  // the moment the camera takes to open. It appears only when something needs the person.
+  if (link.auto && !problem && (!stream || ready)) {
+    return <div className="center"><div className="dim" data-starting="1">Starting…</div></div>;
+  }
+
   return (
     <div className="center">
       <form className="card join" onSubmit={(e) => { e.preventDefault(); join(); }}>
