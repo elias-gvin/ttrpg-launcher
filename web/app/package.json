@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dice-roller/rpg-dice-roller": "^5.5.4",
     "@vdoninja/sdk": "1.6.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

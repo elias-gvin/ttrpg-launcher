@@ -1,0 +1,300 @@
+// Automated check of M3: the chat, dice rolls and the session log.
+// Needs the built site on http://127.0.0.1:5173 (npm run build && npm run preview)
+// and a Chromium or Chrome on this machine.
+//
+//   node test/chat.mjs
+//   CHROME=/path/to/chromium node test/chat.mjs
+//   node test/chat.mjs --show        with visible windows
+//
+// The GM page uses "store=test": a private folder inside the browser instead of a real
+// folder, because a script cannot click through the browser's folder dialog.
+
+import puppeteer from 'puppeteer-core';
+import { existsSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf('--' + name);
+  return i < 0 ? dflt : process.argv[i + 1] ?? true;
+};
+const SHOW = process.argv.includes('--show');
+const BASE = arg('url', 'http://127.0.0.1:5173/');
+const GAME = 'Auto game ' + Math.random().toString(36).slice(2, 6);
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  for (const name of ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'brave']) {
+    try {
+      const p = execSync('command -v ' + name, { encoding: 'utf8' }).trim();
+      if (p && existsSync(p)) return p;
+    } catch { /* try the next name */ }
+  }
+  throw new Error('No Chromium or Chrome found. Set CHROME=/path/to/browser');
+}
+
+// A 1x1 JPEG, standing in for a picture someone chose.
+const PICTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, fn, timeoutMs = 45000, stepMs = 200) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try { if (await fn()) return Date.now() - t0; } catch { /* not yet */ }
+    await sleep(stepMs);
+  }
+  throw new Error('timed out: ' + what);
+}
+
+const outcome = [];
+let stop = false;
+async function check(title, fn, { needed = false } = {}) {
+  if (stop) return;
+  try {
+    const note = await fn();
+    outcome.push(true);
+    console.log(`PASS  ${title}${note ? '  (' + note + ')' : ''}`);
+  } catch (e) {
+    outcome.push(false);
+    console.log(`FAIL  ${title}  -> ${e.message}`);
+    if (needed) { stop = true; console.log('STOPPED: the other checks need this one'); }
+  }
+}
+
+const browser = await puppeteer.launch({
+  executablePath: findChrome(),
+  headless: !SHOW,
+  args: [
+    '--autoplay-policy=no-user-gesture-required',
+    '--use-fake-ui-for-media-stream',
+    '--no-first-run',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    ...(process.env.NO_SANDBOX ? ['--no-sandbox'] : []),
+  ],
+});
+
+const errors = [];
+const contexts = [];
+/** A page in its own browser profile, like a separate person. */
+async function open(label, url, own = true, prefs = null, tab = null) {
+  const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
+  if (own) contexts.push(ctx);
+  const page = await ctx.newPage();
+  // What this "person" chose earlier in their browser, for example a picture.
+  if (prefs) await page.evaluateOnNewDocument((p) => localStorage.setItem('table.prefs.v1', JSON.stringify(p)), prefs);
+  // What a guest chose earlier in this tab: a shared link keeps it only in sessionStorage.
+  if (tab) await page.evaluateOnNewDocument((t) => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (!h.get('guest')) return;
+    const key = `table.guest.${h.get('room')}.${h.get('guest')}`;
+    sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(key) ?? '{}'), ...t }));
+  }, tab);
+  page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
+  await page.goto(url);
+  return page;
+}
+const click = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) throw new Error('no element ' + s);
+  el.click();
+}, sel);
+/** Types into a React input without needing the tab to be in front. */
+const fill = (page, sel, value) => page.evaluate((s, v) => {
+  const el = document.querySelector(s);
+  if (!el) throw new Error('no element ' + s);
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}, sel, value);
+const submit = (page, sel) => page.evaluate((s) => document.querySelector(s).closest('form').requestSubmit(), sel);
+const has = (page, sel) => page.evaluate((s) => !!document.querySelector(s), sel);
+const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? '', sel);
+const attr = (page, sel, name) => page.evaluate((s, n) => document.querySelector(s)?.getAttribute(n) ?? null, sel, name);
+const tiles = (page) => page.evaluate(() =>
+  [...document.querySelectorAll('.tile:not([data-me])')].map((t) => ({
+    name: t.querySelector('.nameplate')?.textContent ?? '',
+    playing: (() => { const v = t.querySelector('video'); return !!v && v.videoWidth > 0 && !v.paused; })(),
+  })));
+const sees = async (page, name, playing = true) => (await tiles(page)).some((t) => t.name.includes(name) && (!playing || t.playing));
+const phase = (page) => attr(page, '.table', 'data-phase');
+const left = (page) => attr(page, '[data-left]', 'data-left');
+const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
+const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
+const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
+const showTable = () => click(gm, '[data-act=start-session]');
+
+const say = async (page, textToSend, to = '') => {
+  if ((await attr(page, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(page, '[data-act=chat-toggle]');
+  await until('the chat input', () => has(page, '[data-chat-input]:not([disabled])'), 15000);
+  await page.evaluate((name) => {
+    const sel = document.querySelector('[data-chat-to]');
+    const opt = [...sel.options].find((o) => (name ? o.textContent.includes(name) : o.value === ''));
+    if (!opt) throw new Error('nobody called ' + name + ' in the To list');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, opt.value);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }, to);
+  await fill(page, '[data-chat-input]', textToSend);
+  await submit(page, '[data-chat-input]');
+};
+/** The chat as a page shows it: kind, sender, text and the total of a roll. */
+const chat = (page) => page.evaluate(() =>
+  [...document.querySelectorAll('[data-chat-item]')].map((e) => ({
+    kind: e.dataset.chatItem, from: e.dataset.from ?? '', total: e.dataset.total ?? null, text: e.textContent,
+    isPrivate: e.classList.contains('private'),
+  })));
+const shows = async (page, part) => (await chat(page)).some((m) => m.text.includes(part));
+const logText = () => gm.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  let out = '';
+  async function walk(dir) {
+    for await (const [name, h] of dir) {
+      if (h.kind === 'directory') await walk(h);
+      else if (name.endsWith('.jsonl')) out += await (await h.getFile()).text();
+    }
+  }
+  await walk(root);
+  return out;
+});
+
+let gm, ann, bob, eye, gus;
+let guestUrl, watchUrl;
+try {
+  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
+
+  await check('a table with the GM, two players and a spectator; everyone has the chat', async () => {
+    await until('the new game form', () => has(gm, '[data-section=new-game] input'));
+    await fill(gm, '[data-section=new-game] input', GAME);
+    await submit(gm, '[data-section=new-game] input');
+    await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
+    for (const name of ['Ann', 'Bob']) {
+      await fill(gm, '[data-section=players] form input', name);
+      await submit(gm, '[data-section=players] form input');
+      await until(name + ' in the list', () => has(gm, `[data-player="${name}"]`));
+    }
+    const annLink = await playerLinkOf('Ann');
+    const bobLink = await playerLinkOf('Bob');
+    guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
+    watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
+    await showTable();
+    await until('the GM at the table', async () => (await phase(gm)) === 'in', 30000);
+    ann = await open('ann', test(annLink));
+    bob = await open('bob', test(bobLink));
+    eye = await open('eye', test(watchUrl, '&name=Eye'));
+    for (const p of [ann, bob, eye]) await until('a page is let in', async () => (await phase(p)) === 'in');
+    for (const p of [gm, ann, bob, eye]) await until('the chat panel', () => has(p, '[data-chat]'), 10000);
+    await until('Ann can write', () => has(ann, '[data-chat-input]:not([disabled])'), 15000);
+  }, { needed: true });
+
+  await check('a message to everyone reaches the GM, the other player and the spectator, under the right name', async () => {
+    await say(ann, 'hello table');
+    for (const p of [gm, bob, eye, ann]) await until('the message', () => shows(p, 'hello table'), 10000);
+    const m = (await chat(bob)).find((x) => x.text.includes('hello table'));
+    if (m.from !== 'Ann') throw new Error('shown as from ' + m.from);
+  });
+
+  await check('a private message is seen by its two people only; not by the GM, not by the spectator', async () => {
+    await say(ann, 'psst bob', 'Bob');
+    await until('Bob gets it', () => shows(bob, 'psst bob'), 10000);
+    const m = (await chat(bob)).find((x) => x.text.includes('psst bob'));
+    if (!m.isPrivate || !m.text.includes('to you')) throw new Error('not marked as private for Bob');
+    await say(ann, 'after the secret');
+    for (const p of [gm, eye]) {
+      await until('the next message', () => shows(p, 'after the secret'), 10000);
+      if (await shows(p, 'psst bob')) throw new Error('a page that should not see it shows the private message');
+    }
+  });
+
+  await check('an open roll shows the same dice and total to everyone', async () => {
+    await say(bob, '/r 2d6+1');
+    const total = async (p) => (await chat(p)).find((x) => x.kind === 'roll' && x.from === 'Bob')?.total ?? null;
+    for (const p of [gm, ann, bob, eye]) await until('the roll', async () => (await total(p)) !== null, 15000);
+    const all = await Promise.all([gm, ann, bob, eye].map(total));
+    if (new Set(all).size !== 1) throw new Error('totals differ: ' + all.join(', '));
+    const n = Number(all[0]);
+    if (!(n >= 3 && n <= 13)) throw new Error('2d6+1 gave ' + all[0]);
+    return 'rolled ' + all[0];
+  });
+
+  await check('a blind roll: only the GM sees the result, until the GM reveals it', async () => {
+    await say(ann, '/br d20');
+    await until('the GM sees the result', async () => (await chat(gm)).some((x) => x.kind === 'roll' && x.from === 'Ann' && x.total !== null), 15000);
+    for (const p of [ann, bob, eye]) {
+      await until('the others see a blind roll', async () => (await chat(p)).some((x) => x.kind === 'blind' && x.from === 'Ann'), 10000);
+      if ((await chat(p)).some((x) => x.kind === 'roll' && x.from === 'Ann')) throw new Error('a result is shown where it should be hidden');
+    }
+    const total = (await chat(gm)).find((x) => x.kind === 'roll' && x.from === 'Ann').total;
+    await click(gm, '[data-act=reveal]');
+    for (const p of [ann, bob, eye]) {
+      await until('the revealed result', async () => (await chat(p)).some((x) => x.kind === 'roll' && x.from === 'Ann' && x.total === total), 10000);
+    }
+  });
+
+  await check("the GM's secret roll shows the others neither dice nor result", async () => {
+    await say(gm, '/br d20+7');
+    await until('the notice', async () => (await chat(bob)).some((x) => x.kind === 'blind' && x.text.includes('rolled in secret')), 10000);
+    const m = (await chat(bob)).find((x) => x.kind === 'blind' && x.text.includes('rolled in secret'));
+    if (m.text.includes('d20')) throw new Error('the dice are shown');
+  });
+
+  await check('dice that cannot be read are told to the sender only', async () => {
+    await say(bob, '/r 2d6+');
+    await until('the note', async () => (await chat(bob)).some((x) => x.kind === 'error'), 10000);
+    await sleep(800);
+    if ((await chat(ann)).some((x) => x.kind === 'error')) throw new Error('someone else got the note');
+  });
+
+  await check('the spectator reads the chat and has nothing to write with', async () => {
+    if (await has(eye, '[data-chat-input]')) throw new Error('the spectator has an input');
+    if (!(await text(eye, '.chat-foot')).includes('Spectators')) throw new Error('the spectator is not told');
+  });
+
+  await check('with the chat closed, a new message shows a count on the chat button', async () => {
+    await click(bob, '[data-act=chat-toggle]');
+    await until('chat closed', async () => !(await has(bob, '[data-chat]')));
+    await say(ann, 'are you there');
+    await until('the count', () => has(bob, '[data-unread="1"]'), 10000);
+    await click(bob, '[data-act=chat-toggle]');
+    await until('chat open, count gone', async () => (await has(bob, '[data-chat]')) && !(await has(bob, '[data-unread]')));
+  });
+
+  await check('a guest who joins late gets the chat so far, without the private messages', async () => {
+    gus = await open('gus', test(guestUrl, '&name=Gus'));
+    await until('Gus is let in', async () => (await phase(gus)) === 'in');
+    await until('the history', () => shows(gus, 'hello table'), 15000);
+    if (await shows(gus, 'psst bob')) throw new Error('the guest got a private message');
+    if (!(await chat(gus)).some((x) => x.kind === 'roll' && x.from === 'Bob')) throw new Error('the roll is missing from the history');
+  });
+
+  await check('everything is in the session log in the storage folder, the private message too', async () => {
+    await sleep(800);
+    const lines = (await logText()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const types = new Set(lines.map((l) => l.type));
+    for (const t of ['start', 'join', 'chat', 'reveal']) if (!types.has(t)) throw new Error('no "' + t + '" line in the log');
+    const texts = lines.filter((l) => l.type === 'chat').map((l) => l.item.text ?? '');
+    if (!texts.includes('psst bob')) throw new Error('the private message is not in the log');
+    if (!lines.every((l) => typeof l.at === 'string')) throw new Error('a line has no time');
+    return lines.length + ' lines';
+  });
+
+  await check('reloading the GM page keeps the chat, for the GM and for the players', async () => {
+    const before = (await chat(gm)).length;
+    await gm.reload();
+    await until('the GM back at the table', async () => (await phase(gm)) === 'in', 40000);
+    await until('the chat is back', async () => (await chat(gm)).length >= before - 1 && (await shows(gm, 'hello table')), 15000);
+    if (await shows(gm, 'psst bob')) throw new Error('the private message appeared on the GM page');
+    for (const p of [ann, bob]) await until('a player is back in', async () => (await phase(p)) === 'in', 40000);
+    await say(bob, 'still here');
+    for (const p of [gm, ann]) await until('a new message after the reload', () => shows(p, 'still here'), 15000);
+    if ((await chat(ann)).filter((x) => x.text.includes('hello table')).length !== 1) throw new Error('messages are doubled after the reload');
+  });
+} catch (e) {
+  console.log('STOPPED: ' + e.message);
+} finally {
+  if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].join('\n  '));
+  await browser.close();
+}
+
+const TOTAL = 12;
+console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
+process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

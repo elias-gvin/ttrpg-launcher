@@ -149,7 +149,7 @@ Checks: unit tests 22 of 22; `test/gm.mjs` has 14 browser checks (create game, l
 | Reloading the GM's page continues the running session (same timer; people at the table are let back in by themselves) | GM: a refresh on Game settings reset the game. The tab remembers which session runs and since when. People removed earlier in that session are not remembered across the reload (accepted for now). |
 | Start session shows only "Starting…" while the camera opens; the preview form appears only if a device cannot be opened | GM saw the old preview flash for a second and took it for a leftover. |
 | While a new game is being named, the heading says "New game" and the current game's picker and "Remove game" are hidden | GM thought they were still acting on the old game and could delete it. |
-| Open, not decided: a chat of their own for spectators | Raised by the GM ("maybe, not sure"); to settle with chat in M3. |
+| A chat of their own for spectators: not built; spectators read the table's chat (see M3) | Raised by the GM ("maybe, not sure"). Settled for now in M3, open to change after a real session. |
 
 Also fixed the same evening: the join screen kept the old password when the link was edited in the address bar (see the Result above).
 
@@ -168,6 +168,29 @@ Checks after this change: unit tests 24 of 24; `test/gm.mjs` has 17 browser chec
 Chat with the "To" chip (everyone or one person); `/r` and `/br` with the dice notation from PRD §7.7; the log of every message and roll, one file in the storage folder per time the table is opened.
 
 *Why the log now and not later:* the GM wants a game reproducible from its log (PRD §7.6a); that only works if it records from the first real session.
+
+**As built (2026-12-17).** What was chosen and why:
+
+| Choice | Why |
+|---|---|
+| Every message and roll goes **through the GM's page**: a page sends "say" to the GM only; the GM's page stamps it with time and name, logs it and passes it on to the people who may see it | One order of messages for everyone; names cannot be faked by an edited page; a page that was not let in gets nothing; late joiners get the history from one place; the log is complete without extra copies. The GM's page already has to be there for a session to run, so this adds no new point of failure. Cost: while the GM's page is away the chat is paused (the input says so). |
+| **All dice are rolled on the GM's page**, with [`@dice-roller/rpg-dice-roller`](https://github.com/dice-roller/rpg-dice-roller) 5.5.4 (MIT) | This changes PRD §7.7 ("rolls are made in each person's browser"). Blind rolls had to be made on the GM's page anyway; making all of them there leaves one code path, and the result does not depend on the sender's page. The library covers keep/drop, exploding dice, Fudge dice and arithmetic, and reports each die (principle: do not reinvent). It is 720 kB (209 kB gzipped), so it is loaded only on the first roll and only on the GM's page; players never download it. |
+| `/r 2d6+1` is an open roll; `/br d20` is a **blind roll**: only the GM sees the result. The same command on the GM's page is the GM's **secret roll** | One mechanism for two PRD features (blind roll, hidden GM roll): "the result stays on the GM's page". The numbers are not sent to the other pages at all, so they cannot be read out of the page. Others see "made a blind roll · d20"; for the GM's own secret roll not even the dice are shown, because the modifier can give the scene away. |
+| **Reveal to everyone** on a blind or secret roll (GM only) | PRD §7.7. It re-sends the same message with its numbers; pages replace it in place, so the order of the chat does not change. |
+| A roll with the "To" chip set is a private roll (sender and that person) | "Roll to GM" from PRD §7.7 falls out of two things that already exist, with no extra command. |
+| **"To" chip**: Everyone, or one person (the GM, a player, a guest). No `/w` or `/gm` commands yet | The chip is visible and cannot be mistyped; commands can be added later without changing anything else. |
+| **Private messages between players are not shown to the GM**, but they pass through the GM's page and are written to the log | PRD §7.6: players should be able to talk privately as at a real table. PRD §7.6a: everything is logged so a session can be reconstructed. That makes privacy a promise of the screen, not encryption, so the chat's header says "saved in the GM's session log". The GM setting "show me private messages" (off by default) is not built yet. |
+| **Spectators read the chat and cannot write**; nobody can write to a spectator. No separate spectator chat | The GM was unsure ("maybe they can have their own chat"). Reading costs nothing and is what a recording or a watching friend needs; writing would put people nobody can see or hear into the conversation. A spectators' own chat can be added later if it is missed. The GM's page refuses a spectator's message even if the page is edited to send one. |
+| Late joiners (and everyone after a GM reload) get the last 300 messages they may see | Scenario J in the PRD: someone who joins late should not have to ask what was said. 300 keeps the transfer small. |
+| The **log** is `games/<game>/logs/<start time>.jsonl` in the workspace folder: one JSON object per line, with a time: session start/resume/end, who joined, left or was removed, every message and roll (private and blind ones in full), every reveal | PRD §7.6a. JSON Lines because adding a line cannot damage what is already written and a crash loses at most the last moment; one file per session matches "each time the table is opened". The file is named after the local start time so the GM can find an evening by its date. No UI for it yet (V1-SCOPE item 10). |
+| After a reload of the GM's page the chat is **read back from the log** | A reload must not reset the game (GM, 2026-12-17). The log already holds everything, so no second copy is needed. |
+| Log lines are collected for 0.3 s and written together | Each write to a folder file rewrites the file; batching keeps that cheap. A crash can lose the last 0.3 s. |
+| The chat sits in a panel on the right with an **icon rail** beside it; clicking 💬 hides or shows the panel; a hidden chat shows a count of new messages | UI.md §2c (rail decided 2026-12-15). Settings joins the rail in M4. The panel is open by default so nobody has to find it; whether it is open is remembered per browser. |
+| Web addresses in messages are clickable; nothing else in a message is interpreted | Sharing a link is the common case; rendering anything more (HTML, Markdown) would let one page change what another shows. |
+| Dice that cannot be read give a note to the sender only, not stored | Nobody else needs to see a typo. |
+| Messages changed the protocol number to 3 | Pages still on the old version show "someone uses a newer version, reload" instead of silently missing the chat. |
+
+Not in M3, on purpose: the GM's "show me private messages" setting, turning the log off, `/w` and `/gm` commands, 3D dice, roll buttons.
 
 ### M4 · Screen share, layout, settings panel (items 4, 6)
 

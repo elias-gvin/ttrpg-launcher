@@ -1,6 +1,7 @@
 // The GM's side: choose the storage folder, manage games, open the table.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { chatFromLog, logName, type ChatItem } from '../state/chat';
 import { gmLink, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
@@ -14,7 +15,7 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; startedAt?: number };
+type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[] };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17): this tab remembers
 // which session is running and since when, and goes back into it.
@@ -50,11 +51,13 @@ export function GmApp() {
   useEffect(() => {
     if (!store) return;
     setLoaded(false);
-    store.listGames().then((list) => {
+    store.listGames().then(async (list) => {
       setGames(list);
       const was = rememberedLive();
       if (was && list.some((g) => g.id === was.gameId)) {
-        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt });
+        // The chat so far comes back from the session's log.
+        const history = chatFromLog(await store.readLog(was.gameId, logName(was.startedAt)));
+        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history });
         setCurrentId(was.gameId);
         setView(was.view === 'table' ? 'table' : 'settings');
       }
@@ -89,6 +92,9 @@ export function GmApp() {
         ...game,
         players: game.players.map((p) => (p.id === playerId ? { ...p, name, lastSeen: new Date().toISOString() } : p)),
       });
+    },
+    log: (startedAt, event) => {
+      if (live && store) store.log(live.gameId, logName(startedAt), event);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
@@ -179,6 +185,7 @@ export function GmApp() {
               topSlot={switcher}
               onSession={setSession}
               startedAt={live.startedAt}
+              history={live.history}
               onLeft={sessionOver}
             />
           ) : (
@@ -195,7 +202,7 @@ export function GmApp() {
                 action="open the table"
                 onJoin={(joined) => {
                   if (joined.name !== (liveGame.gmName ?? '')) void save({ ...liveGame, gmName: joined.name });
-                  setLive({ gameId: liveGame.id, joined, startedAt: live.startedAt });
+                  setLive({ ...live, gameId: liveGame.id, joined });
                 }}
               />
             </div>

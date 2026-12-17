@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import { buildLink, type JoinLink } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
 import { loadPrefs, savePrefs } from '../state/prefs';
+import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
+import { Chat } from './Chat';
 import type { JoinResult } from './JoinScreen';
 import { Tile } from './Tile';
 
@@ -21,6 +23,8 @@ interface Props {
   onSession?: (s: Session | null) => void;
   /** GM only: continue the timer of a session that ran before a reload. */
   startedAt?: number;
+  /** GM only: the chat of that session so far. */
+  history?: ChatItem[];
 }
 
 /** Re-render whenever the session reports a change. */
@@ -35,11 +39,11 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -56,6 +60,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [open, setOpen] = useState<'mic' | 'cam' | 'end' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
+  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem('table.chat') !== 'closed');
+  const [chatSeen, setChatSeen] = useState(0);
   const stream = joined.stream;
 
   useEffect(() => {
@@ -149,6 +155,18 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const watchers = session.watchers();
   const connected = room.status === 'connected';
 
+  // A free room has no GM page, and the chat runs through the GM's page.
+  const hasChat = phase !== 'free';
+  const chatCount = session.chatView().length;
+  useEffect(() => {
+    if (chatOpen) setChatSeen(chatCount);
+  }, [chatOpen, chatCount]);
+  const unread = chatOpen ? 0 : Math.max(0, chatCount - chatSeen);
+  const toggleChat = () => {
+    localStorage.setItem('table.chat', chatOpen ? 'closed' : 'open');
+    setChatOpen(!chatOpen);
+  };
+
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
   else if (connected && phase === 'waiting') {
@@ -172,6 +190,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
 
+      <div className="middle">
+      <div className="stage">
       {/* Above the tiles, not over them: the person's own camera picture made it hard to read (GM, 2026-12-16). */}
       {connected && phase === 'waiting' && !session.gmPresent && (
         <div className="not-started" data-waiting="1">
@@ -201,6 +221,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         ))}
         {hint && <div className="hint">{hint}</div>}
       </main>
+      </div>
+      {hasChat && chatOpen && <Chat session={session} me={id} watch={watch} />}
+      {hasChat && (
+        <nav className="rail">
+          <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={toggleChat}>
+            💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
+          </button>
+        </nav>
+      )}
+      </div>
 
       <footer className="bottombar">
         <span className="side">

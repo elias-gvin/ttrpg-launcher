@@ -5,9 +5,10 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { MAX_ROLL, MAX_TEXT, validItem, type ChatItem } from '../state/chat';
 import { validAvatar } from '../ui/avatar';
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -34,7 +35,15 @@ export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed
 /** GM to everyone: the session is over. */
 export interface EndMsg extends Base { t: 'end' }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg;
+/**
+ * To the GM only: a chat message, or a roll to make. "id" is the sender's own number for
+ * it, so a message sent twice is shown once.
+ */
+export interface SayMsg extends Base { t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean }
+/** GM to one page: messages and rolls this page may see (new ones, or the history). */
+export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
+
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -84,6 +93,18 @@ export function parse(data: unknown): Parsed {
     case 'denied':
       if (d.reason !== 'link' && d.reason !== 'removed') return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as DeniedMsg };
+    case 'say': {
+      const text = typeof d.text === 'string' && d.text.length > 0 && d.text.length <= MAX_TEXT;
+      const roll = typeof d.roll === 'string' && d.roll.length > 0 && d.roll.length <= MAX_ROLL;
+      if (typeof d.id !== 'string' || d.id.length > 40 || text === roll) return { ok: false, reason: 'malformed' };
+      if ((d.to !== undefined && typeof d.to !== 'string') || (d.blind !== undefined && typeof d.blind !== 'boolean')) {
+        return { ok: false, reason: 'malformed' };
+      }
+      return { ok: true, msg: d as unknown as SayMsg };
+    }
+    case 'chat':
+      if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: d as unknown as ChatMsg };
     default:
       return { ok: false, reason: 'malformed' };
   }

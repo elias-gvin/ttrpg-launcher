@@ -234,4 +234,60 @@ export class Store {
       await games.removeEntry(id, { recursive: true });
     });
   }
+
+  // --- session logs: games/<id>/logs/<start time>.jsonl ---
+
+  private pending = new Map<string, string[]>();
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Adds a line to a session's log. Lines are collected for a moment and written
+   * together, because every write to a folder file rewrites the file.
+   * Why JSON Lines, one file per session (PRD §7.6a): adding a line cannot damage what
+   * is already there, and a crash loses at most the last moment.
+   */
+  log(gameId: string, file: string, event: object): void {
+    if (this.readOnly) return;
+    const key = `${gameId}/${file}`;
+    const lines = this.pending.get(key) ?? [];
+    lines.push(JSON.stringify({ at: new Date().toISOString(), ...event }));
+    this.pending.set(key, lines);
+    this.flushTimer ??= setTimeout(() => void this.flushLogs(), 300);
+  }
+
+  flushLogs(): Promise<void> {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    const batch = this.pending;
+    this.pending = new Map();
+    return this.inTurn(async () => {
+      for (const [key, lines] of batch) {
+        const [gameId, file] = key.split('/');
+        try {
+          const games = await this.root.getDirectoryHandle('games');
+          // No "create" for the game: a log line must not bring back a removed game.
+          const dir = await (await games.getDirectoryHandle(gameId)).getDirectoryHandle('logs', { create: true });
+          const handle = await dir.getFileHandle(file, { create: true });
+          const size = (await handle.getFile()).size;
+          const w = await handle.createWritable({ keepExistingData: true });
+          await w.write({ type: 'write', position: size, data: lines.join('\n') + '\n' });
+          await w.close();
+        } catch (e) {
+          console.warn('Could not write the session log', e);
+        }
+      }
+    });
+  }
+
+  /** The text of a session's log, or '' when there is none. */
+  async readLog(gameId: string, file: string): Promise<string> {
+    await this.flushLogs();
+    try {
+      const games = await this.root.getDirectoryHandle('games');
+      const dir = await (await games.getDirectoryHandle(gameId)).getDirectoryHandle('logs');
+      return await (await (await dir.getFileHandle(file)).getFile()).text();
+    } catch {
+      return '';
+    }
+  }
 }

@@ -10,8 +10,10 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type DeniedMsg, type EndMsg, type HelloMsg, type Msg, type RosterEntry, type RosterMsg } from '../protocol/messages';
+import { make, type ChatMsg, type DeniedMsg, type EndMsg, type HelloMsg, type Msg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import { Room, type Peer } from '../rtc/room';
+import { HISTORY, upsert, viewFor, type ChatItem, type Draft, type LogEvent } from './chat';
+import { roll as rollDice } from './dice';
 import { admit, type Game } from './game';
 
 /** What the GM's page brings to a session. */
@@ -20,6 +22,8 @@ export interface GmSide {
   game(): Game;
   /** A player was let in: remember the name they use and when. */
   seen(playerId: string, name: string): void;
+  /** Something happened that belongs in the session log. */
+  log(startedAt: number, event: LogEvent): void;
 }
 
 export interface SessionOptions {
@@ -37,6 +41,8 @@ export interface SessionOptions {
   gm?: GmSide;
   /** GM only: the session was already running before this page was reloaded. */
   startedAt?: number;
+  /** GM only: the chat so far, read back from the log after a reload. */
+  history?: ChatItem[];
 }
 
 export type Phase =
@@ -57,6 +63,12 @@ export class Session {
   /** People the GM let in, by stream ID. On the GM's page this is the source of truth. */
   readonly roster = new Map<string, RosterEntry>();
 
+  /**
+   * The chat. On the GM's page this is everything (private messages between players
+   * too, for the log); chatView() gives what this page may show.
+   */
+  chat: ChatItem[] = [];
+
   private readonly listeners = new Set<() => void>();
   private readonly removedIds = new Set<string>();
   private ticks = 0;
@@ -67,6 +79,8 @@ export class Session {
     if (opts.gm) {
       this.startedAt = opts.startedAt ?? Date.now();
       this.gmName = opts.name;
+      this.chat = opts.history ?? [];
+      this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
       if (this.opts.gm) this.prune();
@@ -108,12 +122,146 @@ export class Session {
     return n;
   }
 
+  // --- chat ---
+
+  /** The messages this page shows. */
+  chatView(): ChatItem[] {
+    if (!this.opts.gm) return this.chat;
+    const me = this.opts.id;
+    return this.chat.flatMap((it) => viewFor(it, me, me) ?? []);
+  }
+
+  /** Whether this page can write in the chat right now. */
+  get canSay(): boolean {
+    if (this.opts.gm) return true;
+    if (this.phase !== 'in' || this.opts.watch || !this.gmPresent) return false;
+    // After a GM reload the old roster still says "in", but the new GM page has not let
+    // this page in yet and would drop the message: wait for its own roster.
+    return this.room.peers.get(this.opts.gmId!)?.uuid === this.rosterUuid;
+  }
+
+  /** The connection of the GM page the last roster came from. */
+  private rosterUuid: string | undefined;
+
+  /** The people a private message can go to: the GM and the players, without this page. */
+  chatPeople(): { id: string; name: string }[] {
+    const out: { id: string; name: string }[] = [];
+    const gmId = this.gmId;
+    if (gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName });
+    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id) out.push({ id: e.id, name: e.name });
+    return out;
+  }
+
+  private said = 0;
+  /** Send a message or ask for a roll. Returns false when it could not be sent. */
+  say(draft: Draft, to?: string): boolean {
+    if (draft.kind !== 'text' && draft.kind !== 'roll') return false;
+    if (!this.canSay) return false;
+    const body = {
+      t: 'say' as const,
+      id: `${Date.now().toString(36)}${(this.said++).toString(36)}`,
+      to: to || undefined,
+      ...(draft.kind === 'text' ? { text: draft.text } : { roll: draft.expr, blind: draft.blind || undefined }),
+    };
+    const msg = make<SayMsg>(this.opts.id, body);
+    if (this.opts.gm) {
+      void this.accept(msg);
+      return true;
+    }
+    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+    if (!uuid) return false;
+    // To the GM only; the GM's page passes it on (see chat.ts for why).
+    this.room.send(msg, uuid);
+    return true;
+  }
+
+  /** GM: show everyone the result of a blind or secret roll. */
+  reveal(id: string): void {
+    const gm = this.opts.gm;
+    const item = this.chat.find((it) => it.id === id);
+    if (!gm || !item?.roll?.blind || item.roll.revealed) return;
+    const next = { ...item, roll: { ...item.roll, revealed: true } };
+    this.chat = upsert(this.chat, [next]);
+    this.log({ type: 'reveal', id });
+    this.deliver(next);
+    this.emit();
+  }
+
+  /** GM: a message arrived (or the GM wrote one). Check it, roll if asked, log it, pass it on. */
+  private async accept(msg: SayMsg): Promise<void> {
+    const gm = this.opts.gm;
+    if (!gm) return;
+    const me = this.opts.id;
+    const nameOf = (id: string) => (id === me ? this.gmName : this.roster.get(id)?.name);
+    const mayTalk = (id: string) => id === me || this.roster.get(id)?.role === 'player';
+    // Spectators only read (see DEV-PLAN, M3), and a private message needs a real person.
+    if (!mayTalk(msg.from)) return;
+    const id = `${msg.from}:${msg.id}`;
+    if (this.chat.some((it) => it.id === id)) return;
+    let to = msg.to;
+    if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
+    const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
+    if (msg.roll !== undefined) {
+      // A blind roll is for the GM's eyes; a "To" on it would only confuse.
+      if (msg.blind) to = undefined;
+      try {
+        const r = await rollDice(msg.roll);
+        item.roll = { expr: r.expr, detail: r.detail, total: r.total, ...(msg.blind ? { blind: true } : {}) };
+      } catch (e) {
+        // Told to the sender only, and not kept.
+        const note: ChatItem = { ...item, to: msg.from, error: true, text: (e as Error).message };
+        if (msg.from === me) this.chat = upsert(this.chat, [note]);
+        else this.sendItems([note], msg.from);
+        this.emit();
+        return;
+      }
+      item.at = Date.now();
+    } else {
+      item.text = msg.text;
+    }
+    if (to !== undefined) {
+      item.to = to;
+      item.toName = nameOf(to);
+    }
+    this.chat = upsert(this.chat, [item]);
+    this.log({ type: 'chat', item });
+    this.deliver(item);
+    this.emit();
+  }
+
+  /** GM: pass a message on to every admitted page that may see it. */
+  private deliver(item: ChatItem): void {
+    const me = this.opts.id;
+    for (const id of this.roster.keys()) {
+      const view = viewFor(item, id, me);
+      if (view) this.sendItems([view], id);
+    }
+  }
+
+  private sendItems(items: ChatItem[], id: string): void {
+    const uuid = this.room.peers.get(id)?.uuid;
+    if (!uuid) return;
+    // In small batches: one data-channel message has a size limit.
+    for (let i = 0; i < items.length; i += 20) {
+      this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items: items.slice(i, i + 20) }), uuid);
+    }
+  }
+
+  /** GM: someone was just let in; give them the chat so far. */
+  private sendHistory(id: string): void {
+    const me = this.opts.id;
+    const items = this.chat.filter((it) => !it.error).flatMap((it) => viewFor(it, id, me) ?? []);
+    this.sendItems(items.slice(-HISTORY), id);
+  }
+
   // --- GM actions ---
 
   /** Remove someone for the rest of this session. */
   remove(id: string): void {
     if (!this.opts.gm) return;
     this.removedIds.add(id);
+    const who = this.roster.get(id);
+    if (who) this.log({ type: 'remove', id, name: who.name, role: who.role });
     const uuid = this.room.peers.get(id)?.uuid;
     if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'removed' }), uuid);
     if (this.roster.delete(id)) this.sendRoster();
@@ -122,7 +270,10 @@ export class Session {
 
   /** End the session for everyone. */
   async end(): Promise<void> {
-    if (this.opts.gm) this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
+    if (this.opts.gm) {
+      this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
+      this.log({ type: 'end', game: this.opts.gm.game().name });
+    }
     this.phase = 'ended';
     await this.room.leave();
     this.emit();
@@ -157,6 +308,10 @@ export class Session {
   private readonly keys = new Map<string, string>();
   private readonly guests = new Map<string, string>();
 
+  private log(event: LogEvent): void {
+    if (this.opts.gm && this.startedAt !== null) this.opts.gm.log(this.startedAt, event);
+  }
+
   private emit(): void {
     for (const fn of this.listeners) fn();
   }
@@ -171,8 +326,9 @@ export class Session {
   /** GM: someone on the roster is no longer connected. */
   private prune(): void {
     let changed = false;
-    for (const id of this.roster.keys()) {
+    for (const [id, entry] of this.roster) {
       if (!this.room.peers.has(id)) {
+        this.log({ type: 'leave', id, name: entry.name, role: entry.role });
         this.roster.delete(id);
         changed = true;
       }
@@ -201,6 +357,7 @@ export class Session {
   private receive(msg: Msg, uuid: string): void {
     const gm = this.opts.gm;
     if (gm) {
+      if (msg.t === 'say') return void this.accept(msg);
       if (msg.t !== 'hello') return;
       const result = admit(gm.game(), this.removedIds, { from: msg.from, key: msg.key, name: msg.name, guest: msg.guest });
       if (!result.ok) {
@@ -214,7 +371,9 @@ export class Session {
       if (msg.guest) this.guests.set(msg.from, msg.guest);
       else this.guests.delete(msg.from);
       if (result.playerId) gm.seen(result.playerId, result.name);
+      this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
+      this.sendHistory(msg.from);
       this.emit();
       return;
     }
@@ -222,6 +381,7 @@ export class Session {
     // A player's page listens to the GM only.
     if (!this.opts.gmId || msg.from !== this.opts.gmId) return;
     if (msg.t === 'roster') {
+      this.rosterUuid = uuid;
       this.startedAt = msg.startedAt;
       this.gmName = msg.gmName;
       this.roster.clear();
@@ -229,6 +389,9 @@ export class Session {
       if (this.phase === 'waiting' || this.phase === 'in') {
         this.phase = this.roster.has(this.opts.id) ? 'in' : 'waiting';
       }
+      this.emit();
+    } else if (msg.t === 'chat') {
+      this.chat = upsert(this.chat, msg.items);
       this.emit();
     } else if (msg.t === 'denied') {
       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';

@@ -1,8 +1,8 @@
 # TTRPG web table: the app
 
 What it should do and why: `../docs/PRD.md`, `../docs/V1-SCOPE.md`. Build order:
-`../docs/DEV-PLAN.md`. This folder currently holds milestones **M1: join and call** and **M2: games, links,
-storage folder, GM controls**.
+`../docs/DEV-PLAN.md`. This folder currently holds milestones **M1: join and call**, **M2: games, links,
+storage folder, GM controls** and **M3: chat, dice and the session log**.
 
 ## Run it
 
@@ -22,6 +22,7 @@ The storage folder (chosen by the GM, changeable in Game settings):
 
     table.json                  format version, app version, GM name
     games/<game-id>/game.json   name, room, room secret, players with link keys, shared links
+    games/<game-id>/logs/<start time>.jsonl   one log per session (see below)
     removed/<game-id>-<time>/   games removed with "Remove game" (moved, not erased)
 
 The folder holds room secrets and link keys: keep it private. A folder written by a
@@ -56,12 +57,31 @@ a new tab, so replace the guest link too.
 The name a player types on the join screen wins over the name the GM gave them, and is
 saved back into the game.
 
+## Chat, dice and the log
+
+Every message goes to the GM's page, which gives it its time and name, rolls the dice,
+writes the log and passes the message on to the people who may see it. So the chat pauses
+while the GM's page is away.
+
+- `/r 2d6+1` rolls for everyone (notation of `@dice-roller/rpg-dice-roller`: `4d6kh3`,
+  `3d6!`, `4dF`, `(2d6+3)*2`). The library is loaded on the GM's page only, on the first roll.
+- `/br d20` is a blind roll: only the GM sees the result, and can reveal it. On the GM's
+  page it is a secret roll: the others see only "rolled in secret".
+- "To" sends a message or a roll to one person. The GM is not shown private messages
+  between players, but they are in the log.
+- Spectators read the chat and cannot write.
+
+The log is JSON Lines, one object per line with `at` and `type`: `start`, `resume`, `end`,
+`join`, `leave`, `remove`, `chat` (the whole message, hidden results included) and
+`reveal`. The folder therefore holds private messages: one more reason to keep it private.
+
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
+    node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
 
 ## Layout
 

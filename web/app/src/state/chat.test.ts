@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { chatFromLog, logName, parseInput, upsert, validItem, viewFor, type ChatItem } from './chat';
+import { roll } from './dice';
+
+const item = (over: Partial<ChatItem>): ChatItem => ({ id: 'a:1', at: 1, from: 'ann', name: 'Ann', text: 'hi', ...over });
+
+describe('what was typed', () => {
+  it('reads messages, rolls and blind rolls', () => {
+    expect(parseInput('  hello ')).toEqual({ kind: 'text', text: 'hello' });
+    expect(parseInput('/r 2d6 + 1')).toEqual({ kind: 'roll', expr: '2d6+1', blind: false });
+    expect(parseInput('/roll d20')).toEqual({ kind: 'roll', expr: 'd20', blind: false });
+    expect(parseInput('/BR d20')).toEqual({ kind: 'roll', expr: 'd20', blind: true });
+    expect(parseInput('   ').kind).toBe('empty');
+    expect(parseInput('/r').kind).toBe('help');
+    expect(parseInput('/dance now').kind).toBe('help');
+    // A path or a fraction is a message, not a command.
+    expect(parseInput('/home/me is the folder').kind).toBe('text');
+  });
+});
+
+describe('who sees what', () => {
+  it('a private message is for its two people only, not for the GM', () => {
+    const m = item({ to: 'bob' });
+    expect(viewFor(m, 'bob', 'gm')).toBe(m);
+    expect(viewFor(m, 'ann', 'gm')).toBe(m);
+    expect(viewFor(m, 'gm', 'gm')).toBeNull();
+    expect(viewFor(m, 'eve', 'gm')).toBeNull();
+  });
+  it('a blind roll goes out without its numbers, except to the GM', () => {
+    const m = item({ text: undefined, roll: { expr: 'd20', detail: '[7]', total: 7, blind: true } });
+    expect(viewFor(m, 'gm', 'gm')).toBe(m);
+    expect(viewFor(m, 'ann', 'gm')?.roll).toEqual({ blind: true, expr: 'd20' });
+    expect(viewFor(m, 'bob', 'gm')?.roll).toEqual({ blind: true, expr: 'd20' });
+  });
+  it('a secret roll of the GM does not even say which dice', () => {
+    const m = item({ from: 'gm', text: undefined, roll: { expr: 'd20+5', detail: '[7]+5', total: 12, blind: true } });
+    expect(viewFor(m, 'ann', 'gm')?.roll).toEqual({ blind: true });
+  });
+  it('a revealed roll is shown in full', () => {
+    const m = item({ text: undefined, roll: { expr: 'd20', detail: '[7]', total: 7, blind: true, revealed: true } });
+    expect(viewFor(m, 'bob', 'gm')).toBe(m);
+  });
+});
+
+describe('the list', () => {
+  it('adds new messages in time order and replaces known ones', () => {
+    let list = upsert([], [item({ id: 'b', at: 5 }), item({ id: 'a', at: 2 })]);
+    expect(list.map((i) => i.id)).toEqual(['a', 'b']);
+    list = upsert(list, [item({ id: 'a', at: 2, text: 'changed' })]);
+    expect(list).toHaveLength(2);
+    expect(list[0].text).toBe('changed');
+  });
+  it('refuses things that are not messages', () => {
+    expect(validItem(item({}))).toBe(true);
+    expect(validItem({ id: 'x', at: 1, from: 'a', name: 'A' })).toBe(false);
+    expect(validItem(item({ text: 'x'.repeat(5000) }))).toBe(false);
+    expect(validItem({ ...item({}), roll: 'd20' })).toBe(false);
+  });
+});
+
+describe('the log', () => {
+  it('gives the chat back, with reveals applied and broken lines skipped', () => {
+    const blind = item({ id: 'r', at: 2, text: undefined, roll: { expr: 'd20', detail: '[7]', total: 7, blind: true } });
+    const text = [
+      JSON.stringify({ at: 'x', type: 'start', game: 'G' }),
+      JSON.stringify({ at: 'x', type: 'chat', item: item({}) }),
+      JSON.stringify({ at: 'x', type: 'chat', item: blind }),
+      JSON.stringify({ at: 'x', type: 'reveal', id: 'r' }),
+      '{"type":"chat","item":{"id":"half',
+    ].join('\n');
+    const list = chatFromLog(text);
+    expect(list.map((i) => i.id)).toEqual(['a:1', 'r']);
+    expect(list[1].roll?.revealed).toBe(true);
+  });
+  it('names the file after the start of the session', () => {
+    expect(logName(new Date(2026, 11, 17, 0, 5, 9).getTime())).toBe('2026-12-17_00-05-09.jsonl');
+  });
+});
+
+describe('dice', () => {
+  it('rolls standard notation and shows each die', async () => {
+    const r = await roll('2d6+1');
+    expect(r.expr).toBe('2d6+1');
+    expect(r.detail).toMatch(/^\[\d, \d\]\+1$/);
+    expect(r.total).toBeGreaterThanOrEqual(3);
+    expect(r.total).toBeLessThanOrEqual(13);
+    expect((await roll('4d6kh3')).total).toBeLessThanOrEqual(18);
+    expect((await roll('4dF')).total).toBeLessThanOrEqual(4);
+  });
+  it('says so when it cannot read the dice', async () => {
+    await expect(roll('2d6+')).rejects.toThrow(/Could not read/);
+    await expect(roll('100000d6')).rejects.toThrow(/too many/);
+  });
+});
