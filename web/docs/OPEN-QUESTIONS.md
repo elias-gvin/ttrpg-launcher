@@ -88,3 +88,34 @@ Proposed cuts and changes after a pass over all player and GM boards. Not decide
     - https://docs.vdo.ninja/guides/how-do-i-control-bitrate-quality
     - https://docs.vdo.ninja/viewers-settings/totalroombitrate
     - https://docs.vdo.ninja/advanced-settings/video-bitrate-parameters/roombitrate
+
+## G. The GM's ideas and worries of 2026-12-17: growing complexity and inconsistency (to discuss, nothing decided)
+
+Saved as said, so the discussion can start from the GM's own words. Nothing in this section is a decision. Claude's notes are marked as such.
+
+### New ideas
+
+53. **Audio files as game files.** The GM adds files of several kinds to a game: music tracks, `.excalidraw` boards, images, `.md` notes. Audio tracks can be played by the app itself, "as an alternative for sharing the YouTube Music tab". The bar at the top then shows the file name and a thumbnail. *Why (GM):* an own player knows what it is playing, so the title is reliable; a shared tab does not say. *Relates to:* the app's own music player (proposed 2026-12-16, not confirmed), v1.2 music from a tab, item 38 "one music source".
+54. **Community plugins for LLM support and for voice changing**, for the GM and for players. Example (GM): "add reverb for all players to simulate some dungeon". "Many additional features would be implemented through similar plugins." *Relates to:* the three tiers in PRD §5.11 (core, core plugins, community plugins). *Claude's note:* a voice effect has to sit between the microphone and what is sent, so a plugin needs a hook into the audio path of each page; a room-wide effect ("reverb for everyone") is an instruction from the GM's page that each page applies to its own microphone, or to what it plays.
+
+### Worries
+
+55. **"Too many moving parts, and inconsistently."** GM: "It seems to me like growing complexity and inconsistency."
+    - *Visuals:* "we have screen sharing for table visuals and image sharing for visuals and excalidraw sharing for visuals". Several ways to show something to the players, "and they are not unified".
+    - *Music:* "for music we have chrome tab sharing for audio and player for local music. And none of this is consistent."
+    - *The GM's sketch of something more consistent:* "if we could just pick a source for audio-play (independent of whether it is a player on the machine or a chrome tab) and play, that would be more consistent." *The GM's own doubt about it:* "in this scenario I don't know how to reliably parse song names. So, not sure that I can use it." The same goes for the central table: one way to pick what the players see, whatever the source.
+56. **Notes and character sheets.** GM: "Simple feature: make people look at their character sheets AND/OR allow them to make their own notes, turns into a nightmare." *Relates to:* PRD §7.11a (sheets), Notes in the rail (UI.md §2c), items 38 to 46.
+57. **Sessions with their own settings: close to abandoning.** GM: "it brings less value than complexity (suddenly you need session management and separate file storage for each session. Which is not a problem. But what if you want to share multiple resources between sessions... and so on)." *State today:* sessions were already cut from v1 (2026-12-16); a "session" in the app is only one opening of the table, with its own log file. This worry is about not bringing them back later.
+58. **Overall:** "I don't know what to do with all of this. Please save all my concerns and thoughts. And maybe we can discuss later."
+
+59. **Simple, yet flexible and extensible; and doubts about plugins as the answer** (GM, 2026-12-17, a few minutes later). "I want to keep everything simple, yet flexible and extensible (plugins can help with this). But I am not sure that plugins can solve everything. And they bring another type of complexity and fragility to the system."
+    - Open questions the GM raised: "How do you install, manage, share those plugins? Should players have plugins, or only GMs?"
+    - "I'd like to have a minimal working core, working very well. And all those complexities I explained are complexities of core functionality." So moving things into plugins does not make them go away: what players see, what they hear, notes and sheets are core, and the core itself has to be made simple.
+    - *Relates to:* PRD §5.9 (plugins, GM toggles each one), §5.11 (three tiers; "how community plugins are added and how far they are trusted" is still open there).
+
+### Claude's notes for that discussion (not decisions)
+
+- The two worries in item 55 have the same shape: several **sources** behind one **slot**. The table has one "what players see" slot and one "what players hear as music" slot. A consistent design is one picker per slot, with each kind of source (a screen or tab, an image, a board; a tab's sound, an audio file) as an entry in that picker. The "Players see" drop-down of board 3e was already this idea for visuals.
+- Song names: only the app's own player knows the title for certain (it is the file name or the file's tags). For a shared tab the page cannot read the title; the options are a typed title, the tab's video frame, or no title. So "one audio slot, two kinds of source, the title shown when the source can give one" is consistent without needing to parse anything.
+- What is built so far (M1 to M3) has exactly one way to do each thing, and v1 keeps it so: one visual source (screen share, M4) and no music. The inconsistency lives in the later feature list, so there is time to settle it before any of it is built.
+- The approach of 2026-12-16 still fits: keep the list, build a clean core, add one feature at a time, each with its own design pass. A rule that could be added to it: a new feature must go into an existing slot or picker, or wait.
