@@ -48,3 +48,7 @@ Mockups: the "v1.2" row (`mockups/V12*.dc.html`).
 ## Out for now (to add one by one later)
 
 The app's own music player, players drawing, Notes, character sheets, plugins, split panels, per-person OBS streams, the player-view window.
+
+## Noted for later
+
+- **A layout that works on a phone, for players** (user, 2026-12-17: "it would be a good idea to work on adaptive design, so players can use it from phone; don't know about the GM's though"). *Why:* a player who is travelling, or whose computer has no camera, could still join from the phone they have with them; the link already opens in any modern browser, only the layout assumes a wide screen. *Open:* whether the GM's side needs a phone layout at all. It saves into a folder, which phone browsers cannot do, so today the GM's side needs a desktop browser anyway. *When:* not scheduled; a natural moment is M4, where the table's layout is built.
