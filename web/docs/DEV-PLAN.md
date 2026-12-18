@@ -704,6 +704,17 @@ What to try, each layout (Auto, Faces at the side, Faces on top, Grid, Speaker b
 
 State: note only. Nothing tested, nothing built.
 
+#### Background blur and green screen cut-out (GM, 2026-12-18 12:41)
+
+The GM: "we probably should add some blur background and cut greenscreen options". Note only, nothing built. His "probably" means it is a wish, not a decision.
+
+Two different camera options:
+
+- Blur the background behind the person.
+- Cut out a green screen (chroma key), so the person stands without the background.
+
+Notes for when it is taken up (Claude's, not decided): both belong with the camera rows in "Mic, camera and sound", the same for players and the GM. Blur needs a model that finds the person in each frame, which costs processor time on weak machines, so it must be measured before it is promised (see the note on proving settings above). A green screen cut-out is plain colour maths and cheap, but what replaces the green is open: nothing (see-through tile), the person's picture, or the theme colour. Both change what is SENT, so the other players and the recording get the processed picture.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
