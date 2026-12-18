@@ -8,9 +8,12 @@
 // Layout:
 //   table.json                formatVersion, the app version that last wrote it, GM name
 //   games/<game id>/game.json one game
+//   games/<game id>/files/<person>/   each person's files and notes (N11): "gm" or a player's ID
+//   games/<game id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
+import { validName, validPerson, type FileDisk, type FileEntry } from './files';
 
 export const APP_VERSION = '0.2.0';
 /** The game's board (N10), in the game's folder. */
@@ -349,6 +352,122 @@ export class Store {
         return null;
       }
     });
+  }
+
+  // --- files and notes (N11): games/<id>/files/<person>/<name> ---
+
+  /** One person's files folder; with `create`, made when missing. Names are checked by the caller and again here. */
+  private async filesDir(gameId: string, person: string, create: boolean): Promise<Dir | null> {
+    if (!validPerson(person)) throw new Error('not a person');
+    try {
+      const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+      const files = await game.getDirectoryHandle('files', { create });
+      return await files.getDirectoryHandle(person, { create });
+    } catch (e) {
+      if (!create && (e as DOMException).name === 'NotFoundError') return null;
+      throw e;
+    }
+  }
+
+  /** A person's files as the list shows them: plain files with a name the app keeps; folders and other files are left out. */
+  async listFiles(gameId: string, person: string): Promise<FileEntry[]> {
+    const dir = await this.filesDir(gameId, person, false);
+    if (!dir) return [];
+    const out: FileEntry[] = [];
+    for await (const [name, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+      if (entry.kind !== 'file' || !validName(name)) continue;
+      const f = await (entry as FileSystemFileHandle).getFile();
+      out.push({ name, bytes: f.size, at: f.lastModified });
+    }
+    return out;
+  }
+
+  async readFile(gameId: string, person: string, name: string): Promise<{ blob: Blob; entry: FileEntry } | null> {
+    if (!validName(name)) return null;
+    const dir = await this.filesDir(gameId, person, false);
+    if (!dir) return null;
+    try {
+      const f = await (await dir.getFileHandle(name)).getFile();
+      return { blob: f, entry: { name, bytes: f.size, at: f.lastModified } };
+    } catch {
+      return null;
+    }
+  }
+
+  async writeFile(gameId: string, person: string, name: string, blob: Blob): Promise<FileEntry> {
+    this.guard();
+    if (!validName(name)) throw new Error('not a file name');
+    return this.inTurn(async () => {
+      const dir = (await this.filesDir(gameId, person, true))!;
+      const handle = await dir.getFileHandle(name, { create: true });
+      const w = await handle.createWritable();
+      await w.write(blob);
+      await w.close();
+      const f = await handle.getFile();
+      return { name, bytes: f.size, at: f.lastModified };
+    });
+  }
+
+  /**
+   * Renames by copying and then removing the old file: moving a file handle is not
+   * available for every folder in every Chromium. A change of letter case alone goes
+   * through a temporary name, because on Windows and macOS both names are one file.
+   */
+  async renameFile(gameId: string, person: string, from: string, to: string): Promise<FileEntry> {
+    this.guard();
+    if (!validName(from) || !validName(to)) throw new Error('not a file name');
+    return this.inTurn(async () => {
+      const dir = (await this.filesDir(gameId, person, true))!;
+      const copy = async (a: string, b: string) => {
+        const data = await (await dir.getFileHandle(a)).getFile();
+        const handle = await dir.getFileHandle(b, { create: true });
+        const w = await handle.createWritable();
+        await w.write(data);
+        await w.close();
+        await dir.removeEntry(a);
+        return handle.getFile();
+      };
+      if (from.toLowerCase() === to.toLowerCase()) {
+        const tmp = `rename-${Date.now()}.tmp`;
+        await copy(from, tmp);
+        const f = await copy(tmp, to);
+        return { name: to, bytes: f.size, at: f.lastModified };
+      }
+      const f = await copy(from, to);
+      return { name: to, bytes: f.size, at: f.lastModified };
+    });
+  }
+
+  /**
+   * "Delete" in the app moves the file to games/<id>/removed-files/<person>/, with the time
+   * in front of its name, never erases it (as with removed games): a lost character sheet
+   * costs more than disk space.
+   */
+  async removeFile(gameId: string, person: string, name: string): Promise<void> {
+    this.guard();
+    if (!validName(name)) throw new Error('not a file name');
+    await this.inTurn(async () => {
+      const dir = (await this.filesDir(gameId, person, true))!;
+      const data = await (await dir.getFileHandle(name)).getFile();
+      const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+      const bin = await (await game.getDirectoryHandle('removed-files', { create: true })).getDirectoryHandle(person, { create: true });
+      const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
+      const w = await (await bin.getFileHandle(`${stamp} ${name}`, { create: true })).createWritable();
+      await w.write(data);
+      await w.close();
+      await dir.removeEntry(name);
+    });
+  }
+
+  /** The files of one game as a FileDisk, for the session's FilesHost. */
+  filesOf(gameId: string): FileDisk {
+    return {
+      list: (p) => this.listFiles(gameId, p),
+      read: (p, n) => this.readFile(gameId, p, n),
+      write: (p, n, b) => this.writeFile(gameId, p, n, b),
+      rename: (p, a, b) => this.renameFile(gameId, p, a, b),
+      remove: (p, n) => this.removeFile(gameId, p, n),
+    };
   }
 
   /** The text of a session's log, or '' when there is none. */

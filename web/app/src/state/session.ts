@@ -10,7 +10,7 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -19,6 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
+import { cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -53,7 +54,18 @@ export interface GmSide {
   loadBoard?(): Promise<string | null>;
   /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
   setAsideBoard?(text: string): Promise<string>;
+  /** Everyone's files and notes (N11): games/<id>/files/<person>/. */
+  files?: FileDisk;
 }
+
+/** A file request that did not go through, with the reason (and the file as it is now, for "changed" and "exists"). */
+export class FileProblem extends Error {
+  constructor(readonly code: FileError, readonly entry?: FileEntry) {
+    super(code);
+  }
+}
+/** A file request (or a read's pieces) that hears nothing for this long is given up. */
+export const FILE_TIMEOUT_MS = 20_000;
 
 /**
  * A chat picture on this page: being fetched, here (as an address an <img> can show), not
@@ -143,6 +155,7 @@ export class Session {
       this.quality = opts.gm.game()?.quality ?? 'auto';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
       this.boardOn = !!opts.board;
+      this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
@@ -365,6 +378,264 @@ export class Session {
     const gmId = this.opts.gmId;
     if (this.opts.gm || !gmId) return;
     this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
+  }
+
+  // --- files and notes (N11) ---
+
+  /** GM: the rules for everyone's files, over the game folder. */
+  private readonly filesHost: FilesHost | null = null;
+
+  /**
+   * Whether this page has files: the GM's page (with a folder), and a listed player's page
+   * that was let in. Guests, spectators and recording pages have none (item 77): a guest
+   * link is shared, so files under it would be nobody's in particular.
+   */
+  get hasFiles(): boolean {
+    if (this.opts.gm) return !!this.filesHost;
+    return !!this.opts.gmId && !this.opts.watch && !this.opts.guest && this.phase === 'in';
+  }
+
+  /** Whether a player's page can reach its files now: the GM's page is here and let it in on this connection. */
+  get filesReachable(): boolean {
+    return this.opts.gm ? !!this.filesHost : this.hasFiles && this.canSay;
+  }
+
+  /** GM: whose files there are to look at: "Mine", then every listed player of the game. */
+  filePeople(): { id: string; name: string }[] {
+    if (!this.opts.gm) return [];
+    return [{ id: GM_FILES, name: 'Mine' }, ...this.opts.gm.game().players.map((p) => ({ id: p.id, name: p.name }))];
+  }
+
+  /** The files of this page's person; on the GM's page also a player's (`person`), read only. */
+  async fileList(person?: string): Promise<FileEntry[]> {
+    return (await this.fileAsk({ op: 'list' }, person)).files ?? [];
+  }
+
+  /** A file's bytes (typed by its name: a picture type, plain text, or plain bytes) and its entry. */
+  async fileRead(name: string, person?: string): Promise<{ blob: Blob; entry: FileEntry }> {
+    const r = await this.fileAsk({ op: 'read', name }, person);
+    if (!r.blob || !r.entry) throw new FileProblem('failed');
+    return { blob: r.blob.type === typeOf(name) ? r.blob : new Blob([r.blob], { type: typeOf(name) }), entry: r.entry };
+  }
+
+  /**
+   * Save one of this person's files. `base`: when it was last read or saved here (its
+   * entry's `at`); absent for a new file. Throws FileProblem('changed') when the file
+   * changed on the GM's side meanwhile, unless `force`.
+   */
+  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean): Promise<FileEntry> {
+    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob);
+    if (!r.entry) throw new FileProblem('failed');
+    return r.entry;
+  }
+
+  async fileRename(name: string, to: string): Promise<FileEntry> {
+    const r = await this.fileAsk({ op: 'rename', name, to });
+    if (!r.entry) throw new FileProblem('failed');
+    return r.entry;
+  }
+
+  async fileDelete(name: string): Promise<void> {
+    await this.fileAsk({ op: 'delete', name });
+  }
+
+  private fileSeq = 0;
+  /** Player pages: requests sent to the GM's page and not answered yet, by request ID. */
+  private readonly fileWaits = new Map<string, {
+    done: (r: FileResult) => void; timer: ReturnType<typeof setTimeout>;
+    /** A read: its answer carries the entry, and the bytes follow in pieces. */
+    read: boolean; entry?: FileEntry; parts?: string[]; got: number; name?: string;
+  }>();
+  /** GM: a player's file coming in, one per person at a time, by the player's ID. */
+  private readonly fileUploads = new Map<string, { msg: FileReqMsg; uuid: string; parts: string[]; got: number }>();
+
+  /** One request, answered here (the GM's page) or by the GM's page. Throws FileProblem when it did not go through. */
+  private async fileAsk(req: FileReq, person?: string, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
+    let r: FileResult;
+    if (this.opts.gm) {
+      const who = person ?? GM_FILES;
+      // In the app the GM changes only their own files; players' files only through the folder (item 77).
+      if (!this.filesHost || (who !== GM_FILES && req.op !== 'list' && req.op !== 'read')) throw new FileProblem('denied');
+      if (who !== GM_FILES && !this.opts.gm.game().players.some((p) => p.id === who)) throw new FileProblem('denied');
+      r = await this.filesHost.serve(who, who === GM_FILES, req, blob);
+    } else {
+      if (!this.hasFiles || person !== undefined) throw new FileProblem('denied');
+      // The GM's page checks again; a name it would refuse is not sent at all.
+      if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
+      r = await this.fileRemote(req, blob);
+    }
+    if (!r.ok) throw new FileProblem(r.error, r.entry);
+    return r;
+  }
+
+  private async fileRemote(req: FileReq, blob?: Blob): Promise<FileResult> {
+    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+    if (!uuid || !this.canSay) return { ok: false, error: 'away' };
+    if (req.op === 'write' && (!blob || blob.size > MAX_PICTURE_BYTES)) return { ok: false, error: 'big' };
+    const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
+    const b64 = blob ? await blobToBase64(blob) : '';
+    return new Promise<FileResult>((resolve) => {
+      const wait = {
+        done: (r: FileResult) => {
+          clearTimeout(this.fileWaits.get(id)?.timer);
+          this.fileWaits.delete(id);
+          resolve(r);
+        },
+        timer: setTimeout(() => wait.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS),
+        got: 0,
+        read: req.op === 'read',
+        name: 'name' in req ? req.name : undefined,
+      };
+      this.fileWaits.set(id, wait);
+      const msg: Omit<FileReqMsg, 'app' | 'v' | 'from'> = { t: 'freq', id, op: req.op };
+      if (req.op !== 'list') msg.name = req.name;
+      if (req.op === 'rename') msg.to = req.to;
+      if (req.op === 'write') {
+        msg.bytes = blob!.size;
+        if (req.base !== undefined) msg.base = req.base;
+        if (req.force) msg.force = true;
+      }
+      this.room.send(make<FileReqMsg>(this.opts.id, msg), uuid);
+      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, () => {
+        // Sending a large picture takes a while: the wait for the answer starts when it is all sent.
+        const w = this.fileWaits.get(id);
+        if (!w) return;
+        clearTimeout(w.timer);
+        w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
+      });
+    });
+  }
+
+  /** A file's bytes in pieces, with a breath every few, as chat pictures go. */
+  private async sendFileParts(b64: string, id: string, uuid: string, sent?: () => void): Promise<void> {
+    const n = Math.ceil(b64.length / PART_CHARS);
+    for (let i = 0; i < n; i++) {
+      this.room.send(make<FilePartMsg>(this.opts.id, { t: 'fpart', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
+    }
+    sent?.();
+  }
+
+  /** Player page: the GM's page answered a file request. */
+  private takeFileRes(msg: FileResMsg): void {
+    const w = this.fileWaits.get(msg.id);
+    if (!w || w.entry) return;
+    if (!msg.ok) return w.done({ ok: false, error: msg.error ?? 'failed', ...(msg.entry ? { entry: msg.entry } : {}) });
+    // A read: the bytes follow in pieces (none for an empty file).
+    if (w.read && w.name !== undefined) {
+      if (!msg.entry || msg.entry.name !== w.name) return w.done({ ok: false, error: 'failed' });
+      w.entry = msg.entry;
+      if (msg.entry.bytes === 0) return w.done({ ok: true, entry: msg.entry, blob: new Blob([], { type: typeOf(w.name) }) });
+      clearTimeout(w.timer);
+      w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
+      return;
+    }
+    w.done({ ok: true, ...(msg.files ? { files: msg.files } : {}), ...(msg.entry ? { entry: msg.entry } : {}) });
+  }
+
+  /** Player page: a piece of a file being read. */
+  private takeFilePiece(msg: FilePartMsg): void {
+    const w = this.fileWaits.get(msg.id);
+    if (!w?.entry || !w.name) return;
+    w.parts ??= new Array<string>(msg.n);
+    if (w.parts.length !== msg.n || w.parts[msg.i] !== undefined) return;
+    w.parts[msg.i] = msg.data;
+    clearTimeout(w.timer);
+    w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
+    if (++w.got < msg.n) return;
+    try {
+      const blob = base64ToBlob(w.parts.join(''), typeOf(w.name));
+      if (blob.size !== w.entry.bytes) throw new Error('size');
+      w.done({ ok: true, entry: w.entry, blob });
+    } catch {
+      w.done({ ok: false, error: 'failed' });
+    }
+  }
+
+  /**
+   * GM: may this request's sender use files at all? Only a listed player (a personal link),
+   * let in, on the connection they were let in on, and only for their own folder: the folder
+   * is the sender's ID, which the room has already matched to the connection. Guests,
+   * spectators and recording pages get "denied".
+   */
+  private fileAsker(from: string, uuid: string): boolean {
+    const e = this.roster.get(from);
+    return !!this.opts.gm && !!this.filesHost && e?.role === 'player' && !e.rec && !this.guests.has(from)
+      && this.room.peers.get(from)?.uuid === uuid
+      && this.opts.gm.game().players.some((p) => p.id === from);
+  }
+
+  /** GM: a player's page asks about its files. */
+  private takeFileReq(msg: FileReqMsg, uuid: string): void {
+    const answer = (r: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...r }), uuid);
+    if (!this.fileAsker(msg.from, uuid)) return answer({ ok: false, error: 'denied' });
+    if (msg.op === 'write') {
+      const n = Math.ceil(Math.ceil(msg.bytes! / 3) * 4 / PART_CHARS);
+      // A new upload from the same person replaces one that never finished.
+      if (n > 0) return void this.fileUploads.set(msg.from, { msg, uuid, parts: new Array<string>(n), got: 0 });
+      return void this.serveFileReq(msg, uuid, new Blob([]));
+    }
+    void this.serveFileReq(msg, uuid);
+  }
+
+  /** GM: a piece of a player's file coming in. */
+  private takeFileUpload(msg: FilePartMsg, uuid: string): void {
+    const up = this.fileUploads.get(msg.from);
+    if (!up || up.msg.id !== msg.id || up.uuid !== uuid || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
+    up.parts[msg.i] = msg.data;
+    if (++up.got < up.parts.length) return;
+    this.fileUploads.delete(msg.from);
+    let blob: Blob;
+    try {
+      blob = base64ToBlob(up.parts.join(''), typeOf(up.msg.name!));
+    } catch {
+      return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
+    }
+    if (blob.size !== up.msg.bytes) return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
+    void this.serveFileReq(up.msg, uuid, blob);
+  }
+
+  private async serveFileReq(msg: FileReqMsg, uuid: string, blob?: Blob): Promise<void> {
+    const req: FileReq = msg.op === 'list' ? { op: 'list' }
+      : msg.op === 'read' ? { op: 'read', name: msg.name! }
+      : msg.op === 'write' ? { op: 'write', name: msg.name!, ...(msg.base !== undefined ? { base: msg.base } : {}), ...(msg.force ? { force: true } : {}) }
+      : msg.op === 'rename' ? { op: 'rename', name: msg.name!, to: msg.to! }
+      : { op: 'delete', name: msg.name! };
+    // The folder is the asker's own, always: the request names no person.
+    const r = await this.filesHost!.serve(msg.from, false, req, blob);
+    const send = (body: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...body }), uuid);
+    if (!r.ok) return send({ ok: false, error: r.error, ...(r.entry ? { entry: r.entry } : {}) });
+    send({ ok: true, ...(r.files ? { files: r.files } : {}), ...(r.entry ? { entry: r.entry } : {}) });
+    if (msg.op === 'read' && r.blob && r.blob.size > 0) await this.sendFileParts(await blobToBase64(r.blob), msg.id, uuid);
+  }
+
+  /**
+   * "Save to my files" on a chat picture that is open (N11: players save pictures): kept
+   * under a free name like "Picture from Ann.webp". Resolves with the name it got.
+   */
+  async keepChatPicture(itemId: string): Promise<string> {
+    const item = this.chat.find((it) => it.id === itemId);
+    const blob = this.media.get(itemId)?.blob;
+    if (!item?.image || !blob) throw new FileProblem('missing');
+    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type];
+    if (!ext) throw new FileProblem('picture');
+    const taken = (await this.fileList()).map((f) => f.name);
+    const name = freeName(cleanName(`Picture from ${item.name}`).replace(/\.+$/, '') || 'Picture', ext, taken);
+    await this.fileWrite(name, blob);
+    return name;
+  }
+
+  /** GM: a board file from the GM's own files, waiting to be put on the board. `seq` goes up with each. */
+  boardLoad: { name: string; text: string; seq: number } | null = null;
+  private boardLoads = 0;
+
+  /** GM: open one of the GM's .excalidraw files on the board (it replaces what is on the board; the file itself stays as it is). */
+  async openOnBoard(name: string): Promise<void> {
+    if (!this.opts.gm || kindOf(name) !== 'board') return;
+    const { blob } = await this.fileRead(name);
+    this.boardLoad = { name, text: await blob.text(), seq: ++this.boardLoads };
+    if (!this.boardOn) await this.openBoard();
+    this.emit();
   }
 
   // --- chat ---
@@ -1027,6 +1298,7 @@ export class Session {
       if (!this.room.peers.has(id)) {
         this.log({ type: 'leave', id, name: entry.name, role: entry.role });
         this.roster.delete(id);
+        this.fileUploads.delete(id);
         changed = true;
       }
     }
@@ -1052,6 +1324,8 @@ export class Session {
       if (msg.t === 'say') return void this.accept(msg);
       if (msg.t === 'part') return this.takePart(msg);
       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
+      if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
+      if (msg.t === 'fpart') return this.takeFileUpload(msg, uuid);
       if (msg.t === 'bget') {
         // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
         if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) this.boardHost.subscribe(msg.from, uuid);
@@ -1111,6 +1385,11 @@ export class Session {
       this.syncScreen();
       this.askBoard();
       this.emit();
+    } else if (msg.t === 'fres' || msg.t === 'fpart') {
+      // Only from the GM page that let this page in.
+      if (uuid !== this.rosterUuid) return;
+      if (msg.t === 'fres') this.takeFileRes(msg);
+      else this.takeFilePiece(msg);
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.
       if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;

@@ -133,3 +133,34 @@ describe('messages', () => {
     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
   });
 });
+
+describe('file messages (N11)', () => {
+  const base = { app: 'table', v: PROTOCOL, from: 'p_1' };
+  it('takes a well-formed request and rebuilds it from checked fields only', () => {
+    const r = parse({ ...base, t: 'freq', id: 'f1', op: 'write', name: 'Sheet.md', bytes: 10, base: 5, force: true, person: 'gm', extra: 'x' });
+    expect(r).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'write', name: 'Sheet.md', bytes: 10, base: 5, force: true } });
+    expect(parse({ ...base, t: 'freq', id: 'f1', op: 'list', name: '../x.md' })).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'list' } });
+  });
+  it('refuses names with folders, unknown kinds, unknown operations and oversized writes', () => {
+    for (const bad of [
+      { op: 'read', name: '../gm/secret.md' },
+      { op: 'read', name: 'a/b.md' },
+      { op: 'read', name: 'page.html' },
+      { op: 'read' },
+      { op: 'rename', name: 'a.md', to: '..\\b.md' },
+      { op: 'chmod', name: 'a.md' },
+      { op: 'write', name: 'a.md', bytes: 99_000_000 },
+      { op: 'write', name: 'a.md' },
+      { op: 'write', name: 'a.md', bytes: 1, base: 'x' },
+    ]) expect(parse({ ...base, t: 'freq', id: 'f1', ...bad })).toEqual({ ok: false, reason: 'malformed' });
+  });
+  it('checks answers and pieces', () => {
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: 'a.md', bytes: 1, at: 2 }] }).ok).toBe(true);
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'changed', entry: { name: 'a.md', bytes: 1, at: 2 } }).ok).toBe(true);
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'nope' }).ok).toBe(false);
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: '../a.md', bytes: 1, at: 2 }] }).ok).toBe(false);
+    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 2, data: 'AAAA' }).ok).toBe(true);
+    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 2, n: 2, data: 'AAAA' }).ok).toBe(false);
+    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 100_000, data: 'AAAA' }).ok).toBe(false);
+  });
+});

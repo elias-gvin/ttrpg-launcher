@@ -8,6 +8,7 @@ import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { BoardSlot } from './BoardSlot';
 import { Chat } from './Chat';
+import { Files } from './Files';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
 import { Settings } from './Settings';
@@ -41,11 +42,11 @@ interface Props {
   onProfile?: (name: string, avatar: string | undefined) => void;
 }
 
-type PanelName = 'chat' | 'settings';
+type PanelName = 'chat' | 'settings' | 'files';
 /** Which side panel was open last, per browser. */
 function savedPanel(): PanelName | null {
   const v = localStorage.getItem('table.panel');
-  if (v === 'chat' || v === 'settings') return v;
+  if (v === 'chat' || v === 'settings' || v === 'files') return v;
   if (v === 'none') return null;
   // Before the settings panel existed, only "chat closed" was remembered.
   return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
@@ -522,6 +523,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       />
       </div>
       {chatOpen && <Chat session={session} me={id} watch={watch} />}
+      {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
+      {panel === 'files' && session.hasFiles && <Files session={session} />}
       {panel === 'settings' && (
         <Settings
           watch={watch}
@@ -561,6 +564,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
             💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
           </button>
+        )}
+        {session.hasFiles && (
+          <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
         )}
         <span className="grow" />
         <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>

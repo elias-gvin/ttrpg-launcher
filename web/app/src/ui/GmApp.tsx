@@ -120,6 +120,8 @@ export function GmApp() {
       if (!live || !store) throw new Error('no folder');
       return store.setAsideBoard(live.gameId, text);
     },
+    // Everyone's files and notes (N11), in games/<id>/files/<person>/.
+    ...(live && store ? { files: store.filesOf(live.gameId) } : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 

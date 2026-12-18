@@ -10,12 +10,15 @@ import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
+import { FILE_ERRORS, MAX_PICTURE_BYTES, validEntry, validName, type FileEntry, type FileError } from '../state/files';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
 // 6 (N10): the board. A page from before would show an empty middle while the GM thinks
 // everyone sees the board, so it is told to reload instead.
-export const PROTOCOL = 6;
+// 7 (N11): files and notes. An older GM page would drop every file request, and the player's
+// files panel would wait in vain with no hint to reload, so pages are told to reload instead.
+export const PROTOCOL = 7;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -120,10 +123,27 @@ export interface BoardMsg extends Base { t: 'board'; id: string; i: number; n: n
 export interface BoardViewMsg extends Base, BoardView { t: 'bview' }
 /** To the GM only (N10): "send me the whole board, and its changes from now on". */
 export interface BoardGetMsg extends Base { t: 'bget' }
+/**
+ * Player to GM only (N11): a request about the player's own files. The GM's page knows whose
+ * files from the connection it came on, never from anything in the request. `id` is the
+ * asker's own number for the request; the answer ("fres") and any pieces carry it.
+ * write: `bytes` long, its pieces follow as "fpart"; `base` is when the file was last read or
+ * saved by the asker (absent: a new file); `force` writes over a change made meanwhile.
+ */
+export interface FileReqMsg extends Base {
+  t: 'freq'; id: string; op: 'list' | 'read' | 'write' | 'rename' | 'delete';
+  name?: string; to?: string; bytes?: number; base?: number; force?: true;
+}
+/** GM to one page (N11): the answer to "freq". After a read that went through, `entry.bytes` arrive as "fpart" pieces. */
+export interface FileResMsg extends Base {
+  t: 'fres'; id: string; ok: boolean; error?: FileError; files?: FileEntry[]; entry?: FileEntry;
+}
+/** One piece of a file's bytes, as base64 text (N11): to the GM for a write, from the GM for a read. */
+export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -234,6 +254,60 @@ export function parse(data: unknown): Parsed {
       // Rebuilt, so nothing else rides along.
       if (!validView(d)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'bview', x: d.x, y: d.y, w: d.w, h: d.h } as BoardViewMsg };
+    case 'freq': {
+      // Rebuilt from checked fields only, so nothing else rides along.
+      const ops = ['list', 'read', 'write', 'rename', 'delete'];
+      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.op !== 'string' || !ops.includes(d.op)) return { ok: false, reason: 'malformed' };
+      const op = d.op as FileReqMsg['op'];
+      const out: FileReqMsg = { app: 'table', v: d.v, from: d.from, t: 'freq', id: d.id, op };
+      if (op !== 'list') {
+        if (!validName(d.name)) return { ok: false, reason: 'malformed' };
+        out.name = d.name;
+      }
+      if (op === 'rename') {
+        if (!validName(d.to)) return { ok: false, reason: 'malformed' };
+        out.to = d.to;
+      }
+      if (op === 'write') {
+        const bytes = d.bytes;
+        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > MAX_PICTURE_BYTES) return { ok: false, reason: 'malformed' };
+        out.bytes = bytes;
+        if (d.base !== undefined) {
+          if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };
+          out.base = d.base;
+        }
+        if (d.force === true) out.force = true;
+      }
+      return { ok: true, msg: out };
+    }
+    case 'fres': {
+      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.ok !== 'boolean') return { ok: false, reason: 'malformed' };
+      const out: FileResMsg = { app: 'table', v: d.v, from: d.from, t: 'fres', id: d.id, ok: d.ok };
+      if (!d.ok) {
+        if (!FILE_ERRORS.includes(d.error as FileError)) return { ok: false, reason: 'malformed' };
+        out.error = d.error as FileError;
+      }
+      if (d.files !== undefined) {
+        if (!Array.isArray(d.files) || d.files.length > 1000 || !d.files.every(validEntry)) return { ok: false, reason: 'malformed' };
+        out.files = (d.files as FileEntry[]).map((e) => ({ name: e.name, bytes: e.bytes, at: e.at }));
+      }
+      if (d.entry !== undefined) {
+        if (!validEntry(d.entry)) return { ok: false, reason: 'malformed' };
+        const e = d.entry;
+        out.entry = { name: e.name, bytes: e.bytes, at: e.at };
+      }
+      return { ok: true, msg: out };
+    }
+    case 'fpart': {
+      const n = d.n;
+      const i = d.i;
+      const good = typeof d.id === 'string' && d.id.length > 0 && d.id.length <= 40
+        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= partsFor(MAX_PICTURE_BYTES)
+        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
+        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
+      if (!good) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'fpart', id: d.id as string, i, n, data: d.data as string } as FilePartMsg };
+    }
     case 'chat':
       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as ChatMsg };

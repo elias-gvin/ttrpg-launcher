@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
-import type { MediaState, Session } from '../state/session';
+import { FileProblem, type MediaState, type Session } from '../state/session';
+import { errorText } from '../state/files';
 import { splitLinks } from './links';
 import { usePanelWidth } from './Panel';
 import { chooseFile, isPicture, preparePicture } from './picture';
@@ -335,13 +336,15 @@ export function Chat({ session, me, watch }: Props) {
             : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
         </form>
       )}
-      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} />}
+      {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.hasFiles ? () => session.keepChatPicture(viewed.id) : undefined} />}
     </aside>
   );
 }
 
 /** A chat picture at full size, over the table. A click or Esc closes it. */
-function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { state: string; url?: string }; onRetry: () => void; onClose: () => void }) {
+function Lightbox({ it, media, onRetry, onClose, onKeep }: { it: ChatItem; media?: { state: string; url?: string }; onRetry: () => void; onClose: () => void; onKeep?: () => Promise<string> }) {
+  /** "Save to my files" (N11): what became of it. */
+  const [kept, setKept] = useState<string>();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -357,6 +360,9 @@ function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { sta
         {media?.state === 'gone' && <span data-media-gone>This picture is no longer available.</span>}
         {media?.state === 'failed' && <span>The picture could not be fetched. <button className="quiet" onClick={onRetry}>Try again</button></span>}
         {ready && <a className="quiet" href={media.url} download={it.image!.file ?? 'picture'}>Save</a>}
+        {ready && onKeep && (kept
+          ? <span data-lightbox-kept>{kept}</span>
+          : <button className="quiet" data-act="lightbox-keep" title="Keep it in your 📁 Files" onClick={() => { setKept('Saving…'); onKeep().then((name) => setKept(`Saved to your files as “${name}”`), (e: unknown) => setKept(e instanceof FileProblem ? errorText(e.code) : 'Could not save it to your files.')); }}>📁 Save to my files</button>)}
         <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
       </div>
     </div>

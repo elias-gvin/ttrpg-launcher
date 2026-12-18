@@ -119,7 +119,31 @@ function GmBoard({ session }: { session: Session }) {
     }
     ready.current = true;
     report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
+    void openPending(a);
   };
+
+  /** The board file the GM chose in Files (N11) that is not on the board yet. */
+  const opened = useRef(0);
+  /**
+   * Puts a board file from the GM's files on the board, as Excalidraw's own "Open" does: it
+   * replaces the scene, is sent to everyone and saved as the game's board; the file itself
+   * is not changed. One step of undo takes it back.
+   */
+  const openPending = async (a: ExcalidrawImperativeAPI) => {
+    const p = session.boardLoad;
+    if (!p || p.seq === opened.current || !ready.current) return;
+    opened.current = p.seq;
+    try {
+      const data = await loadFromBlob(new Blob([p.text], { type: 'application/json' }), null, null);
+      if (data.files) a.addFiles(Object.values(data.files));
+      a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      a.scrollToContent();
+    } catch (e) {
+      setProblem(`“${p.name}” could not be opened on the board: ${(e as Error)?.message || e}`);
+    }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => session.subscribe(() => { if (api.current) void openPending(api.current); }), [session]);
 
   const report = (els: readonly OrderedExcalidrawElement[], app: AppState, files: BinaryFiles) => {
     if (!ready.current) return;

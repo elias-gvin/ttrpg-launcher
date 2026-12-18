@@ -36,7 +36,7 @@ const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
  * null with a user name or password in it: "https://yourbank.com@evil.example/" leads to
  * evil.example, which is the trick it is used for.
  */
-function href(url: string): string | null {
+export function safeHref(url: string): string | null {
   if (BIDI.test(url)) return null;
   try {
     const u = new URL(url);
@@ -59,7 +59,7 @@ export function splitLinks(text: string): TextPiece[] {
   };
   for (const m of text.matchAll(URL_RE)) {
     const url = trim(m[0]);
-    const link = url.length > 'https://'.length ? href(url) : null;
+    const link = url.length > 'https://'.length ? safeHref(url) : null;
     if (!link) continue;
     plain(m.index);
     out.push({ text: url, href: link });

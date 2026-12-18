@@ -70,7 +70,8 @@ import { PROTOCOL } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { newGame, newPlayer, type Game } from './game';
-import { BELL_TEXT, MEDIA_TIMEOUT_MS, Session } from './session';
+import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
+import { memoryDisk } from './files';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
@@ -1130,5 +1131,149 @@ describe('the board (N10)', () => {
     await t.gm.saveBoardFile('{"type":"excalidraw"}');
     expect(await t.gm.loadBoardFile()).toBe('{"type":"excalidraw"}');
     expect(await t.a.loadBoardFile()).toBeNull();
+  });
+});
+
+describe('files and notes (N11)', () => {
+  /** A table whose GM page has a files folder in memory, plus a guest player. */
+  async function filesTable() {
+    game = newGame('Test');
+    const ann = newPlayer('Ann');
+    const bob = newPlayer('Bob');
+    game = { ...game, players: [ann, bob] };
+    log = [];
+    const disk = memoryDisk();
+    const base = { room: game.room, password: game.password };
+    const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: () => undefined, files: disk } });
+    const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
+    const a = page(ann.id, ann.key, 'Ann');
+    const b = page(bob.id, bob.key, 'Bob');
+    const watchLink = game.guestLinks.find((g) => g.role === 'watch')!;
+    const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
+    const w = page('w1', watchLink.key, 'Wendy', { guest: watchLink.id, watch: true });
+    const g = page('g1', guestLink.key, 'Gus', { guest: guestLink.id });
+    const all = [gm, a, b, w, g];
+    for (const s of all) await (s.room as unknown as { join(): Promise<void> }).join();
+    tick(...all); tick(...all);
+    await settle();
+    return { gm, a, b, w, g, ann, bob, disk };
+  }
+  /** Sends a file request straight from a page's room, as a page of somebody's own making would, and returns the answer. */
+  async function raw(s: Session, req: object): Promise<unknown> {
+    const room = s.room as unknown as { onMessage: (m: { t: string; id?: string }, u: string) => void; send(m: unknown, u?: string): void };
+    const was = room.onMessage;
+    let got: unknown;
+    room.onMessage = (m, u) => { if (m.t === 'fres' && m.id === 'raw1') got = m; else was(m, u); };
+    room.send({ app: 'table', v: PROTOCOL, from: (s.room as unknown as { opts: { id: string } }).opts.id, t: 'freq', id: 'raw1', ...req }, 'u-' + game.gmId);
+    await settle();
+    room.onMessage = was;
+    return got;
+  }
+  const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof FileProblem ? e.code : String(e)));
+
+  it('a player keeps notes in their own folder on the GM side, and reads them back', async () => {
+    const t = await filesTable();
+    expect(t.a.hasFiles).toBe(true);
+    const e = await t.a.fileWrite('Sheet.md', new Blob(['# Ann\nHP 12']));
+    expect(t.disk.files.has(`${t.ann.id}/Sheet.md`)).toBe(true);
+    expect((await t.a.fileList()).map((f) => f.name)).toEqual(['Sheet.md']);
+    const r = await t.a.fileRead('Sheet.md');
+    expect(await r.blob.text()).toBe('# Ann\nHP 12');
+    expect(r.entry.at).toBe(e.at);
+    // Bob sees only his own (empty) list.
+    expect(await t.b.fileList()).toEqual([]);
+    expect(await code(t.b.fileRead('Sheet.md'))).toBe('missing');
+    // Renaming and deleting.
+    await t.a.fileRename('Sheet.md', 'Ann.md');
+    await t.a.fileDelete('Ann.md');
+    expect(await t.a.fileList()).toEqual([]);
+    expect(t.disk.removed).toEqual([`${t.ann.id}/Ann.md`]);
+  });
+
+  it('a picture travels in pieces both ways', async () => {
+    const t = await filesTable();
+    const bytes = new Uint8Array(70_000);
+    bytes.set([0x89, 0x50, 0x4e, 0x47]);
+    for (let i = 4; i < bytes.length; i++) bytes[i] = i % 251;
+    await t.a.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }));
+    const r = await t.a.fileRead('map.png');
+    expect(r.blob.type).toBe('image/png');
+    expect(new Uint8Array(await r.blob.arrayBuffer())).toEqual(bytes);
+  });
+
+  it('guests, spectators and recording pages have no files, even when they ask', async () => {
+    const t = await filesTable();
+    expect(t.g.hasFiles).toBe(false);
+    expect(t.w.hasFiles).toBe(false);
+    expect(await code(t.g.fileList())).toBe('denied');
+    // A page that skips its own checks is still refused by the GM's page.
+    for (const s of [t.g, t.w]) expect(await raw(s, { op: 'write', name: 'x.md', bytes: 0 })).toMatchObject({ ok: false, error: 'denied' });
+    expect(t.disk.files.size).toBe(0);
+  });
+
+  it('a player cannot reach another folder: the request names no person, and kinds are checked', async () => {
+    const t = await filesTable();
+    await t.gm.fileWrite('secret.md', new Blob(['plans']));
+    await t.b.fileWrite('bob.md', new Blob(['mine']));
+    // A path in the name is refused on the page, and by the GM's page for a page that skips that check.
+    expect(await code(t.a.fileRead('../gm/secret.md'))).toBe('name');
+    expect(await raw(t.a, { op: 'read', name: '../gm/secret.md' })).toMatchObject({ ok: false, error: 'kind' });
+    // The GM's own kinds are refused for a player.
+    expect(await code(t.a.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
+    expect(await code(t.a.fileList(t.bob.id))).toBe('denied');
+    expect((await t.a.fileList()).length).toBe(0);
+  });
+
+  it('the GM sees players\' lists and reads their files, but changes only their own', async () => {
+    const t = await filesTable();
+    await t.a.fileWrite('Sheet.md', new Blob(['HP 12']));
+    expect(t.gm.filePeople().map((p) => p.name)).toEqual(['Mine', 'Ann', 'Bob']);
+    expect((await t.gm.fileList(t.ann.id)).map((f) => f.name)).toEqual(['Sheet.md']);
+    expect(await (await t.gm.fileRead('Sheet.md', t.ann.id)).blob.text()).toBe('HP 12');
+    // Writing a player's file goes through the folder, not the app.
+    expect(await code((t.gm as unknown as { fileAsk(r: object, p: string, b: Blob): Promise<unknown> }).fileAsk({ op: 'write', name: 'Sheet.md' }, t.ann.id, new Blob(['x'])))).toBe('denied');
+    expect(await code(t.gm.fileList('p_nobody'))).toBe('denied');
+    // The GM's own: wider kinds.
+    await t.gm.fileWrite('Dungeon.excalidraw', new Blob(['{"type":"excalidraw","elements":[]}']));
+    expect((await t.gm.fileList()).map((f) => f.name)).toEqual(['Dungeon.excalidraw']);
+  });
+
+  it('a note changed on the GM side since it was opened is not written over without asking', async () => {
+    const t = await filesTable();
+    const first = await t.a.fileWrite('n.md', new Blob(['one']));
+    await t.disk.write(t.ann.id, 'n.md', new Blob(['edited by the GM']));
+    expect(await code(t.a.fileWrite('n.md', new Blob(['two']), first.at))).toBe('changed');
+    await t.a.fileWrite('n.md', new Blob(['two']), first.at, true);
+    expect(await (await t.a.fileRead('n.md')).blob.text()).toBe('two');
+  });
+
+  it('a request while the GM page is away fails at once with "away"', async () => {
+    const t = await filesTable();
+    await t.gm.room.leave();
+    await settle();
+    expect(await code(t.a.fileList())).toBe('away');
+  });
+
+  it('a player saves a chat picture to their files', async () => {
+    const t = await filesTable();
+    const bytes = new Uint8Array(30_000).map((_, i) => (i * 7) % 251);
+    bytes.set([0x89, 0x50, 0x4e, 0x47]);
+    const thumb = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';
+    t.a.sayImage(new Blob([bytes], { type: 'image/png' }), { type: 'image/png', w: 8, h: 6, bytes: bytes.length, thumb });
+    await new Promise((r) => setTimeout(r, 150));
+    const id = t.b.chatView()[0].id;
+    t.b.openMedia(id);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann.png');
+    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann 2.png');
+    expect(t.disk.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
+  });
+
+  it('the GM opens a board file on the board', async () => {
+    const t = await filesTable();
+    await t.gm.fileWrite('Map.excalidraw', new Blob(['{"type":"excalidraw"}']));
+    await t.gm.openOnBoard('Map.excalidraw');
+    expect(t.gm.boardOn).toBe(true);
+    expect(t.gm.boardLoad).toMatchObject({ name: 'Map.excalidraw', text: '{"type":"excalidraw"}', seq: 1 });
   });
 });

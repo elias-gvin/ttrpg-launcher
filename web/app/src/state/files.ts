@@ -1,0 +1,314 @@
+// Files and notes (N11, OPEN-QUESTIONS 77): everyone has their own list of files, kept on
+// the GM's side in games/<id>/files/<person>/ as plain files the GM can also open outside
+// the app. In the app everyone changes only their own: a player through the GM's page,
+// the GM directly. The GM reads players' files, never writes them here.
+//
+// This file holds the rules (names, kinds, limits, who may do what, "changed since you
+// opened it"); FilesHost applies them to a FileDisk, which is the game folder on the GM's
+// page and a map in memory in the tests. No browser-only APIs, so it is unit-tested.
+
+import { MAX_IMAGE_BYTES } from './chat';
+
+/** A note (Markdown) may be this large; a character sheet is a note like any other. */
+export const MAX_NOTE_BYTES = 200_000;
+/** A picture: the same limit as a chat picture, so it travels the same way. */
+export const MAX_PICTURE_BYTES = MAX_IMAGE_BYTES;
+/**
+ * The GM's own board files and music never travel (the GM's page reads them from the
+ * folder itself), so their limits only keep the app from reading something huge into memory.
+ */
+export const MAX_BOARD_BYTES = 50_000_000;
+export const MAX_MUSIC_BYTES = 500_000_000;
+/** Files one person may keep, so a page cannot fill the GM's disk. */
+export const MAX_FILES = 100;
+/** The longest file name, extension included. */
+export const MAX_NAME = 100;
+/** The folder of the GM's own files (players' folders are their player IDs, "p_..."). */
+export const GM_FILES = 'gm';
+
+export type FileKind = 'note' | 'picture' | 'board' | 'music';
+const EXTS: Record<FileKind, string[]> = {
+  note: ['md'],
+  // No SVG: it can carry scripts (as in the chat).
+  picture: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+  board: ['excalidraw'],
+  music: ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac'],
+};
+/** What players keep: notes and pictures. The GM also keeps boards and music (item 77). */
+const PLAYER_KINDS: FileKind[] = ['note', 'picture'];
+const GM_KINDS: FileKind[] = ['note', 'picture', 'board', 'music'];
+
+/** The picture types the app shows, by extension. Never SVG. */
+const PICTURE_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+
+/** The kind of file a name stands for, by its extension; null when it is none the app keeps. */
+export function kindOf(name: string): FileKind | null {
+  const ext = /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1].toLowerCase();
+  if (!ext) return null;
+  for (const k of GM_KINDS) if (EXTS[k].includes(ext)) return k;
+  return null;
+}
+
+/** The type an app page gives a file's bytes: a picture type for pictures, else plain text or bytes. */
+export function typeOf(name: string): string {
+  const k = kindOf(name);
+  if (k === 'picture') return PICTURE_TYPE[/\.([A-Za-z0-9]+)$/.exec(name)![1].toLowerCase()];
+  if (k === 'note') return 'text/plain;charset=utf-8';
+  return 'application/octet-stream';
+}
+
+/** The largest file of a kind. */
+export function maxBytes(kind: FileKind): number {
+  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
+}
+
+/** The kinds a person keeps in the app. */
+export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KINDS);
+/** The extensions a person may give their files, for a file dialog. */
+export const extsFor = (gm: boolean): string[] => kindsFor(gm).flatMap((k) => EXTS[k]);
+
+// Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved).
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
+/**
+ * A file name made safe for the GM's disk, from what someone typed or what a dropped file
+ * was called: one name, no folders ("../" and "\" are gone with everything before them), no
+ * control, line-separator or direction-changing characters, none of < > : " | ? * (not
+ * allowed on Windows), no dots or spaces at either end, not a name Windows reserves, at most
+ * MAX_NAME characters with the extension kept. Applying it twice gives the same as once, so
+ * validName() can be "the name is already clean".
+ */
+export function cleanName(raw: string): string {
+  const ends = (s: string) => s.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
+  let name = ends(raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/.*[\\/]/, '')
+    .replace(/[<>:"|?*]/g, '_')
+    .replace(/\s+/g, ' '));
+  if (name.length > MAX_NAME) {
+    const ext = /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0] ?? '';
+    let stem = name.slice(0, MAX_NAME - ext.length);
+    if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1);
+    name = ends(ends(stem) + ext);
+  }
+  if (RESERVED.test(name)) name = '_' + name;
+  return name;
+}
+
+/** A name that is already clean and names a kind of file the app keeps. */
+export function validName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= MAX_NAME && name === cleanName(name) && kindOf(name) !== null;
+}
+
+/** May this person keep a file of this name in the app? */
+export function allowed(name: string, gm: boolean): boolean {
+  const k = validName(name) ? kindOf(name) : null;
+  return !!k && kindsFor(gm).includes(k);
+}
+
+/** "Session 3" + ".md": a name for a new note that is not taken yet. */
+export function freeName(stem: string, ext: string, taken: readonly string[]): string {
+  const lower = new Set(taken.map((t) => t.toLowerCase()));
+  const base = cleanName(`${stem}.${ext}`);
+  if (!lower.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) {
+    const n = cleanName(`${stem} ${i}.${ext}`);
+    if (!lower.has(n.toLowerCase())) return n;
+  }
+}
+
+/** A person's folder name: the GM's ("gm") or a player's ID. Nothing that could leave the files folder. */
+export const validPerson = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p);
+
+/** One file in a list: its name, size, and when it last changed on the GM's disk (ms). */
+export interface FileEntry { name: string; bytes: number; at: number }
+
+export function validEntry(v: unknown): v is FileEntry {
+  if (!v || typeof v !== 'object') return false;
+  const e = v as Record<string, unknown>;
+  return validName(e.name) && typeof e.bytes === 'number' && Number.isInteger(e.bytes) && e.bytes >= 0 && e.bytes <= MAX_MUSIC_BYTES
+    && typeof e.at === 'number' && Number.isFinite(e.at) && e.at >= 0;
+}
+
+/** Why a file request did not go through. The words are in errorText(). */
+export type FileError =
+  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'away' | 'timeout' | 'picture';
+export const FILE_ERRORS: readonly FileError[] = ['name', 'kind', 'big', 'full', 'exists', 'missing', 'changed', 'denied', 'failed', 'away', 'timeout', 'picture'];
+
+export function errorText(e: FileError, name?: string): string {
+  const it = name ? `“${name}”` : 'The file';
+  switch (e) {
+    case 'name': return 'That name cannot be used for a file.';
+    case 'kind': return 'This kind of file cannot be kept here.';
+    case 'big': return `${it} is too large (notes up to 200 kB, pictures up to 3.2 MB).`;
+    case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
+    case 'exists': return 'There is already a file with that name.';
+    case 'missing': return `${it} is not there any more.`;
+    case 'changed': return `${it} was changed in the game's folder since you opened it.`;
+    case 'denied': return 'You cannot change these files here.';
+    case 'away': return "The GM's page is not connected: your files are kept there. Try again when it is back.";
+    case 'timeout': return "The GM's page did not answer. Try again.";
+    case 'picture': return 'This is not a PNG, JPEG, WebP or GIF picture.';
+    default: return `${it} could not be saved or read.`;
+  }
+}
+
+/** The thing that stores files: the game folder on the GM's page. Names are already checked. */
+export interface FileDisk {
+  list(person: string): Promise<FileEntry[]>;
+  /** The file with its entry, or null when it is not there. */
+  read(person: string, name: string): Promise<{ blob: Blob; entry: FileEntry } | null>;
+  /** Writes (creates or replaces) a file; returns its entry as now on disk. */
+  write(person: string, name: string, blob: Blob): Promise<FileEntry>;
+  /** Renames a file; the new name is free (checked before). */
+  rename(person: string, from: string, to: string): Promise<FileEntry>;
+  /** Takes a file out of the list (the game folder keeps it aside, see Store.removeFile). */
+  remove(person: string, name: string): Promise<void>;
+}
+
+/** What one asks of one person's files. */
+export type FileReq =
+  | { op: 'list' }
+  | { op: 'read'; name: string }
+  /** `base`: when the file was last read or saved by the writer (FileEntry.at); absent for a new file. */
+  | { op: 'write'; name: string; base?: number; force?: boolean }
+  | { op: 'rename'; name: string; to: string }
+  | { op: 'delete'; name: string };
+
+export type FileResult =
+  | { ok: true; files?: FileEntry[]; entry?: FileEntry; blob?: Blob }
+  | { ok: false; error: FileError; entry?: FileEntry };
+
+const fail = (error: FileError, entry?: FileEntry): FileResult => ({ ok: false, error, ...(entry ? { entry } : {}) });
+
+/** Is this what a picture of its extension starts with? So a player cannot keep a web page named "map.png". */
+export async function looksLikePicture(blob: Blob): Promise<boolean> {
+  const b = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const at = (i: number, ...v: number[]) => v.every((x, k) => b[i + k] === x);
+  return at(0, 0x89, 0x50, 0x4e, 0x47) // PNG
+    || at(0, 0xff, 0xd8, 0xff) // JPEG
+    || at(0, 0x47, 0x49, 0x46, 0x38) // GIF
+    || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)); // WebP
+}
+
+/** Is this text a note can be: UTF-8, as a Markdown file is. */
+async function isText(blob: Blob): Promise<boolean> {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The GM's page applies the rules here, for the GM's own files and for every request from a
+ * player's page alike. `gm`: the person is the GM (wider kinds of file). Who may ask for whose
+ * files is decided by the caller (Session), which passes only the asker's own folder.
+ */
+export class FilesHost {
+  constructor(private readonly disk: FileDisk) {}
+
+  /**
+   * One request. A write brings its bytes in `blob`. Lists and reads may name any kind (a
+   * GM's file someone put in a player's folder by hand is listed, and opened read-only);
+   * changes only the kinds this person keeps.
+   */
+  async serve(person: string, gm: boolean, req: FileReq, blob?: Blob): Promise<FileResult> {
+    if (!validPerson(person)) return fail('denied');
+    try {
+      const shown = (list: FileEntry[]) => list.filter((e) => allowed(e.name, gm)).sort((a, b) => a.name.localeCompare(b.name));
+      switch (req.op) {
+        case 'list':
+          return { ok: true, files: shown(await this.disk.list(person)) };
+        case 'read': {
+          if (!allowed(req.name, gm)) return fail('kind');
+          const got = await this.disk.read(person, req.name);
+          if (!got) return fail('missing');
+          // Music and boards are not sent anywhere; a note or picture over its limit (put there by hand) is not either.
+          if (!gm && got.entry.bytes > maxBytes(kindOf(req.name)!)) return fail('big', got.entry);
+          return { ok: true, entry: got.entry, blob: got.blob };
+        }
+        case 'write': {
+          if (!validName(req.name)) return fail('name');
+          if (!allowed(req.name, gm)) return fail('kind');
+          const kind = kindOf(req.name)!;
+          if (!blob || blob.size > maxBytes(kind)) return fail('big');
+          if (kind === 'picture' && !(await looksLikePicture(blob))) return fail('picture');
+          if (kind === 'note' && !(await isText(blob))) return fail('kind');
+          const list = await this.disk.list(person);
+          const same = list.find((e) => e.name.toLowerCase() === req.name.toLowerCase());
+          if (same) {
+            // A new file whose name is taken, or one with a different case (one file on Windows and macOS).
+            if (req.base === undefined || same.name !== req.name) return fail('exists', same);
+            // Changed on the GM's disk since the writer read it: say so, unless they chose to write over it.
+            if (same.at !== req.base && !req.force) return fail('changed', same);
+          } else {
+            if (req.base !== undefined && !req.force) return fail('missing');
+            if (list.length >= MAX_FILES) return fail('full');
+          }
+          return { ok: true, entry: await this.disk.write(person, req.name, blob) };
+        }
+        case 'rename': {
+          if (!validName(req.to)) return fail('name');
+          if (!allowed(req.name, gm) || !allowed(req.to, gm)) return fail('kind');
+          // The kind stays: a note does not become a picture by its name.
+          if (kindOf(req.name) !== kindOf(req.to)) return fail('kind');
+          const list = await this.disk.list(person);
+          if (!list.some((e) => e.name === req.name)) return fail('missing');
+          if (req.to === req.name) return { ok: true, entry: list.find((e) => e.name === req.name) };
+          const taken = list.find((e) => e.name.toLowerCase() === req.to.toLowerCase() && e.name !== req.name);
+          if (taken) return fail('exists', taken);
+          return { ok: true, entry: await this.disk.rename(person, req.name, req.to) };
+        }
+        case 'delete': {
+          if (!allowed(req.name, gm)) return fail('kind');
+          const list = await this.disk.list(person);
+          if (!list.some((e) => e.name === req.name)) return fail('missing');
+          await this.disk.remove(person, req.name);
+          return { ok: true };
+        }
+      }
+    } catch {
+      return fail('failed');
+    }
+    return fail('failed');
+  }
+}
+
+/** A FileDisk in memory: the tests' game folder. */
+export function memoryDisk(clock = () => Date.now()): FileDisk & { files: Map<string, { blob: Blob; at: number }>; removed: string[] } {
+  const files = new Map<string, { blob: Blob; at: number }>();
+  const removed: string[] = [];
+  const key = (p: string, n: string) => `${p}/${n}`;
+  return {
+    files,
+    removed,
+    async list(person) {
+      const out: FileEntry[] = [];
+      for (const [k, f] of files) if (k.startsWith(person + '/')) out.push({ name: k.slice(person.length + 1), bytes: f.blob.size, at: f.at });
+      return out;
+    },
+    async read(person, name) {
+      const f = files.get(key(person, name));
+      return f ? { blob: f.blob, entry: { name, bytes: f.blob.size, at: f.at } } : null;
+    },
+    async write(person, name, blob) {
+      const prev = files.get(key(person, name));
+      // Always a new time, as a disk would give (also within the same millisecond in tests).
+      const at = Math.max(clock(), (prev?.at ?? 0) + 1);
+      files.set(key(person, name), { blob, at });
+      return { name, bytes: blob.size, at };
+    },
+    async rename(person, from, to) {
+      const f = files.get(key(person, from))!;
+      files.delete(key(person, from));
+      files.set(key(person, to), f);
+      return { name: to, bytes: f.blob.size, at: f.at };
+    },
+    async remove(person, name) {
+      files.delete(key(person, name));
+      removed.push(key(person, name));
+    },
+  };
+}

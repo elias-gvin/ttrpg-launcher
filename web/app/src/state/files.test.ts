@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import { allowed, cleanName, FilesHost, freeName, kindOf, MAX_FILES, MAX_NOTE_BYTES, memoryDisk, validName, validPerson } from './files';
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const png = () => new Blob([PNG], { type: 'image/png' });
+const md = (t: string) => new Blob([t], { type: 'text/plain' });
+
+describe('file names', () => {
+  it('keeps one plain name: no folders, no control or direction characters, nothing Windows refuses', () => {
+    expect(cleanName('../../game.json')).toBe('game.json');
+    expect(cleanName('..\\..\\secrets.md')).toBe('secrets.md');
+    expect(cleanName('a/b/../c.md')).toBe('c.md');
+    expect(cleanName('Note\u202Edm.exe')).toBe('Notedm.exe');
+    expect(cleanName('What? <now>.md')).toBe('What_ _now_.md');
+    expect(cleanName(' .hidden.md. ')).toBe('hidden.md');
+    expect(cleanName('con.md')).toBe('_con.md');
+    expect(cleanName('x'.repeat(300) + '.md')).toHaveLength(100);
+    expect(cleanName('x'.repeat(300) + '.md').endsWith('.md')).toBe(true);
+    for (const raw of ['../a.md', 'con.md', ' a .md ', 'x'.repeat(300) + '.md']) expect(cleanName(cleanName(raw))).toBe(cleanName(raw));
+  });
+
+  it('names only kinds the app keeps, and only clean names', () => {
+    expect(validName('Sheet.md')).toBe(true);
+    expect(validName('map.PNG')).toBe(true);
+    expect(validName('../Sheet.md')).toBe(false);
+    expect(validName('sub/Sheet.md')).toBe(false);
+    expect(validName('.md')).toBe(false);
+    expect(validName('page.html')).toBe(false);
+    expect(validName('icon.svg')).toBe(false);
+    expect(validName('')).toBe(false);
+    expect(validName(42)).toBe(false);
+    expect(kindOf('a.excalidraw')).toBe('board');
+    expect(kindOf('theme.ogg')).toBe('music');
+  });
+
+  it('players keep notes and pictures; the GM also boards and music', () => {
+    expect(allowed('a.md', false)).toBe(true);
+    expect(allowed('a.webp', false)).toBe(true);
+    expect(allowed('a.excalidraw', false)).toBe(false);
+    expect(allowed('a.mp3', false)).toBe(false);
+    expect(allowed('a.excalidraw', true)).toBe(true);
+    expect(allowed('a.mp3', true)).toBe(true);
+  });
+
+  it('a person is a plain folder name', () => {
+    expect(validPerson('p_ab12')).toBe(true);
+    expect(validPerson('gm')).toBe(true);
+    expect(validPerson('..')).toBe(false);
+    expect(validPerson('a/b')).toBe(false);
+    expect(validPerson('')).toBe(false);
+  });
+
+  it('finds a free name for a new note, whatever the case', () => {
+    expect(freeName('Note', 'md', [])).toBe('Note.md');
+    expect(freeName('Note', 'md', ['note.md', 'Note 2.md'])).toBe('Note 3.md');
+  });
+});
+
+describe('the rules the GM page applies', () => {
+  it('creates, saves, renames and deletes a note', async () => {
+    const disk = memoryDisk();
+    const host = new FilesHost(disk);
+    const made = await host.serve('p_a', false, { op: 'write', name: 'Sheet.md' }, md('# Ann'));
+    expect(made.ok).toBe(true);
+    const at = made.ok ? made.entry!.at : 0;
+    expect(await host.serve('p_a', false, { op: 'write', name: 'Sheet.md', base: at }, md('# Ann 2'))).toMatchObject({ ok: true });
+    expect(await host.serve('p_a', false, { op: 'rename', name: 'Sheet.md', to: 'Ann.md' })).toMatchObject({ ok: true, entry: { name: 'Ann.md' } });
+    expect(await host.serve('p_a', false, { op: 'list' })).toMatchObject({ ok: true, files: [{ name: 'Ann.md' }] });
+    expect(await host.serve('p_a', false, { op: 'delete', name: 'Ann.md' })).toEqual({ ok: true });
+    expect(disk.removed).toEqual(['p_a/Ann.md']);
+  });
+
+  it('says "changed" when the file changed since it was read, and writes over it only when asked', async () => {
+    const disk = memoryDisk();
+    const host = new FilesHost(disk);
+    const r = await host.serve('p_a', false, { op: 'write', name: 'n.md' }, md('one'));
+    const first = r.ok ? r.entry!.at : 0;
+    // The GM edits it in the folder.
+    await disk.write('p_a', 'n.md', md('the GM'));
+    const stale = await host.serve('p_a', false, { op: 'write', name: 'n.md', base: first }, md('mine'));
+    expect(stale).toMatchObject({ ok: false, error: 'changed', entry: { name: 'n.md' } });
+    expect(await (await disk.read('p_a', 'n.md'))!.blob.text()).toBe('the GM');
+    expect(await host.serve('p_a', false, { op: 'write', name: 'n.md', base: first, force: true }, md('mine'))).toMatchObject({ ok: true });
+    expect(await (await disk.read('p_a', 'n.md'))!.blob.text()).toBe('mine');
+  });
+
+  it('does not make a second file whose name differs only in case, nor rename onto one', async () => {
+    const host = new FilesHost(memoryDisk());
+    await host.serve('p_a', false, { op: 'write', name: 'a.md' }, md(''));
+    await host.serve('p_a', false, { op: 'write', name: 'b.md' }, md(''));
+    expect(await host.serve('p_a', false, { op: 'write', name: 'A.md' }, md(''))).toMatchObject({ ok: false, error: 'exists' });
+    expect(await host.serve('p_a', false, { op: 'rename', name: 'b.md', to: 'A.md' })).toMatchObject({ ok: false, error: 'exists' });
+    expect(await host.serve('p_a', false, { op: 'rename', name: 'a.md', to: 'A.md' })).toMatchObject({ ok: true });
+  });
+
+  it('keeps limits: size, count, kind, and what a picture really is', async () => {
+    const host = new FilesHost(memoryDisk());
+    expect(await host.serve('p_a', false, { op: 'write', name: 'big.md' }, md('x'.repeat(MAX_NOTE_BYTES + 1)))).toMatchObject({ ok: false, error: 'big' });
+    expect(await host.serve('p_a', false, { op: 'write', name: 'page.png' }, new Blob(['<html><script>'], { type: 'image/png' }))).toMatchObject({ ok: false, error: 'picture' });
+    expect(await host.serve('p_a', false, { op: 'write', name: 'map.png' }, png())).toMatchObject({ ok: true });
+    expect(await host.serve('p_a', false, { op: 'write', name: 'm.mp3' }, new Blob(['x']))).toMatchObject({ ok: false, error: 'kind' });
+    expect(await host.serve('gm', true, { op: 'write', name: 'm.mp3' }, new Blob(['x']))).toMatchObject({ ok: true });
+    expect(await host.serve('p_a', false, { op: 'write', name: '../x.md' }, md(''))).toMatchObject({ ok: false, error: 'name' });
+    expect(await host.serve('p_a', false, { op: 'rename', name: 'map.png', to: 'map.md' })).toMatchObject({ ok: false, error: 'kind' });
+    expect(await host.serve('../gm', false, { op: 'list' })).toMatchObject({ ok: false, error: 'denied' });
+    for (let i = 0; i < MAX_FILES - 1; i++) await host.serve('p_b', false, { op: 'write', name: `${i}.md` }, md(''));
+    expect(await host.serve('p_b', false, { op: 'write', name: 'one more.md' }, md(''))).toMatchObject({ ok: true });
+    expect(await host.serve('p_b', false, { op: 'write', name: 'too many.md' }, md(''))).toMatchObject({ ok: false, error: 'full' });
+    // Saving an existing file is not a new one.
+    const l = await host.serve('p_b', false, { op: 'list' });
+    const e = l.ok ? l.files!.find((f) => f.name === '0.md')! : null;
+    expect(await host.serve('p_b', false, { op: 'write', name: '0.md', base: e!.at }, md('x'))).toMatchObject({ ok: true });
+  });
+
+  it('a player list leaves out what players do not keep (a GM file put there by hand)', async () => {
+    const disk = memoryDisk();
+    await disk.write('p_a', 'secret.excalidraw', new Blob(['{}']));
+    await disk.write('p_a', 'notes.md', md('hi'));
+    const host = new FilesHost(disk);
+    expect(await host.serve('p_a', false, { op: 'list' })).toMatchObject({ ok: true, files: [{ name: 'notes.md' }] });
+    expect(await host.serve('p_a', false, { op: 'read', name: 'secret.excalidraw' })).toMatchObject({ ok: false, error: 'kind' });
+  });
+});
