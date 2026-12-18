@@ -293,6 +293,42 @@ try {
     for (const p of [ann, eye]) await until('gone again', async () => (await share(p)) === null, 15000);
   });
 
+  await check('"Speaker big": one other person big, the rest in a strip, never yourself; with a share as Auto (N6)', async () => {
+    const bigOf = (page) => page.evaluate(() => {
+      const t = document.querySelector('[data-slot=big] .tile');
+      return t ? { me: !!t.dataset.me, peer: t.dataset.peer, name: t.querySelector('.nameplate')?.textContent ?? '' } : null;
+    });
+    for (const p of [ann, gm]) {
+      await openSettings(p);
+      await click(p, '[data-layout-pick=speaker]');
+      await until('a speaker layout', async () => (await attr(p, '[data-layout]', 'data-speaker')) === '1', 5000);
+      if (!['side', 'top'].includes(await layoutOf(p))) throw new Error('layout is ' + (await layoutOf(p)));
+      const big = await bigOf(p);
+      if (!big || big.me) throw new Error('big: ' + JSON.stringify(big));
+      const inside = await allInside(p);
+      if (inside.outside) throw new Error('something is cut off: ' + JSON.stringify(inside));
+    }
+    // Who is big depends on who spoke (the fake microphones beep), so only reported: at the
+    // start a player's page shows the GM big, until someone else talks for 1.5 s.
+    const annBig = await bigOf(ann);
+    // The faces keep playing in their new places.
+    await until('faces play in the speaker layout', async () => (await tiles(ann)).every((x) => x.playing), 15000);
+    // A share: as Auto, the screen big.
+    await click(gm, '[data-act=share]');
+    await until('the share big on Ann\'s page', async () => (await share(ann))?.kind === 'big' && (await share(ann))?.playing, 30000);
+    if (await attr(ann, '[data-layout]', 'data-speaker')) throw new Error('still a speaker big during the share');
+    if ((await allInside(ann)).outside) throw new Error('cut off during the share');
+    await click(gm, '[data-act=share]');
+    await until('the share gone', async () => (await share(ann)) === null, 15000);
+    await until('the speaker big again', async () => (await attr(ann, '[data-layout]', 'data-speaker')) === '1', 5000);
+    for (const p of [ann, gm]) {
+      await openSettings(p);
+      await click(p, '[data-layout-pick=auto]');
+    }
+    await until('the grid again', async () => (await layoutOf(ann)) === 'grid', 5000);
+    return `Ann sees ${annBig.name} big`;
+  });
+
   await check('settings panel: the same groups for a player and the GM; a spectator gets sound, layout and look only', async () => {
     const sections = (page) => page.evaluate(() => [...document.querySelectorAll('[data-set]')].map((e) => e.dataset.set).join(','));
     for (const p of [ann, gm]) {
@@ -512,6 +548,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 17;
+const TOTAL = 18;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

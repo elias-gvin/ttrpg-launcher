@@ -17,8 +17,8 @@ export interface Prefs {
   camOn: boolean;
   /** Volume per person, 0 to 1, keyed by their stream ID. */
   volumes: Record<string, number>;
-  /** Where the faces go while a screen is shared. Absent: auto. */
-  layout?: 'auto' | 'side' | 'top' | 'grid';
+  /** Where the faces go while a screen is shared, or "speaker" (N6). Absent: auto. */
+  layout?: 'auto' | 'side' | 'top' | 'grid' | 'speaker';
   /** Absent: follow the computer's own setting. */
   theme?: 'system' | 'dark' | 'light';
   /** The browser's noise suppression, echo cancelling and automatic volume. Absent: on. */

@@ -34,12 +34,13 @@ export function fitGrid(n: number, boxW: number, boxH: number, gap = GAP, aspect
 }
 
 /** The person's choice in Settings. */
-export type LayoutPref = 'auto' | 'side' | 'top' | 'grid';
+export type LayoutPref = 'auto' | 'side' | 'top' | 'grid' | 'speaker';
 export const LAYOUTS: { id: LayoutPref; label: string; short: string; what: string }[] = [
   { id: 'auto', label: 'Auto', short: 'Auto', what: 'The shared screen in the middle, faces where they take the least room' },
   { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it' },
   { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it' },
   { id: 'grid', label: 'Grid', short: 'Grid', what: 'The shared screen is one tile among the faces' },
+  { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen, as Auto' },
 ];
 
 export interface Plan {
@@ -48,8 +49,10 @@ export interface Plan {
   /** The strip's box (or the whole stage in grid mode). */
   faces: { w: number; h: number };
   tile: Fit;
-  /** The picture of the shared screen, when it is shown big. */
+  /** The picture of the shared screen, when it is shown big (or the speaker's tile, see below). */
   share?: { w: number; h: number };
+  /** "Speaker big" without a share: the big box holds one person's tile, not a screen (N6). */
+  speaker?: true;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -80,12 +83,59 @@ function withStrip(mode: 'side' | 'top', n: number, W: number, H: number, shareA
  * "auto" takes the strip place that leaves the share's picture larger.
  */
 export function plan(pref: LayoutPref, hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT): Plan {
+  // "Speaker big" (N6): with a share it is Auto; without one, one of the n tiles takes the
+  // share's place and the other n - 1 sit in the strip. One tile alone is just the grid.
+  if (pref === 'speaker' && !hasShare && n >= 2) return { ...bestStrip(n - 1, W, H, ASPECT), speaker: true };
   if (!hasShare || pref === 'grid') {
     const count = n + (hasShare ? 1 : 0);
     return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(count, W, H) };
   }
   if (pref === 'side' || pref === 'top') return withStrip(pref, n, W, H, shareAspect);
-  const side = withStrip('side', n, W, H, shareAspect);
-  const top = withStrip('top', n, W, H, shareAspect);
+  return bestStrip(n, W, H, shareAspect);
+}
+
+/** The strip at the side or on top, whichever leaves the big picture larger. */
+function bestStrip(n: number, W: number, H: number, aspect: number): Plan {
+  const side = withStrip('side', n, W, H, aspect);
+  const top = withStrip('top', n, W, H, aspect);
   return (top.share?.w ?? 0) > (side.share?.w ?? 0) ? top : side;
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+/**
+ * Where everything goes, as boxes inside the W by H stage, for a page that places its
+ * tiles itself ("Speaker big"): the big box, if the plan has one, and one box per tile of
+ * the strip (or of the grid), in order. The same places the flex layout gives the other
+ * modes: everything centred, rows of the strip centred, the strip left of or above the big box.
+ * Why boxes: "Speaker big" moves a tile between the strip and the big place, and a tile
+ * that moved to another parent element would be built anew, its sound cut for a moment.
+ */
+export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; tiles: Rect[] } {
+  const { w, h, cols } = p.tile;
+  const grid = (fx: number, fy: number, fw: number, fh: number): Rect[] => {
+    const out: Rect[] = [];
+    const rows = Math.ceil(k / cols);
+    const gh = rows * h + GAP * (rows - 1);
+    const gy = fy + (fh - gh) / 2;
+    for (let r = 0; r < rows; r++) {
+      const m = Math.min(cols, k - r * cols);
+      const rx = fx + (fw - (m * w + GAP * (m - 1))) / 2;
+      for (let c = 0; c < m; c++) out.push({ x: Math.round(rx + c * (w + GAP)), y: Math.round(gy + r * (h + GAP)), w, h });
+    }
+    return out;
+  };
+  if (p.mode === 'grid' || !p.share) return { tiles: k ? grid(0, 0, W, H) : [] };
+  const s = p.share;
+  const strip = k > 0;
+  if (p.mode === 'side') {
+    const total = (strip ? p.faces.w + GAP : 0) + s.w;
+    const x0 = (W - total) / 2;
+    const big = { x: Math.round(x0 + (strip ? p.faces.w + GAP : 0)), y: Math.round((H - s.h) / 2), w: s.w, h: s.h };
+    return { big, tiles: strip ? grid(x0, 0, p.faces.w, H) : [] };
+  }
+  const total = (strip ? p.faces.h + GAP : 0) + s.h;
+  const y0 = (H - total) / 2;
+  const big = { x: Math.round((W - s.w) / 2), y: Math.round(y0 + (strip ? p.faces.h + GAP : 0)), w: s.w, h: s.h };
+  return { big, tiles: strip ? grid(0, y0, W, p.faces.h) : [] };
 }

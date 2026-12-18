@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitGrid, GAP, plan } from './layout';
+import { fitGrid, GAP, place, plan, type Rect } from './layout';
 
 const fits = (n: number, W: number, H: number) => {
   const f = fitGrid(n, W, H);
@@ -69,5 +69,51 @@ describe('plan', () => {
   it('with nobody else at the table the share fills the stage', () => {
     const p = plan('auto', true, 0, 1600, 900);
     expect(p.share).toEqual({ w: 1600, h: 900 });
+  });
+});
+
+describe('"Speaker big" (N6)', () => {
+  const inside = (r: Rect, W: number, H: number) => {
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.y).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.w).toBeLessThanOrEqual(W + 1);
+    expect(r.y + r.h).toBeLessThanOrEqual(H + 1);
+  };
+  const apart = (a: Rect, b: Rect) => a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1;
+
+  it('without a share: one tile big, the others in a strip at the side or on top, like Auto', () => {
+    const wide = plan('speaker', false, 4, 1600, 700);
+    expect(wide.speaker).toBe(true);
+    expect(wide.mode).toBe('side');
+    expect(plan('speaker', false, 4, 700, 1000).mode).toBe('top');
+    expect(wide.share!.w).toBeGreaterThan(wide.tile.w * 2);
+  });
+
+  it('with a share it is Auto; alone it is the grid', () => {
+    expect(plan('speaker', true, 4, 1600, 700)).toEqual(plan('auto', true, 4, 1600, 700));
+    expect(plan('speaker', false, 1, 1600, 700)).toEqual(plan('auto', false, 1, 1600, 700));
+  });
+
+  it('places the big box and every strip tile inside the stage, none overlapping', () => {
+    for (const [W, H] of [[1600, 700], [700, 1000], [1000, 600], [500, 400], [1200, 1200]]) {
+      for (const n of [2, 3, 5, 8]) {
+        const p = plan('speaker', false, n, W, H);
+        const at = place(p, n - 1, W, H);
+        expect(at.tiles).toHaveLength(n - 1);
+        const all = [at.big!, ...at.tiles];
+        for (const r of all) inside(r, W, H);
+        for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(apart(all[i], all[j])).toBe(true);
+      }
+    }
+  });
+
+  it('places a share and its strip the same way, and a plain grid with no big box', () => {
+    const p = plan('speaker', true, 3, 1600, 700);
+    const at = place(p, 3, 1600, 700);
+    expect(at.big).toMatchObject(p.share!);
+    expect(at.tiles).toHaveLength(3);
+    const g = place(plan('speaker', false, 1, 800, 600), 1, 800, 600);
+    expect(g.big).toBeUndefined();
+    expect(g.tiles[0]).toEqual({ x: 0, y: 75, w: 800, h: 450 });
   });
 });

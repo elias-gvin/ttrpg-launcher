@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { canPickSpeakers } from '../rtc/media';
-import { plan, type LayoutPref } from './layout';
+import { place, plan, type LayoutPref } from './layout';
 
 interface Props {
   /** The shared screen, if any. */
@@ -15,10 +15,15 @@ interface Props {
   speakerId?: string;
   layout: LayoutPref;
   tiles: ReactElement[];
+  /**
+   * "Speaker big" (N6): the key of the tile to show big while nothing is shared. Absent or
+   * not among the tiles: the first tile.
+   */
+  big?: string;
   hint?: ReactNode;
 }
 
-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, hint }: Props) {
+export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint }: Props) {
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
@@ -33,7 +38,31 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     return () => ro.disconnect();
   }, []);
 
-  const p = plan(layout, !!share, tiles.length, size.w, size.h, aspect);
+  const p = plan(layout, !!share, tiles.length, size.w, size.h, share ? aspect : 16 / 9);
+
+  if (layout === 'speaker') {
+    // Every tile is placed by hand in one parent, so a tile that moves between the strip and
+    // the big place stays the same element: its video and sound go on without a break.
+    const bigTile = p.speaker ? (tiles.find((t) => t.key === bigKey) ?? tiles[0]) : undefined;
+    const strip = bigTile ? tiles.filter((t) => t !== bigTile) : tiles;
+    const at = place(p, strip.length, size.w, size.h);
+    const rect = (r: { x: number; y: number; w: number; h: number } | undefined): CSSProperties =>
+      r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
+    return (
+      <main className="stage-area">
+        <section className={'stage-inner placed ' + p.mode} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
+          {share && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={rect(at.big)} />}
+          {tiles.map((t) => {
+            const i = strip.indexOf(t);
+            const isBig = t === bigTile;
+            return <div key={t.key} className="slot" data-slot={isBig ? 'big' : 'strip'} style={rect(isBig ? at.big : at.tiles[i])}>{t}</div>;
+          })}
+        </section>
+        {hint}
+      </main>
+    );
+  }
+
   const big = share && p.share;
   const facesStyle = {
     width: p.faces.w,

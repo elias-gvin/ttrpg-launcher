@@ -128,6 +128,11 @@ line for start and stop (and a `rename` line when a player changes their name).
 `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
 fits, and with a share the share in the middle and the faces in a strip at the side or
 on top, whichever leaves the share larger. Settings can force "side", "top" or "grid".
+"Speaker big" (N6) shows one person big and the others in the strip while nothing is shared
+(with a share it is Auto): `src/ui/speaker.ts` (`nextSpeaker`, a pure function, and the hook
+`useSpeaker`) picks the person from `Voices` (only after 1.5 s of speaking without a break,
+never this page's own person, the GM first), and `Stage` places every tile in one parent by
+boxes from `place()` in `layout.ts`, so a tile that moves keeps its video and sound going.
 
 The ⚙ in the side rail opens the settings in the same panel as the chat. Groups: "you in
 this game" (name and picture; the GM's are the same two as in Game settings) and "this
@@ -158,7 +163,7 @@ plain microphone track is sent and nothing is in between.
 
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, video caps)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session

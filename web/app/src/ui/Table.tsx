@@ -10,6 +10,7 @@ import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
 import { Settings } from './Settings';
 import { Stage } from './Stage';
+import { useSpeaker } from './speaker';
 import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
 import { Tile } from './Tile';
 
@@ -340,6 +341,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     setPanel(next);
   };
   const share = session.screenStream;
+  // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
+  // own person: only the others count, and the GM is big before anyone speaks.
+  const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
 
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
@@ -382,6 +386,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         shareMuted={session.isGm}
         speakerId={speakerId}
         layout={layout}
+        big={bigId}
         hint={hint && <div className="hint">{hint}</div>}
         tiles={[
           ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} me />]),
