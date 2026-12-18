@@ -632,6 +632,50 @@ Decision taken from his words: the GM can add files to his own folder and to any
 - **Quality per recording stream** (open, not decided). The GM asked: "do we need quality settings for each stream?" and "how vdo ninja does it?". Claude's answer: not as a drop-down on every row. Recording links get the best picture today; a per-stream setting would only turn a stream down, and the one reason for that is upload (the room is a mesh, every recording link is one more viewer for each camera). VDO.Ninja keeps quality in the link itself (`videobitrate` on a solo link, `totalscenebitrate` on a scene link) with a sharp default and no control in the director's panel. Suggested, if ever needed: one choice "Picture: best / lighter" in the link builder, or one switch for all recording links. Waiting for the GM's word.
 - **A switch for the recording picture** (GM, 12:12: "I'd probably have some switch anyway. Especially, for the Record everything"). Built: on the "Record everything" card, "Best" or "Same as the call". Best (as before, the default): recording links get the sharpest picture every camera can send, whatever the call quality. Same as the call: a recording link is treated like any other viewer, counted in the budget and capped like one, which is lighter on everyone's upload. Why one switch for all recording links and not one per link: the pages that send the video know a viewer only as "a recording page", so they cannot give two recording links different pictures without the link's own choice travelling through the GM's page to everyone; one switch covers the case that matters (short upload) with a small change, and a per-link choice can still be added later. It is a setting of the game (`recQuality`), sent to every page with the roster (`recCall`); an older page ignores it and keeps sending the best.
 
+#### Recording quality: one switch or a choice in each link (GM, 2026-12-18 12:28)
+
+The GM tried the switch "Best / Same as the call" on "Record everything" and saw that the link text does not change. He asked if that is expected, then said: "it doesn't work like in VDO.ninja. I can have 2 links with 2 different quality presets (if I am not mistaken)".
+
+He is right. In VDO.Ninja the quality sits in each link, so two links can ask for two pictures at the same moment. The switch as built is one choice of the game for all recording links, sent to the players' pages with the roster.
+
+| | One switch of the game (built) | A choice in each link (VDO.Ninja way) |
+|---|---|---|
+| Two recordings with different quality at once | No | Yes |
+| A link already in OBS after a change | Follows the change | Keeps its old quality; paste the new link |
+| Where the truth is | The game | The link |
+| Like a tool the GM already knows | No | Yes |
+
+Claude's note, not decided: a choice in each link is possible with a small change. The pages already send a recorder a different picture than a player, so the link would carry its quality, the recorder would announce it on joining, and each camera would cap what it sends to that recorder. It also matches the board, which has a drop-down in every row. The cost is that the copy in OBS and the page can differ.
+
+**IMPORTANT CHANGE, recorded on the GM's word (2026-12-18 12:30), not to be built yet.** His words: "Recod tihs as an important change. Since - it may affect how ALL links works there (i want similar logic for all links) in the game. Similar to VDO.ninja. BUt probably don't do it right now".
+
+What it means:
+
+- The wish is wider than recording quality. EVERY link of the game (player links, the guest link, the spectator link, "Record everything", each separate stream) should follow one logic, the one VDO.Ninja uses: what a link does is written in the link itself.
+- Reason (his principle of consistency): one rule for all links is easier to learn than a mix where some settings live in the link and others live in the game. It is also what he already knows from VDO.Ninja.
+- Today the app is mixed. In the link: room, key, person, role, what a recording shows. In the game, sent with the roster: call quality, recording picture (the new switch), theme.
+- Open, to work out before building (Claude's list, not decided): which settings move into links and which stay with the game (the call quality for players is one overall number and may have to stay); what happens to a link already handed out when its setting changes (a new link to paste, as in VDO.Ninja); how this sits with "Reset all links" and with links that must stay secret; whether the one switch "Best / Same as the call" goes away.
+
+State: recorded only. Nothing built, the one switch stays as it is until the GM says to start.
+
+#### Big pictures still look low quality (GM, 2026-12-18 12:32)
+
+The GM, after trying the pushed build: "Also, I still get low qual image in the big screen", then "note this". Note only, nothing built.
+
+It is the same point as in his morning review ("save both: low and high res. And switch them when different mods"), and it is still true because nothing was changed for it: the app keeps one small copy of a person's picture, made for the small round avatar, and the big-picture mode stretches that copy.
+
+Said twice now, so it counts as something he really sees, not a passing remark. What a fix needs (Claude's note, not decided): keep a second, larger copy of each picture and use it where the picture is shown big; decide the larger size and how it travels to the other players without slowing the join.
+
+#### Report form in the middle, and files at the table are unusable (GM, 2026-12-18 12:36)
+
+Two notes from the GM with a screenshot of Game settings. Notes only, nothing built.
+
+1. "user should get a proper opened form in the middle of the screen". The screenshot shows "Report a problem" opened as a narrow box under the left list, with a tiny text area that scrolls. Reading (Claude's and the coordinator's, to confirm): "Report a problem" should open a proper dialog in the middle of the screen with room to write, in Game settings and at the table alike. Reason as read: a form squeezed into the side list is hard to read and write in, and a report is a task of its own, so it deserves the centre for the moment it is open. The screenshot also shows the text "No address for reports is set yet": the feedback address is still empty, still to be given by the GM.
+
+2. "we should work on files in the player/gm view. Right now it's unusable". This is about the files panel at the table (players and GM), not the files part of Game settings. He did not say what exactly fails; to ask when he comes to it. It belongs with his earlier points on the same panel: Markdown shown as in Obsidian, and the ergonomics items he will name one by one.
+
+3. (12:37) "on Music and board we'll work as well". Music and the board are on his list of parts to rework too, next to the files panel. No details yet; he names the points himself when he gets there. So the parts waiting for his review are: files panel, music, board, the report form, big pictures in two sizes, and the one logic for all links.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
