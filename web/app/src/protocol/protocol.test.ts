@@ -8,6 +8,13 @@ describe('join link', () => {
       room: 'samosbor_2', password: 's3cret', game: 'SAMOSBOR 2', name: 'Ivan',
     });
   });
+  it('a recording link: choices with defaults, unknown values fall back', () => {
+    expect(parseLink('#room=r&rec=1')?.rec).toEqual({ show: 'all', names: true, sound: true });
+    expect(parseLink('#room=r&rec=1&show=bogus&names=0&sound=0')?.rec).toEqual({ show: 'all', names: false, sound: false });
+    expect(parseLink('#room=r&show=faces')?.rec).toBeUndefined();
+    const rec = { show: 'person' as const, who: 'p_1', names: true, sound: false };
+    expect(parseLink(new URL(buildLink('https://x.example/', { room: 'r', rec })).hash)?.rec).toEqual(rec);
+  });
   it('returns null without a room', () => {
     expect(parseLink('')).toBeNull();
     expect(parseLink('#pass=x')).toBeNull();

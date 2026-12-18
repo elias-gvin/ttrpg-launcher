@@ -163,7 +163,7 @@ const logText = () => sleep(800).then(() => gm.evaluate(async () => {
   return out;
 }));
 
-let gm, ann, bob, eye, gus;
+let gm, ann, bob, eye, gus, rec;
 let guestUrl, watchUrl;
 try {
   gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
@@ -411,12 +411,68 @@ try {
     await click(gm, '[data-act=go-table]');
   });
 
+  await check('a recording link (OBS) joins by itself, shows the table without names, and nobody sees or counts it', async () => {
+    await showSettings();
+    await until('the recording section', () => has(gm, '[data-section=recording] [data-link]'), 5000);
+    await fill(gm, '[data-rec-show]', 'all');
+    await click(gm, '[data-rec-names]');
+    const url = await attr(gm, '[data-section=recording] [data-link]', 'data-link');
+    if (!/rec=1/.test(url) || !/names=0/.test(url)) throw new Error('not a recording link: ' + url);
+    await click(gm, '[data-act=go-table]');
+    rec = await open('rec', url);
+    await view(rec);
+    await until('the recording page is let in', async () => (await attr(rec, '.recorder', 'data-phase')) === 'in', 60000);
+    await until('it shows the GM, Ann and Bob', async () => (await tiles(rec)).filter((t) => t.playing).length === 3, 30000);
+    if (await rec.evaluate(() => document.querySelectorAll('button, input, select').length)) throw new Error('the recording page has controls');
+    const plate = await rec.evaluate(() => { const n = document.querySelector('.recorder .nameplate'); return n ? getComputedStyle(n).display : 'none'; });
+    if (plate !== 'none') throw new Error('names are shown');
+    await sleep(3000);
+    if (!/1 spectator/.test(await text(ann, '.topbar'))) throw new Error('the recording page is counted: ' + (await text(ann, '.topbar')));
+    if (await sees(ann, 'Recording', false)) throw new Error('Ann shows a tile for the recording page');
+  });
+
+  await check('room video quality: Low caps what Bob sends to each viewer, the recording page still gets 2500 kbps', async () => {
+    // Collect Bob's connections, then load his page again so the hook sees them from the start.
+    await bob.evaluateOnNewDocument(() => {
+      const Orig = window.RTCPeerConnection;
+      window.__pcs = [];
+      window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc); return pc; };
+      window.RTCPeerConnection.prototype = Orig.prototype;
+    });
+    await bob.reload();
+    await until('Bob is back', async () => (await phase(bob)) === 'in', 60000);
+    await showSettings();
+    await fill(gm, '[data-game-quality]', 'low');
+    await click(gm, '[data-act=go-table]');
+    const caps = () => bob.evaluate(() => window.__pcs.filter((pc) => pc.connectionState !== 'closed').flatMap((pc) => pc.getSenders())
+      .filter((s) => s.track?.kind === 'video').map((s) => s.getParameters().encodings?.[0]?.maxBitrate ?? 0).sort((a, b) => a - b));
+    // The GM, Ann, Gus, the spectator and the recording page view Bob's camera.
+    await until('the caps are set', async () => {
+      const c = await caps();
+      return c.length >= 4 && c.filter((v) => v === 250000).length === c.length - 1 && c.at(-1) === 2500000;
+    }, 20000).catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await caps())); });
+    await showSettings();
+    await fill(gm, '[data-game-quality]', 'auto');
+    await click(gm, '[data-act=go-table]');
+    // Auto: 2500 kbps shared by the viewers (the GM, Ann, Gus, the spectator), between 250 and 800.
+    await until('back to auto', async () => {
+      const c = await caps();
+      const n = c.length - 1;
+      const want = Math.round(Math.min(800, Math.max(250, 2500 / n))) * 1000;
+      return n >= 3 && c.slice(0, n).every((v) => v === want) && c.at(-1) === 2500000;
+    }, 20000)
+      .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await caps())); });
+    await until('Ann still sees Bob', () => sees(ann, 'Bob'), 30000);
+  });
+
   await check('ending the session during a share ends it cleanly', async () => {
     await click(gm, '[data-act=share]');
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');
     for (const p of [ann, bob, eye]) await until('the page says the session ended', async () => (await left(p)) === 'ended', 15000);
+    // The recording page waits for the next session instead of showing a goodbye.
+    if (rec) await until('the recording page waits', async () => (await attr(rec, '.recorder', 'data-phase')) !== 'in', 15000);
     const log = await logText();
     const on = log.split('\n').filter((l) => l.includes('"type":"share"')).map((l) => JSON.parse(l).on);
     if (on.at(-1) !== false) throw new Error('the log does not show the share ending: ' + JSON.stringify(on));
@@ -428,6 +484,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 15;
+const TOTAL = 17;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

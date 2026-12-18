@@ -6,6 +6,7 @@
 // (PRD §12, "version mismatch").
 
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validImage, validItem, type ChatImage, type ChatItem } from '../state/chat';
+import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 
 export const PROTOCOL = 4;
@@ -27,7 +28,11 @@ export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
 export interface HelloMsg extends Base { t: 'hello'; key: string; name: string; guest?: string }
-export interface RosterEntry { id: string; name: string; role: 'player' | 'watch' }
+export interface RosterEntry {
+  id: string; name: string; role: 'player' | 'watch';
+  /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
+  rec?: true;
+}
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base {
   t: 'roster'; startedAt: number; gmName: string; people: RosterEntry[];
@@ -37,6 +42,8 @@ export interface RosterMsg extends Base {
   theme?: 'dark' | 'light';
   /** The GM switched on big pictures for tiles whose camera is off. */
   big?: boolean;
+  /** Room video quality the GM set; absent: auto. */
+  quality?: Exclude<Quality, 'auto'>;
 }
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
@@ -110,6 +117,8 @@ export function parse(data: unknown): Parsed {
       if (typeof d.screen !== 'boolean') delete d.screen;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       if (d.big !== true) delete d.big;
+      if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+      for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
       return { ok: true, msg: d as unknown as RosterMsg };
     }
     case 'denied':

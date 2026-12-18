@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { parseLink, randomId, type JoinLink } from '../protocol/link';
 import { GmApp } from './GmApp';
 import { JoinScreen, type JoinResult } from './JoinScreen';
+import { Recorder } from './Recorder';
 import { Table, type LeftReason } from './Table';
 
 type Screen =
@@ -47,6 +48,9 @@ export function App() {
 
   // A link without a room is the GM's side: games and their settings.
   if (!link) return <GmApp />;
+
+  // A recording link (OBS): no join screen and no goodbye screens, it looks after itself.
+  if (link.rec) return <Recorder key={location.hash} link={link} id={tabId(link)} rec={link.rec} />;
 
   if (screen.at === 'left') {
     const g = goodbye[screen.reason];

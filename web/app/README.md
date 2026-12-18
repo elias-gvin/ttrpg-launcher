@@ -41,6 +41,13 @@ Ways in, besides the GM's own page:
 - **Guest player link**: one per game, shared. Guests are shown as "Name (Guest)".
 - **Spectator link**: one per game, shared. Spectators send nothing; players see how
   many there are, and the spectator's page says that it only watches.
+- **Recording links (OBS)**: made in Game settings → "Recording (OBS)" from a few
+  choices (what it shows, names on tiles, sound), all with one shared key of their own
+  (guest link `rec`). Underneath they are spectator links plus `rec=1` and the choices.
+  The page (`src/ui/Recorder.tsx`) has no join screen and no buttons, joins by itself,
+  and after "End session" waits for the next one. The GM's page knows it by its key and
+  marks it `rec: true` on the roster: nobody shows it or counts it as a spectator, it gets
+  no chat, and every sending page gives it the recording quality.
 
 A page shows its link to the GM's page only; the GM's page checks it against the game and
 sends everyone the list of who is in. Pages show the GM and the people on that list,
@@ -104,18 +111,26 @@ settings, which travels in the roster and greys out each person's own switch.
 Game settings has a section "Being tried": switches of the game for things not decided yet.
 The first is "Big pictures when the camera is off" (it travels in the roster, like the theme).
 
+**Room video quality** (Game settings, Auto / Low / Balanced / High) travels in the roster
+too. Every sending page caps what it sends **per viewer** (`src/rtc/quality.ts` has the
+numbers): the SDK's own bitrate option applies one value to every viewer, so `room.ts`
+sets `maxBitrate` and `maxFramerate` on each connection's video sender itself, found
+through `sdk.connections`, every two seconds (so new connections get theirs) and only
+where the value differs. Auto shares about 2500 kbps by the number of viewers. The shared
+screen has its own caps. Connections to recording pages always get 2500 kbps.
+
 Microphone sensitivity "set by hand" runs the microphone through a small audio worklet
 (`src/rtc/gate-worklet.js`) that passes sound only above the threshold; on "Auto" the
 plain microphone track is sent and nothing is in between.
 
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, video caps)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link
 
 ## Layout
 

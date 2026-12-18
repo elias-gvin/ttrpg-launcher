@@ -7,6 +7,7 @@
 
 import VDONinjaSDK from '@vdoninja/sdk';
 import { make, parse, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
+import { capFor, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -70,6 +71,10 @@ export class Room {
   private media = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly onPageHide = () => this.sayBye();
+  /** Room video quality, as the GM set it (N1). */
+  private quality: Quality = 'auto';
+  /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
+  private recorders: ReadonlySet<string> = new Set();
 
   constructor(private readonly opts: RoomOptions) {}
 
@@ -116,6 +121,39 @@ export class Room {
     this.local.addTrack(newTrack);
   }
 
+  // --- how much video goes to each viewer ---
+
+  /**
+   * The quality the GM set, and which pages record. Applied now and again every two
+   * seconds, so connections that open later get their cap too.
+   */
+  setCaps(quality: Quality, recorders: ReadonlySet<string>): void {
+    this.quality = quality;
+    this.recorders = recorders;
+    this.applyCaps();
+  }
+
+  /**
+   * The SDK's own bitrate options apply one value to every viewer, so the caps are set
+   * here, on each connection's video sender (N1). The SDK keeps one entry per remote page
+   * in sdk.connections, keyed by that page's connection ID; its "publisher" side is what
+   * this page sends to it. That ID is the one Peer.uuid holds, also on the screen-share
+   * SDK object, because the other page views both with the same SDK object of its own.
+   */
+  private applyCaps(): void {
+    const recUuids = new Set<string>();
+    for (const id of this.recorders) {
+      const uuid = this.peers.get(id)?.uuid;
+      if (uuid) recUuids.add(uuid);
+    }
+    try {
+      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids);
+      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids);
+    } catch {
+      // The SDK's insides changed shape: the call goes on uncapped rather than stopping the pings.
+    }
+  }
+
   // --- screen share ---
 
   /** The stream ID a person's screen share goes out under. */
@@ -129,6 +167,8 @@ export class Room {
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
     this.screenSdk = sdk;
     this.localScreen = stream;
+    // Sharpness over smoothness: text on a shared screen must stay readable (N1).
+    for (const t of stream.getVideoTracks()) if (!t.contentHint) t.contentHint = 'detail';
     this.onChange();
     try {
       await sdk.connect();
@@ -243,6 +283,7 @@ export class Room {
       }
     }
     if (changed) this.onChange();
+    this.applyCaps();
     this.onTick();
   }
 
@@ -410,5 +451,35 @@ export class Room {
       if (d?.intentional) return;
       status(d?.willReconnect === false ? 'failed' : 'reconnecting')();
     });
+  }
+}
+
+/** What this page sends to one remote page, as far as the SDK shows it. */
+interface Publisher { pc?: RTCPeerConnection }
+
+/** Put the cap on every video sender of one SDK object; only where it differs, so it is cheap to repeat. */
+function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>): void {
+  const out: { uuid: string; pc: RTCPeerConnection }[] = [];
+  for (const [uuid, conn] of sdk.connections ?? []) {
+    const pc = (conn.publisher as Publisher | undefined)?.pc;
+    if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') out.push({ uuid, pc });
+  }
+  // Recording pages are not counted: their copy is extra and fixed (N2).
+  const viewers = out.filter((c) => !recUuids.has(c.uuid)).length;
+  for (const { uuid, pc } of out) {
+    const cap = capFor(kind, quality, viewers, recUuids.has(uuid));
+    for (const sender of pc.getSenders()) {
+      if (sender.track?.kind !== 'video') continue;
+      const params = sender.getParameters();
+      const enc = params.encodings?.[0];
+      // No encodings yet: the connection is still being set up; the next tick gets it.
+      if (!enc) continue;
+      const bps = cap.kbps * 1000;
+      if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps) continue;
+      enc.maxBitrate = bps;
+      enc.maxFramerate = cap.fps;
+      // Fails while the SDK changes the same sender; the next tick tries again.
+      void sender.setParameters(params).catch(() => undefined);
+    }
   }
 }

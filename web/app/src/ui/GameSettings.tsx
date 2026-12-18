@@ -2,8 +2,9 @@
 // (mockup V1Players.dc.html; reasons in V1-SCOPE.md items 8 and 9, PRD §5.10).
 
 import { useEffect, useState } from 'react';
-import { guestLink, newGame, newGuestKey, newPlayer, playerLink, type Game, type Player } from '../state/game';
-import { randomId } from '../protocol/link';
+import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, type Game, type Player } from '../state/game';
+import { randomId, type RecChoices, type RecShow } from '../protocol/link';
+import { isQuality, QUALITIES } from '../rtc/quality';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
 import { pickAvatar } from './avatar';
@@ -131,6 +132,8 @@ export function GameSettings(p: Props) {
             <Start game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} otherLive={otherLive} onSave={p.onSave} onStart={p.onOpenTable} onEnd={p.onEndSession} />
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
+            <Recording game={game} readOnly={readOnly} onSave={p.onSave} />
+            <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
             <Look game={game} readOnly={readOnly} onSave={p.onSave} />
             <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
@@ -378,6 +381,106 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
   );
 }
 
+const SHOW: { id: RecShow; label: string }[] = [
+  { id: 'all', label: 'Everything players see' },
+  { id: 'faces', label: 'Faces only' },
+  { id: 'screen', label: 'Shared screen only' },
+  { id: 'person', label: 'One person' },
+  { id: 'sound', label: 'Sound only' },
+];
+
+/**
+ * Recording links for OBS (N2): one link made from a few choices. Every choice gives its
+ * own link with the same key, so the GM can add one OBS source per person, one for the
+ * screen, and so on. "Replace link" and "Reset all links" stop all of them.
+ */
+function Recording(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  const { game } = p;
+  const [rec, setRec] = useState<RecChoices>({ show: 'all', names: true, sound: true });
+  const [replaced, setReplaced] = useState(false);
+  // Guests get a new ID on every visit, so only the GM and listed players can be picked.
+  const people = [{ id: game.gmId, name: game.gmName ? `${game.gmName} (GM)` : 'GM' }, ...game.players.map((x) => ({ id: x.id, name: x.name }))];
+  const who = rec.who && people.some((x) => x.id === rec.who) ? rec.who : people[0].id;
+  const choices: RecChoices = rec.show === 'person' ? { ...rec, who } : { ...rec, who: undefined };
+  const link = recordingLink(base(), game, choices);
+  return (
+    <section data-section="recording">
+      <div className="label">🎬 RECORDING (OBS)</div>
+      <p className="dim small">
+        A page for an OBS browser source: no buttons, it joins by itself, nobody at the table sees it. It gets the best
+        picture every camera can send, whatever the room quality. Make one link per OBS source.
+      </p>
+      <div className="rowbox">
+        <label className="inline small">Shows
+          <select data-rec-show value={rec.show} onChange={(e) => setRec({ ...rec, show: e.target.value as RecShow })}>
+            {SHOW.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </label>
+        {rec.show === 'person' && (
+          <label className="inline small">Who
+            <select data-rec-who value={who} onChange={(e) => setRec({ ...rec, who: e.target.value })}>
+              {people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="inline small">
+          <input type="checkbox" data-rec-names checked={rec.names} disabled={rec.show === 'sound'} onChange={(e) => setRec({ ...rec, names: e.target.checked })} />
+          Names on tiles
+        </label>
+        <label className="inline small">
+          <input type="checkbox" data-rec-sound checked={rec.sound} onChange={(e) => setRec({ ...rec, sound: e.target.checked })} />
+          Sound
+        </label>
+        <span className="grow" />
+        <CopyButton text={link} />
+        {!p.readOnly && (
+          <button
+            data-act="new-rec-link"
+            title="Makes new recording links and switches every old one off. Each OBS source then needs its new link."
+            onClick={() => { void p.onSave(newGuestKey(game, REC)); setReplaced(true); setTimeout(() => setReplaced(false), 2500); }}
+          >
+            {replaced ? 'Replaced ✓ copy it again' : '↻ Replace links'}
+          </button>
+        )}
+      </div>
+      <p className="faint small">In OBS: Sources → + → Browser, paste the link, set the size you record in (for example 1920 × 1080), and tick “Control audio via OBS” to mix its sound.</p>
+    </section>
+  );
+}
+
+/**
+ * Room video quality (N1): how much each camera sends to each viewer. Only the GM sets
+ * it (decided 2026-12-16 and 12-17); every page applies it to what it sends.
+ */
+function VideoQuality(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  const q = p.game.quality ?? 'auto';
+  const what: Record<string, string> = {
+    auto: 'Follows the number of people: fewer people, sharper cameras. Right for most tables.',
+    low: 'For weak connections: small, 15 frames a second.',
+    balanced: 'Medium cameras for everyone.',
+    high: 'Sharp cameras; needs a good upload at every seat.',
+  };
+  return (
+    <section className="rowbox" data-section="quality">
+      <span className="label">📶 ROOM VIDEO QUALITY</span>
+      <span className="faint small grow">{what[q]} The shared screen always stays sharper than a camera.</span>
+      <label className="inline small">For everyone
+        <select
+          data-game-quality
+          value={q}
+          disabled={p.readOnly}
+          onChange={(e) => {
+            const v = e.target.value;
+            void p.onSave({ ...p.game, quality: isQuality(v) && v !== 'auto' ? v : undefined });
+          }}
+        >
+          {QUALITIES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </label>
+    </section>
+  );
+}
+
 /**
  * The theme for everyone at this table (GM, 2026-12-17, OPEN-QUESTIONS 64). Left alone,
  * each person keeps the theme of their own device. A custom theme is not built yet; it
@@ -448,7 +551,7 @@ function ResetLinks(p: { live: boolean; onReset: () => Promise<void> }) {
       ) : (
         <>
           <span className="grow small">
-            Every player, guest and spectator link stops working and gets replaced.
+            Every player, guest, spectator and recording link stops working and gets replaced.
             {p.live && <b> The table is open: this ends the session for everyone.</b>} You then send the new links.
           </span>
           <button onClick={() => setAsking(false)}>Cancel</button>

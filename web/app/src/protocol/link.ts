@@ -2,6 +2,18 @@
 // do not send to the web host, so the room password never reaches the host's logs
 // (PRD §5.4).
 
+/** What a recording page shows (N2). */
+export type RecShow = 'all' | 'faces' | 'screen' | 'person' | 'sound';
+export interface RecChoices {
+  show: RecShow;
+  /** show "person": whose camera. */
+  who?: string;
+  /** Names on the tiles. */
+  names: boolean;
+  sound: boolean;
+}
+const SHOWS: readonly RecShow[] = ['all', 'faces', 'screen', 'person', 'sound'];
+
 export interface JoinLink {
   /** Room name on the signalling server. */
   room: string;
@@ -21,6 +33,8 @@ export interface JoinLink {
   guest?: string;
   /** Watch-only guests do not send camera or microphone. */
   role?: 'watch';
+  /** A recording page for OBS: no join screen, no buttons, joins by itself (N2). */
+  rec?: RecChoices;
   /** Development aids: fake camera, and join without the join screen. */
   fake?: boolean;
   auto?: boolean;
@@ -51,6 +65,16 @@ export function parseLink(hash: string): JoinLink | null {
   const guest = p.get('guest');
   if (guest) link.guest = cleanId(guest);
   if (p.get('role') === 'watch') link.role = 'watch';
+  if (p.get('rec') === '1') {
+    const show = p.get('show') as RecShow;
+    link.rec = {
+      show: SHOWS.includes(show) ? show : 'all',
+      names: p.get('names') !== '0',
+      sound: p.get('sound') !== '0',
+    };
+    const who = p.get('who');
+    if (who) link.rec.who = cleanId(who);
+  }
   if (p.get('fake') === '1') link.fake = true;
   if (p.get('auto') === '1') link.auto = true;
   return link;
@@ -67,6 +91,13 @@ export function buildLink(base: string, link: JoinLink): string {
   if (link.gm) p.set('gm', link.gm);
   if (link.guest) p.set('guest', link.guest);
   if (link.role) p.set('role', link.role);
+  if (link.rec) {
+    p.set('rec', '1');
+    p.set('show', link.rec.show);
+    if (link.rec.show === 'person' && link.rec.who) p.set('who', link.rec.who);
+    if (!link.rec.names) p.set('names', '0');
+    if (!link.rec.sound) p.set('sound', '0');
+  }
   if (link.fake) p.set('fake', '1');
   if (link.auto) p.set('auto', '1');
   return base.replace(/#.*$/, '') + '#' + p.toString();

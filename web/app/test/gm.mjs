@@ -358,16 +358,16 @@ try {
   });
 
   await check('Reset all links asks first, then every link is new and the people are kept', async () => {
-    const before = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link') };
+    const before = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link'), rec: await attr(gm, '[data-section=recording] [data-link]', 'data-link') };
     const pass = (l) => new URLSearchParams(new URL(l).hash.slice(1)).get('pass');
     const key = (l) => new URLSearchParams(new URL(l).hash.slice(1)).get('k');
     await click(gm, '[data-act=reset-links]');
     if ((await playerLinkOf('Bob')) !== before.bob) throw new Error('links changed before the confirmation');
     await click(gm, '[data-act=reset-links-yes]');
     await until('new links', async () => (await playerLinkOf('Bob')) !== before.bob, 5000);
-    const after = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link') };
+    const after = { bob: await playerLinkOf('Bob'), guest: await attr(gm, '[data-guest=guest] [data-link]', 'data-link'), watch: await attr(gm, '[data-guest=watch] [data-link]', 'data-link'), rec: await attr(gm, '[data-section=recording] [data-link]', 'data-link') };
     if (pass(after.bob) === pass(before.bob)) throw new Error('the room secret did not change');
-    for (const k of ['bob', 'guest', 'watch']) if (key(after[k]) === key(before[k])) throw new Error(k + ' link kept its key');
+    for (const k of ['bob', 'guest', 'watch', 'rec']) if (key(after[k]) === key(before[k])) throw new Error(k + ' link kept its key');
     if (!(await has(gm, '[data-player="Ann"]'))) throw new Error('a player was lost');
     await gm.reload();
     await until('game is back', async () => (await text(gm, '[data-act=picker]')).includes(GAME), 15000);

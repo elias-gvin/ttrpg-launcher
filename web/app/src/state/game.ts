@@ -1,7 +1,8 @@
 // A game as it is saved in the GM's storage folder, and the rules for who may join it.
 // Pure data and functions; no browser APIs, so everything here is unit-tested.
 
-import { buildLink, randomId, type JoinLink } from '../protocol/link';
+import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
+import type { Quality } from '../rtc/quality';
 
 /**
  * Version of the file layout in the storage folder. Raised on any change older code
@@ -22,10 +23,12 @@ export interface Player {
 
 /**
  * A link several people can share. Every game has exactly two (GM, 2026-12-16): one for
- * guest players and one for spectators. They work until the GM makes a new one.
+ * guest players and one for spectators. They work until the GM makes a new one. A third,
+ * 'rec', is the key of the recording links (N2): those are spectator links underneath,
+ * with their own key so that replacing a leaked spectator link does not break OBS.
  */
 export interface GuestLink {
-  /** 'guest' or 'watch'. */
+  /** 'guest', 'watch' or 'rec'. */
   id: string;
   key: string;
   /** player: talks and is seen, named "Name (Guest)". watch: a spectator, watches and listens only. */
@@ -55,6 +58,8 @@ export interface Game {
    * fills most of their tile instead of a small circle.
    */
   bigAvatars?: boolean;
+  /** Room video quality (N1): how much each camera sends to each viewer. Absent: auto. */
+  quality?: Exclude<Quality, 'auto'>;
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;
@@ -84,14 +89,17 @@ export function newPlayer(name: string): Player {
   return { id: 'p_' + randomId(8), key: randomId(12), name: name.trim() };
 }
 
-/** The two shared links of a game; keys of links that already exist are kept. */
+/** The shared links of a game (and the recording key); keys of links that already exist are kept. */
 export function commonLinks(existing: readonly GuestLink[]): GuestLink[] {
   const key = (id: string) => existing.find((g) => g.id === id)?.key ?? randomId(12);
   return [
     { id: 'guest', key: key('guest'), role: 'player' },
     { id: 'watch', key: key('watch'), role: 'watch' },
+    { id: 'rec', key: key('rec'), role: 'watch' },
   ];
 }
+/** The guest link ID of recording pages. */
+export const REC = 'rec';
 /** Brings a game read from disk to the current shape. */
 export function normalize(game: Game): Game {
   return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
@@ -129,6 +137,15 @@ export function guestLink(base: string, game: Game, g: GuestLink): string {
   return buildLink(base, { ...common(game), guest: g.id, key: g.key, role: g.role === 'watch' ? 'watch' : undefined });
 }
 
+/**
+ * A recording link for OBS (N2). Every choice gives a different link with the same key,
+ * so the GM can add as many OBS sources as he likes; all die with "Reset all links".
+ */
+export function recordingLink(base: string, game: Game, rec: RecChoices): string {
+  const g = game.guestLinks.find((x) => x.id === REC);
+  return buildLink(base, { ...common(game), guest: REC, key: g?.key ?? '', role: 'watch', rec });
+}
+
 /** The link the GM's own page joins with. */
 export function gmLink(game: Game, fallbackName: string): JoinLink {
   return { room: game.room, password: game.password, game: game.name, id: game.gmId, name: game.gmName || fallbackName };
@@ -144,7 +161,7 @@ export interface Hello {
 }
 
 export type Admission =
-  | { ok: true; name: string; role: 'player' | 'watch'; playerId?: string }
+  | { ok: true; name: string; role: 'player' | 'watch'; playerId?: string; rec?: true }
   | { ok: false; reason: 'link' | 'removed' };
 
 /**
@@ -161,6 +178,8 @@ export function admit(game: Game, removed: ReadonlySet<string>, hello: Hello): A
     if (!g || hello.from === game.gmId || game.players.some((p) => p.id === hello.from)) {
       return { ok: false, reason: 'link' };
     }
+    // The GM's page knows a recording page by its key, not by anything the page claims.
+    if (g.id === REC) return { ok: true, name: 'Recording', role: 'watch', rec: true };
     return { ok: true, name: g.role === 'watch' ? name || 'Spectator' : guestName(name.replace(/\s*\(Guest\)$/i, '')), role: g.role };
   }
   const p = game.players.find((x) => x.id === hello.from && x.key === hello.key);

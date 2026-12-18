@@ -21,6 +21,8 @@
   --bad-text: #f3c2c4;
   --on-accent: #15161a;
   --shadow: rgba(0, 0, 0, .5);
+  /* Behind a recording page (N2): plain and dark, it suits a video. */
+  --rec-bg: #0e0f12;
   color-scheme: dark;
 }
 /* Light theme (M4). The same names, lighter values; set on <html> by ui/theme.ts. */
@@ -360,3 +362,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* Big pictures with the camera off: the GM's switch, being tried. */
 .avatar-back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(22px) brightness(.55) saturate(1.1); transform: scale(1.25); }
 .tile[data-big] .avatar { position: relative; width: auto; height: 78%; max-width: 78%; min-width: 0; border-radius: 14px; font-size: clamp(28px, 9vw, 110px); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+
+/* The recording page (N2): fills the window an OBS browser source gives it, nothing to click. */
+.recorder { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--rec-bg); overflow: hidden; cursor: none; }
+.recorder .stage-inner { inset: 8px; }
+.recorder[data-rec=person] .stage-inner, .recorder[data-rec=screen] .stage-inner { inset: 0; }
+.recorder[data-rec=person] .tile, .recorder[data-rec=screen] .share { border-radius: 0; }
+.recorder[data-names="0"] .nameplate { display: none; }
+.recorder .tile-menu { display: none; }
+[data-section=recording] .inline { white-space: nowrap; }
+.rec-note { margin: auto; color: var(--faint); font-size: 13px; }

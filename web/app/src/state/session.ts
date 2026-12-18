@@ -12,6 +12,7 @@
 
 import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import { captureScreen } from '../rtc/media';
+import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import { base64ToBlob, blobToBase64, HISTORY, MAX_IMAGE_BYTES, PART_CHARS, partsFor, upsert, viewFor, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
@@ -97,6 +98,7 @@ export class Session {
       this.chat = opts.history ?? [];
       this.enforcedTheme = opts.gm.game()?.theme;
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
+      this.quality = opts.gm.game()?.quality ?? 'auto';
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
@@ -136,8 +138,22 @@ export class Session {
 
   watchers(): number {
     let n = 0;
-    for (const e of this.roster.values()) if (e.role === 'watch' && this.room.peers.has(e.id)) n++;
+    // Recording pages are not spectators: nobody is told about them (N2).
+    for (const e of this.roster.values()) if (e.role === 'watch' && !e.rec && this.room.peers.has(e.id)) n++;
     return n;
+  }
+
+  /** Room video quality, as the GM set it for this game (N1). */
+  quality: Quality = 'auto';
+
+  /**
+   * Tell the room what to send: the quality, and which pages record. The roster says who
+   * records, and every sending page has the roster, so every page caps its own video.
+   */
+  private applyCaps(): void {
+    const recorders = new Set<string>();
+    for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
+    this.room.setCaps(this.quality, recorders);
   }
 
   // --- screen share ---
@@ -462,7 +478,9 @@ export class Session {
   /** GM: pass a message on to every admitted page that may see it. */
   private deliver(item: ChatItem): void {
     const me = this.opts.id;
-    for (const id of this.roster.keys()) {
+    for (const [id, entry] of this.roster) {
+      // A recording page shows no chat.
+      if (entry.rec) continue;
       const view = viewFor(item, id, me);
       if (view) this.sendItems([view], id);
     }
@@ -492,6 +510,7 @@ export class Session {
   /** GM: someone was just let in; give them the chat so far. */
   private sendHistory(id: string): void {
     const me = this.opts.id;
+    if (this.roster.get(id)?.rec) return;
     const items = this.chat.filter((it) => !it.error).flatMap((it) => viewFor(it, id, me) ?? []);
     this.sendItems(items.slice(-HISTORY), id);
   }
@@ -578,7 +597,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars) {
+    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality) {
       this.sendRoster();
       this.emit();
     }
@@ -602,13 +621,17 @@ export class Session {
     if (!this.opts.gm || this.startedAt === null) return;
     const theme = this.opts.gm.game()?.theme;
     const big = !!this.opts.gm.game()?.bigAvatars;
+    const quality = this.opts.gm.game()?.quality;
     this.enforcedTheme = theme;
     this.bigAvatars = big;
+    this.quality = quality ?? 'auto';
+    this.applyCaps();
     this.room.send(make<RosterMsg>(this.opts.id, {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(theme ? { theme } : {}),
       ...(big ? { big: true } : {}),
+      ...(quality ? { quality } : {}),
     }), uuid);
   }
 
@@ -660,7 +683,7 @@ export class Session {
         this.emit();
         return;
       }
-      this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role });
+      this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role, ...(result.rec ? { rec: true as const } : {}) });
       this.keys.set(msg.from, msg.key);
       if (msg.guest) this.guests.set(msg.from, msg.guest);
       else this.guests.delete(msg.from);
@@ -681,8 +704,10 @@ export class Session {
       this.screenOn = !!msg.screen;
       this.enforcedTheme = msg.theme;
       this.bigAvatars = !!msg.big;
+      this.quality = msg.quality ?? 'auto';
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
+      this.applyCaps();
       if (this.phase === 'waiting' || this.phase === 'in') {
         this.phase = this.roster.has(this.opts.id) ? 'in' : 'waiting';
       }

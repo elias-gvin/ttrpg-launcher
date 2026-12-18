@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLink } from '../protocol/link';
 import { parse } from '../protocol/messages';
-import { admit, guestLink, newGame, newGuestKey, newPlayer, normalize, playerLink, resetLinks, slug } from './game';
+import { admit, guestLink, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
 
 function game() {
   const g = newGame('Samosbor 2');
@@ -86,12 +86,12 @@ describe('who is let in', () => {
     expect(admit(g, none, { from: ivan.id, key: guest.key, name: 'A', guest: guest.id }).ok).toBe(false);
     expect(admit(g, none, { from: g.gmId, key: guest.key, name: 'A', guest: guest.id }).ok).toBe(false);
   });
-  it('every game has exactly one guest link and one spectator link, also when read from an older file', () => {
+  it('every game has exactly one guest link, one spectator link and a recording key, also when read from an older file', () => {
     const { g, guest } = game();
-    expect(g.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch']);
+    expect(g.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch', 'rec']);
     const old = { ...g, guestLinks: [{ id: 'abc123', key: 'k', role: 'player' as const }, guest] };
     const n = normalize(old);
-    expect(n.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch']);
+    expect(n.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch', 'rec']);
     expect(n.guestLinks[0].key).toBe(guest.key);
   });
   it('Reset all links changes the room secret and every key, and keeps the people', () => {
@@ -104,6 +104,23 @@ describe('who is let in', () => {
     expect(r.guestLinks.map((x) => x.key)).not.toContain(guest.key);
     expect(r.guestLinks.map((x) => x.key)).not.toContain(watch.key);
     expect(admit(r, none, { from: ivan.id, key: ivan.key, name: '' }).ok).toBe(false);
+    const rec = g.guestLinks.find((x) => x.id === 'rec')!;
+    expect(admit(r, none, { from: 'g_rec_1', key: rec.key, name: 'Recording', guest: 'rec' }).ok).toBe(false);
+  });
+
+  it('a recording link carries its choices, and the GM knows it by its key, not by what it says', () => {
+    const { g, ivan } = game();
+    const url = recordingLink('https://t.example/app/', g, { show: 'person', who: ivan.id, names: false, sound: true });
+    const link = parseLink(new URL(url).hash)!;
+    expect(link).toMatchObject({ room: g.room, gm: g.gmId, guest: 'rec', role: 'watch', rec: { show: 'person', who: ivan.id, names: false, sound: true } });
+    expect(admit(g, none, { from: 'g_rec_1', key: link.key!, name: 'Anything', guest: 'rec' }))
+      .toEqual({ ok: true, name: 'Recording', role: 'watch', rec: true });
+    // The spectator key does not make a recorder, and replacing the spectator link leaves recording links alone.
+    const watch = g.guestLinks.find((x) => x.id === 'watch')!;
+    expect(admit(g, none, { from: 'g_w_1', key: watch.key, name: 'Eve', guest: 'watch' })).toEqual({ ok: true, name: 'Eve', role: 'watch' });
+    expect(admit(g, none, { from: 'g_rec_1', key: watch.key, name: 'Eve', guest: 'rec' }).ok).toBe(false);
+    expect(admit(newGuestKey(g, 'watch'), none, { from: 'g_rec_1', key: link.key!, name: '', guest: 'rec' }).ok).toBe(true);
+    expect(admit(newGuestKey(g, 'rec'), none, { from: 'g_rec_1', key: link.key!, name: '', guest: 'rec' }).ok).toBe(false);
   });
 
 });
@@ -114,6 +131,15 @@ describe('GM messages', () => {
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'player' }] }).ok).toBe(true);
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'boss' }] }).ok).toBe(false);
     expect(parse({ ...base, people: 'everyone' }).ok).toBe(false);
+  });
+  it('keeps a known room quality and the recorder mark, drops anything else', () => {
+    const base = { app: 'table', v: 2, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
+    const people = [{ id: 'p_1', name: 'Ivan', role: 'player', rec: 'yes' }, { id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true }];
+    const r = parse({ ...base, people, quality: 'high' });
+    expect(r.ok && r.msg.t === 'roster' && r.msg).toMatchObject({ quality: 'high', people: [{ id: 'p_1' }, { id: 'g_rec_1', rec: true }] });
+    expect(r.ok && r.msg.t === 'roster' && 'rec' in r.msg.people[0]).toBe(false);
+    const bad = parse({ ...base, people: [], quality: 'ultra' });
+    expect(bad.ok && bad.msg.t === 'roster' && 'quality' in bad.msg).toBe(false);
   });
   it('accepts hello and denied', () => {
     expect(parse({ app: 'table', v: 2, from: 'p_1', t: 'hello', key: 'k', name: 'Ivan' }).ok).toBe(true);

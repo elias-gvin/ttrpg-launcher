@@ -39,6 +39,9 @@ vi.mock('../rtc/room', () => {
       }
     }
     setProfile(name: string) { this.opts.name = name; }
+    // Video caps: the fake keeps what it was told last.
+    caps: { quality: string; recorders: string[] } = { quality: 'auto', recorders: [] };
+    setCaps(quality: string, recorders: Set<string>) { this.caps = { quality, recorders: [...recorders] }; }
     // Screen share: the fake keeps only who shares and who watches whom.
     localScreen: unknown = null;
     screen: unknown = null;
@@ -305,6 +308,67 @@ describe('screen share, theme and names during the game', () => {
     t.a.say({ kind: 'text', text: 'new name' });
     await settle();
     expect(t.b.chatView().at(-1)?.name).toBe('Annika');
+  });
+});
+
+describe('room video quality and the recording page (N1, N2)', () => {
+  const caps = (s: Session) => (s.room as unknown as { caps: { quality: string; recorders: string[] } }).caps;
+  async function withRecorder() {
+    const t = await table();
+    const key = game.guestLinks.find((g) => g.id === 'rec')!.key;
+    const rec = new Session({ room: game.room, password: game.password, id: 'g_rec_1', name: 'Recording', gmId: game.gmId, key, guest: 'rec', watch: true });
+    await (rec.room as unknown as { join(): Promise<void> }).join();
+    tick(t.gm, rec); tick(t.gm, rec);
+    await settle();
+    return { ...t, rec };
+  }
+
+  it('the quality the GM sets reaches every sending page, and goes back to auto', async () => {
+    const t = await table();
+    for (const s of [t.gm, t.a, t.b]) expect(caps(s).quality).toBe('auto');
+    game = { ...game, quality: 'low' };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.b, t.w]) {
+      expect(s.quality).toBe('low');
+      expect(caps(s).quality).toBe('low');
+    }
+    game = { ...game, quality: undefined };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.b]) expect(caps(s).quality).toBe('auto');
+  });
+
+  it('a recording page is let in, not shown, not counted, and every sender knows it records', async () => {
+    const t = await withRecorder();
+    expect(t.rec.phase).toBe('in');
+    expect(t.gm.roster.get('g_rec_1')).toEqual({ id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true });
+    for (const s of [t.gm, t.a, t.b]) {
+      expect(s.watchers()).toBe(1); // the spectator, not the recorder
+      expect(s.visible().map((p) => p.id)).not.toContain('g_rec_1');
+      expect(caps(s).recorders).toEqual(['g_rec_1']);
+    }
+    // It sees the people the players see, with the GM's names.
+    expect(t.rec.visible().map((p) => p.name).sort()).toEqual(['Ann', 'Bob', 'Greg']);
+  });
+
+  it('a recording page gets no chat', async () => {
+    const t = await withRecorder();
+    t.a.say({ kind: 'text', text: 'hello' });
+    await settle();
+    expect(texts(t.w)).toEqual(['hello']);
+    expect(texts(t.rec)).toEqual([]);
+  });
+
+  it('a spectator cannot pass for a recording page', async () => {
+    const t = await table();
+    const watchKey = game.guestLinks.find((g) => g.id === 'watch')!.key;
+    const fake = new Session({ room: game.room, password: game.password, id: 'g_rec_2', name: 'Recording', gmId: game.gmId, key: watchKey, guest: 'rec', watch: true });
+    await (fake.room as unknown as { join(): Promise<void> }).join();
+    tick(t.gm, fake); tick(t.gm, fake);
+    await settle();
+    expect(fake.phase).toBe('denied');
+    expect(caps(t.a).recorders).toEqual([]);
   });
 });
 
