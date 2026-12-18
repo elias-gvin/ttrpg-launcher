@@ -6,6 +6,7 @@
 // there are no tight reconnect loops (PRD §5.2).
 
 import VDONinjaSDK from '@vdoninja/sdk';
+import type { RoomWant } from '../protocol/link';
 import { make, parse, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { capFor, type Quality } from './quality';
 
@@ -38,6 +39,8 @@ export interface RoomOptions {
   avatar?: string;
   /** Watch-only: joins without sending camera or microphone. */
   watch?: boolean;
+  /** What to fetch from the others; absent: everything (recording pages, N2). */
+  want?: RoomWant;
 }
 
 const PING_EVERY_MS = 2000;
@@ -198,7 +201,8 @@ export class Room {
    */
   watchScreen(personId: string | null): void {
     const sdk = this.sdk;
-    const id = personId ? Room.screenId(personId) : null;
+    const screen = this.opts.want?.screen ?? 'full';
+    const id = personId && screen !== 'none' ? Room.screenId(personId) : null;
     if (!sdk) return;
     if (id !== this.screenWanted) {
       if (this.screenWanted) this.dropScreen(true);
@@ -211,7 +215,7 @@ export class Room {
     }
     this.screenTried = Date.now();
     // A failure is tried again by the next call.
-    void sdk.view(id, { audio: true, video: true }).catch(() => undefined);
+    void sdk.view(id, { audio: true, video: screen === 'full' }).catch(() => undefined);
   }
 
   private dropScreen(stop: boolean): void {
@@ -333,12 +337,19 @@ export class Room {
     }
     this.onChange();
     try {
-      await sdk.view(id, { audio: true, video: true });
+      // Not asked for: the sending page then sends no such track at all (and caps nothing).
+      // Neither asked for still opens the connection, for its data channel.
+      await sdk.view(id, { audio: this.wants('audio', id), video: this.wants('video', id) });
     } catch {
       // The stream left again before we got to it; a later listing brings it back.
       if (!this.peers.get(id)?.stream.getTracks().length) this.peers.delete(id);
       this.onChange();
     }
+  }
+
+  private wants(kind: 'audio' | 'video', id: string): boolean {
+    const w = this.opts.want?.[kind] ?? 'all';
+    return w === 'all' || (w !== 'none' && w.includes(id));
   }
 
   private wire(sdk: SDK): void {

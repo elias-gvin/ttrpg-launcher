@@ -12,6 +12,43 @@ export interface RecChoices {
   names: boolean;
   sound: boolean;
 }
+/**
+ * What a page fetches from the room. Absent (every ordinary page): everyone's video and
+ * sound, and the GM's screen. Each sending page then sends only what is asked for, and
+ * caps only the video it really sends, so a recording page that shows one face does not
+ * cost everyone else a full video upload (N2).
+ */
+export interface RoomWant {
+  /** Whose camera video: everyone, nobody, or these stream IDs. */
+  video: 'all' | 'none' | readonly string[];
+  /** Whose sound (also what the speaking outline listens to). */
+  audio: 'all' | 'none' | readonly string[];
+  /** The GM's screen share: not at all, its sound only, or picture and sound. */
+  screen: 'none' | 'audio' | 'full';
+}
+
+/** What a recording page needs for its choices; nothing it neither shows nor plays. */
+export function recWant(rec: RecChoices): RoomWant {
+  const sound = rec.sound;
+  switch (rec.show) {
+    case 'all':
+      return { video: 'all', audio: 'all', screen: 'full' };
+    case 'faces':
+      // Sound off: the screen's sound is not played, and its picture is not shown.
+      return { video: 'all', audio: 'all', screen: sound ? 'audio' : 'none' };
+    case 'person': {
+      const who = rec.who ? [rec.who] : [];
+      // Only their sound is played (one OBS source per person, mixed in OBS); fetched also
+      // with sound off, because the speaking outline listens to it.
+      return { video: who, audio: who, screen: 'none' };
+    }
+    case 'screen':
+      return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full' };
+    case 'sound':
+      return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none' };
+  }
+}
+
 const SHOWS: readonly RecShow[] = ['all', 'faces', 'screen', 'person', 'sound'];
 
 export interface JoinLink {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLink } from '../protocol/link';
 import { parse } from '../protocol/messages';
-import { admit, guestLink, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
+import { admit, guestLink, linksChanged, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
 
 function game() {
   const g = newGame('Samosbor 2');
@@ -93,6 +93,19 @@ describe('who is let in', () => {
     const n = normalize(old);
     expect(n.guestLinks.map((x) => x.id)).toEqual(['guest', 'watch', 'rec']);
     expect(n.guestLinks[0].key).toBe(guest.key);
+  });
+  it('a game read from disk is saved exactly when normalize changed its links', () => {
+    const { g } = game();
+    // Saved before the recording key existed: must be saved, or the rec key differs after every reload.
+    const before = { ...g, guestLinks: g.guestLinks.filter((x) => x.id !== 'rec') };
+    expect(linksChanged(before, normalize(before))).toBe(true);
+    expect(linksChanged({ ...g, guestLinks: undefined as never }, normalize({ ...g, guestLinks: undefined as never }))).toBe(true);
+    // Already in the current shape: not rewritten on every load.
+    expect(linksChanged(g, normalize(g))).toBe(false);
+    // Once saved, the next load is stable.
+    const saved = normalize(before);
+    expect(linksChanged(saved, normalize(saved))).toBe(false);
+    expect(normalize(saved).guestLinks).toEqual(saved.guestLinks);
   });
   it('Reset all links changes the room secret and every key, and keeps the people', () => {
     const { g, ivan, guest, watch } = game();

@@ -463,6 +463,28 @@ try {
     }, 20000)
       .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await caps())); });
     await until('Ann still sees Bob', () => sees(ann, 'Bob'), 30000);
+
+    // A "sound only" recording page asks for no video: Bob sends it sound and nothing else,
+    // so it costs no upload at the recording cap (review of N2).
+    const senders = () => bob.evaluate(() => {
+      const live = window.__pcs.filter((pc) => pc.connectionState === 'connected');
+      return live.map((pc) => pc.getSenders().filter((x) => x.track).map((x) => x.track.kind).sort().join());
+    });
+    const before = await senders();
+    await showSettings();
+    await fill(gm, '[data-rec-show]', 'sound');
+    const soundUrl = await attr(gm, '[data-section=recording] [data-link]', 'data-link');
+    await click(gm, '[data-act=go-table]');
+    const rec2 = await open('rec-sound', soundUrl);
+    try {
+      await until('the sound-only page is let in', async () => (await attr(rec2, '.recorder', 'data-phase')) === 'in', 60000);
+      await until('Bob sends it sound only', async () => {
+        const now = await senders();
+        return now.length === before.length + 1 && now.filter((k) => k === 'audio').length === before.filter((k) => k === 'audio').length + 1;
+      }, 20000).catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify({ before, now: await senders() })); });
+    } finally {
+      await rec2.close();
+    }
   });
 
   await check('ending the session during a share ends it cleanly', async () => {

@@ -28,6 +28,8 @@ export interface TileProps {
   me?: boolean;
   link?: 'ok' | 'recovering';
   volume?: number;
+  /** No sound from this tile at all (a recording page with sound off): muted video may always autoplay. */
+  muted?: boolean;
   onVolume?: (v: number) => void;
   speakerId?: string;
   /** GM only: remove this person from the session. */
@@ -44,14 +46,32 @@ export function Tile(p: TileProps) {
   const [confirming, setConfirming] = useState(false);
   const hasVideo = !!p.stream?.getVideoTracks().length;
   const showVideo = hasVideo && p.cam;
+  const silent = useRef(false);
+  silent.current = !!(p.me || p.muted);
 
   useEffect(() => {
     const el = video.current;
     if (!el) return;
     if (el.srcObject !== p.stream) el.srcObject = p.stream;
     // Browsers may refuse to start sound before the first click; the click on Join counts.
-    void el.play().catch(() => undefined);
+    // Where there was no click (a recording page in a normal tab), play muted rather than
+    // stay black, and give the sound back on the first click.
+    let undo: (() => void) | undefined;
+    void el.play().catch(() => {
+      if (el.muted) return;
+      el.muted = true;
+      void el.play().catch(() => undefined);
+      const unmute = () => { el.muted = silent.current; undo?.(); };
+      window.addEventListener('pointerdown', unmute);
+      undo = () => window.removeEventListener('pointerdown', unmute);
+    });
+    return () => undo?.();
   }, [p.stream]);
+
+  // React sets "muted" only when the element is made; later changes go through here.
+  useEffect(() => {
+    if (video.current) video.current.muted = !!(p.me || p.muted);
+  }, [p.me, p.muted]);
 
   useEffect(() => {
     if (video.current && !p.me) video.current.volume = p.volume ?? 1;
@@ -82,7 +102,7 @@ export function Tile(p: TileProps) {
       data-link={p.link ?? 'ok'}
     >
       {/* The element stays mounted with the camera off, because it also plays the sound. */}
-      <video ref={video} autoPlay playsInline muted={p.me} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
+      <video ref={video} autoPlay playsInline muted={p.me || p.muted} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
       {!showVideo && p.big && p.avatar && <img className="avatar-back" src={p.avatar} alt="" aria-hidden />}
       {!showVideo && <Avatar name={p.name} image={p.avatar} />}
       {p.link === 'recovering' && <div className="veil">reconnecting…</div>}

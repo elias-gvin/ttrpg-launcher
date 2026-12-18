@@ -6,7 +6,7 @@
 // it or counts it, and every sending page gives it the recording quality.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { JoinLink, RecChoices } from '../protocol/link';
+import { recWant, type JoinLink, type RecChoices } from '../protocol/link';
 import type { Peer } from '../rtc/room';
 import { Voices } from '../rtc/voices';
 import { Session, type Phase } from '../state/session';
@@ -17,10 +17,35 @@ import { Tile } from './Tile';
 
 /** After the GM ends a session, wait this long and join again, so OBS needs no reload next time. */
 const REJOIN_MS = 5000;
+/**
+ * A join that failed (no signalling server, no network) is tried again after 5, 10, 20, 40,
+ * then every 60 seconds: the page has no buttons, and OBS must not need a reload, but a
+ * page left running all week must not knock on the server in a tight loop (PRD §5.2).
+ */
+const RETRY_MAX_MS = 60_000;
 
 export function Recorder({ link, id, rec }: { link: JoinLink; id: string; rec: RecChoices }) {
   const [round, setRound] = useState(0);
   const [stopped, setStopped] = useState<'denied' | 'removed' | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fails = useRef(0);
+
+  // No rejoin after this page is gone (OBS closed the source, or the link changed).
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  /** Join again later: after an ended session at once-ish, after a failure with back-off. */
+  const again = (failed: boolean) => {
+    if (timer.current) return;
+    const ms = failed ? Math.min(REJOIN_MS * 2 ** fails.current, RETRY_MAX_MS) : REJOIN_MS;
+    fails.current = failed ? fails.current + 1 : 0;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setRound((n) => n + 1);
+    }, ms);
+  };
 
   // A plain dark look whatever the device prefers: it suits a video (N2).
   useEffect(() => {
@@ -41,18 +66,25 @@ export function Recorder({ link, id, rec }: { link: JoinLink; id: string; rec: R
       link={link}
       id={id}
       rec={rec}
-      onEnded={() => setTimeout(() => setRound((n) => n + 1), REJOIN_MS)}
+      onEnded={() => again(false)}
+      onFailed={() => again(true)}
+      onIn={() => { fails.current = 0; }}
       onStopped={setStopped}
     />
   );
 }
 
-function RecorderTable(p: { link: JoinLink; id: string; rec: RecChoices; onEnded: () => void; onStopped: (why: 'denied' | 'removed') => void }) {
+function RecorderTable(p: {
+  link: JoinLink; id: string; rec: RecChoices;
+  onEnded: () => void; onFailed: () => void; onIn: () => void; onStopped: (why: 'denied' | 'removed') => void;
+}) {
   const { link, id, rec } = p;
   const session = useMemo(
     () => new Session({
       room: link.room, password: link.password, id, name: 'Recording',
       gmId: link.gm, key: link.key, guest: link.guest, watch: true,
+      // Only what the choices show or play: every sender pays for what is fetched (N2).
+      want: recWant(rec),
     }),
     // One session for the life of this round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -63,16 +95,31 @@ function RecorderTable(p: { link: JoinLink; id: string; rec: RecChoices; onEnded
 
   useEffect(() => {
     // No camera or microphone: an empty stream, announced like a spectator's.
-    void session.room.join(new MediaStream(), { mic: false, cam: false }).catch(() => undefined);
-    return () => void session.room.leave();
+    let live = true;
+    void session.room.join(new MediaStream(), { mic: false, cam: false }).catch(() => {
+      if (live) p.onFailed();
+    });
+    return () => {
+      live = false;
+      void session.room.leave();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
 
   const phase: Phase = session.phase;
   useEffect(() => {
     if (phase === 'ended') p.onEnded();
     else if (phase === 'denied' || phase === 'removed') p.onStopped(phase);
+    else if (phase === 'in') p.onIn();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
+
+  // The SDK gave up reconnecting: nothing on this page can be clicked, so start over.
+  const status = session.room.status;
+  useEffect(() => {
+    if (status === 'failed') p.onFailed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   // The speaking outline, as players see it.
   const voices = useMemo(() => new Voices(), []);
@@ -109,6 +156,7 @@ function RecorderTable(p: { link: JoinLink; id: string; rec: RecChoices; onEnded
       big={session.bigAvatars}
       speaking={voices.speaking.has(x.id)}
       volume={rec.sound ? 1 : 0}
+      muted={!rec.sound}
     />
   );
 
@@ -133,7 +181,7 @@ function RecorderTable(p: { link: JoinLink; id: string; rec: RecChoices; onEnded
       data-rec={rec.show}
       data-names={rec.names ? '1' : '0'}
       data-phase={phase}
-      data-status={session.room.status}
+      data-status={status}
       data-peers={shown.length}
     >
       {phase === 'in' ? view : <p className="rec-note">Recording link · waiting for the session</p>}

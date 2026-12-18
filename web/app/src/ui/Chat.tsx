@@ -198,7 +198,9 @@ export function Chat({ session, me, watch }: Props) {
       {dropping && <div className="chat-drop" data-chat-drop>{can ? <>🖼 Drop the picture to send it{toName ? ` to ${toName}` : ''}<span className="small">PNG, JPEG, WebP or GIF</span></> : 'Pictures cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
-        <span className="dim small" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
+        {session.logSaved
+          ? <span className="dim small" data-chat-log="saved" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
+          : <span className="dim small" data-chat-log="off" title="Nothing of this session is saved: a reload loses the chat.">not saved: the GM turned the log off</span>}
       </div>
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}
       {session.showPrivate && (

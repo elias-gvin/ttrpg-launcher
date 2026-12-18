@@ -11,6 +11,7 @@
 // in Game settings shuts that door.
 
 import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
@@ -63,6 +64,8 @@ export interface SessionOptions {
   saveLog?: boolean;
   /** Tests: share a drawn picture instead of asking the browser for a screen. */
   fake?: boolean;
+  /** What to fetch from the room (recording pages); absent: everything. */
+  want?: RoomWant;
 }
 
 export type Phase =
@@ -101,7 +104,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch, want: opts.want });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
@@ -186,6 +189,10 @@ export class Session {
    * Game settings at once; elsewhere the roster says it, so every chat can say so.
    */
   showPrivate = false;
+  /** Not on the GM's page: the roster said this session writes no log (N3). */
+  private noLog = false;
+  /** Whether the GM's page saves this session's chat, so the chat can say so truthfully. */
+  get logSaved(): boolean { return this.opts.gm ? this.saveLog : !this.noLog; }
 
   /** The shared screen to show in the middle, when there is one. */
   get screenStream(): MediaStream | null {
@@ -664,6 +671,7 @@ export class Session {
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
+      ...(this.saveLog ? {} : { noLog: true as const }),
     }), uuid);
   }
 
@@ -738,6 +746,7 @@ export class Session {
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
       this.showPrivate = !!msg.showPrivate;
+      this.noLog = !!msg.noLog;
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
       this.applyCaps();

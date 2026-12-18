@@ -504,6 +504,12 @@ describe('"Save full game log" (N3)', () => {
     const t = await table();
     expect(t.gm.saveLog).toBe(true);
     expect(log[0].type).toBe('start');
+    expect([t.gm, t.a, t.b, t.w].map((s) => s.logSaved)).toEqual([true, true, true, true]);
+  });
+
+  it('off: every chat is told nothing is saved, so the header does not promise a log', async () => {
+    const t = await table({ saveLog: false });
+    expect([t.gm, t.a, t.b, t.w].map((s) => s.logSaved)).toEqual([false, false, false, false]);
   });
 
   it('off: nothing is logged and no picture is saved, but the chat and pictures still reach everyone', async () => {

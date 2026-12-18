@@ -118,6 +118,17 @@ export function normalize(game: Game): Game {
   return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
 }
 /**
+ * Whether normalize() changed the shared links of a game read from disk, so the file must
+ * be saved once: a new key that is not saved is a different key after every reload, and
+ * links handed out (the OBS page's above all) would stop working. Compares the links
+ * themselves, not a fixed list, so a game already in the current shape is not rewritten.
+ */
+export function linksChanged(read: Pick<Game, 'guestLinks'>, current: Pick<Game, 'guestLinks'>): boolean {
+  const shape = (links: readonly GuestLink[] | undefined) =>
+    JSON.stringify((links ?? []).map((g) => [g.id, g.key, g.role]));
+  return shape(read.guestLinks) !== shape(current.guestLinks);
+}
+/**
  * "Reset all links": a new room secret and new keys for everyone, so every link handed
  * out before stops working at once. The room secret is the `pass` part of the links.
  * The GM never sees or types it (GM, 2026-12-16: games should not need a password);

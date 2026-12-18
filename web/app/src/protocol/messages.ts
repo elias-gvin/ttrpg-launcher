@@ -46,6 +46,8 @@ export interface RosterMsg extends Base {
   quality?: Exclude<Quality, 'auto'>;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
+  /** This session writes no log (the GM's "Save full game log" was off when it started, N3). */
+  noLog?: true;
 }
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
@@ -120,6 +122,7 @@ export function parse(data: unknown): Parsed {
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       if (d.big !== true) delete d.big;
       if (d.showPrivate !== true) delete d.showPrivate;
+      if (d.noLog !== true) delete d.noLog;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
       return { ok: true, msg: d as unknown as RosterMsg };

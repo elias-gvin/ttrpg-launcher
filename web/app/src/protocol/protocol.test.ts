@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLink, cleanId, parseLink } from './link';
+import { buildLink, cleanId, parseLink, recWant } from './link';
 import { make, parse, PROTOCOL, type MediaMsg } from './messages';
 
 describe('join link', () => {
@@ -14,6 +14,17 @@ describe('join link', () => {
     expect(parseLink('#room=r&show=faces')?.rec).toBeUndefined();
     const rec = { show: 'person' as const, who: 'p_1', names: true, sound: false };
     expect(parseLink(new URL(buildLink('https://x.example/', { room: 'r', rec })).hash)?.rec).toEqual(rec);
+  });
+  it('a recording page fetches only what its choices show or play', () => {
+    const r = (show: 'all' | 'faces' | 'screen' | 'person' | 'sound', sound: boolean) => recWant({ show, who: 'p_1', names: true, sound });
+    expect(r('all', true)).toEqual({ video: 'all', audio: 'all', screen: 'full' });
+    expect(r('faces', true)).toEqual({ video: 'all', audio: 'all', screen: 'audio' });
+    expect(r('faces', false)).toEqual({ video: 'all', audio: 'all', screen: 'none' });
+    expect(r('person', true)).toEqual({ video: ['p_1'], audio: ['p_1'], screen: 'none' });
+    expect(r('screen', true)).toEqual({ video: 'none', audio: 'all', screen: 'full' });
+    expect(r('screen', false)).toEqual({ video: 'none', audio: 'none', screen: 'full' });
+    expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio' });
+    expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none' });
   });
   it('returns null without a room', () => {
     expect(parseLink('')).toBeNull();

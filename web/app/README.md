@@ -47,7 +47,11 @@ Ways in, besides the GM's own page:
   The page (`src/ui/Recorder.tsx`) has no join screen and no buttons, joins by itself,
   and after "End session" waits for the next one. The GM's page knows it by its key and
   marks it `rec: true` on the roster: nobody shows it or counts it as a spectator, it gets
-  no chat, and every sending page gives it the recording quality.
+  no chat, and every sending page gives it the recording quality. It fetches only what
+  its choices show or play (`recWant` in `src/protocol/link.ts`, the Room option `want`):
+  "sound only" asks nobody for video, "one person" only that person, so a sender sends
+  (and caps) video only where it is shown. A failed join is tried again after 5, 10, 20,
+  40, then every 60 seconds.
 
 A page shows its link to the GM's page only; the GM's page checks it against the game and
 sends everyone the list of who is in. Pages show the GM and the people on that list,
