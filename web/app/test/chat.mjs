@@ -388,7 +388,7 @@ try {
     await until('the game log switch', () => has(gm, '[data-game-save-log]'), 10000);
     if (!(await gm.evaluate(() => document.querySelector('[data-game-save-log]').checked))) throw new Error('not ticked by default');
     await click(gm, '[data-game-save-log]');
-    await until('the note that it counts from the next session', async () => (await text(gm, '[data-game-log-note]')).includes('not being saved'), 5000);
+    await until('the note that it counts from the next session', async () => /still being saved.*next session/.test(await text(gm, '[data-game-log-note]')), 5000);
     if (!/reload/.test(await text(gm, '[data-section=game-log]'))) throw new Error('the switch does not say a reload loses the chat');
     if (!/blind rolls/.test(await text(gm, '[data-section=game-log]'))) throw new Error('the switch does not say unrevealed blind rolls are lost on a reload');
     await click(gm, '[data-act=end-session]');

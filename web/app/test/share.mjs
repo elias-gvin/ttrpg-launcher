@@ -422,7 +422,9 @@ try {
     rec = await open('rec', url);
     await view(rec);
     await until('the recording page is let in', async () => (await attr(rec, '.recorder', 'data-phase')) === 'in', 60000);
-    await until('it shows the GM, Ann and Bob', async () => (await tiles(rec)).filter((t) => t.playing).length === 3, 30000);
+    // Gus joined during the share earlier, so the table is the GM, Ann, Bob and Gus.
+    await until('it shows the GM, Ann, Bob and Gus', async () => (await tiles(rec)).filter((t) => t.playing).length === 4, 30000)
+      .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await tiles(rec))); });
     if (await rec.evaluate(() => document.querySelectorAll('button, input, select').length)) throw new Error('the recording page has controls');
     const plate = await rec.evaluate(() => { const n = document.querySelector('.recorder .nameplate'); return n ? getComputedStyle(n).display : 'none'; });
     if (plate !== 'none') throw new Error('names are shown');
@@ -480,7 +482,11 @@ try {
       await until('the sound-only page is let in', async () => (await attr(rec2, '.recorder', 'data-phase')) === 'in', 60000);
       await until('Bob sends it sound only', async () => {
         const now = await senders();
-        return now.length === before.length + 1 && now.filter((k) => k === 'audio').length === before.filter((k) => k === 'audio').length + 1;
+        // Every viewer also gets a connection of its own in which Bob sends nothing (the "" entries),
+        // so count by kind: one more sound-only sender, and no new video sender.
+        const n = (list, f) => list.filter(f).length;
+        return n(now, (k) => k === 'audio') === n(before, (k) => k === 'audio') + 1
+          && n(now, (k) => k.includes('video')) === n(before, (k) => k.includes('video'));
       }, 20000).catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify({ before, now: await senders() })); });
     } finally {
       await rec2.close();
