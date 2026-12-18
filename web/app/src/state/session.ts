@@ -23,6 +23,10 @@ import { admit, savesLog, type Game } from './game';
 /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
 export const MEDIA_TIMEOUT_MS = 20_000;
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
+/** The type that means "just bytes": what a chat file is kept as, whatever its sender called it. */
+const OCTET = 'application/octet-stream';
+/** The start of a saved attachment's name in the game's media folder: the message ID, made plain. */
+const diskName = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_');
 /** What travels in pieces with a message or chat item: its picture or its file (N4). */
 const attached = (m: { image?: ChatImage; file?: ChatFile }) => m.image ?? m.file;
 
@@ -318,10 +322,21 @@ export class Session {
 
   // --- pictures in the chat ---
 
-  /** Pictures this page has, or is fetching, by chat message ID. */
+  /**
+   * Pictures and files this page has, or is fetching, by chat message ID. Only a picture
+   * gets an object URL (for the lightbox); a file is kept as plain bytes and only ever
+   * handed over as a download. On the GM's page an attachment saved with the game is not
+   * kept here at all: it is read back from the folder when it is wanted.
+   */
   private readonly media = new Map<string, MediaState & { blob?: Blob; parts?: string[]; got?: number; at?: number }>();
-  /** Pictures this page sent, by its own message number, so it need not fetch them back. */
+  /**
+   * Player pages: what this page sent, by its own message number, until the GM's page
+   * passes the message back; from then on it is fetched like anyone else's, so a long
+   * session does not hold every sent file in memory.
+   */
   private readonly sent = new Map<string, Blob>();
+  /** Downloads asked for and not yet handed over, by chat message ID (see fetchFile). */
+  private readonly downloads = new Map<string, (blob: Blob, name: string) => void>();
   /** GM: pictures being received from players, by sender. One at a time per person. */
   private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number; gmOn: boolean }>();
 
@@ -340,20 +355,23 @@ export class Session {
    */
   sayFile(blob: Blob, name: string, to?: string): boolean {
     if (blob.size === 0 || blob.size > MAX_FILE_BYTES) return false;
-    return this.sayAttached(blob, { file: { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size } }, to);
+    // The type the sender's browser named only travels as a word on the chip; the bytes are
+    // kept as plain bytes everywhere, so no page ever holds them as, say, text/html.
+    const file = { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size };
+    return this.sayAttached(new Blob([blob], { type: OCTET }), { file }, to);
   }
 
   private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
     if (!this.canSay) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
     const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
-    this.sent.set(id, blob);
     if (this.opts.gm) {
       void this.accept(msg, blob);
       return true;
     }
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return false;
+    this.sent.set(id, blob);
     this.room.send(msg, uuid);
     void this.sendParts(blob, id, uuid);
     return true;
@@ -379,6 +397,66 @@ export class Session {
     return this.media.get(itemId)?.blob;
   }
 
+  /**
+   * Someone clicked "Download" on a file: fetch it and hand it to `deliver` once it is
+   * whole. Kept here rather than in the chat panel, so several downloads can run at once
+   * and one still arrives when the panel is closed while it is fetched. The bytes are let
+   * go once handed over; a second download fetches them again.
+   */
+  fetchFile(itemId: string, deliver: (blob: Blob, name: string) => void): void {
+    const item = this.chat.find((it) => it.id === itemId);
+    if (!item?.file) return;
+    this.downloads.set(itemId, deliver);
+    const have = this.media.get(itemId);
+    if (have?.state === 'ready' && have.blob) return this.handOver(itemId, have.blob);
+    // A fetch that went wrong earlier starts again.
+    if (have && have.state !== 'loading') this.media.delete(itemId);
+    this.openMedia(itemId);
+  }
+
+  private handOver(itemId: string, blob: Blob): void {
+    const deliver = this.downloads.get(itemId);
+    const item = this.chat.find((it) => it.id === itemId);
+    this.downloads.delete(itemId);
+    if (!deliver || !item?.file) return;
+    deliver(blob, item.file.name);
+    // Not on the GM's page when this memory is the only copy (log off, or saving failed).
+    if (!this.opts.gm || item.file.file) {
+      this.forget(itemId);
+      this.emit();
+    }
+  }
+
+  /**
+   * The lightbox closed. On the GM's page a picture saved with the game is let go again:
+   * it is read back from the folder if it is opened once more.
+   */
+  doneWith(itemId: string): void {
+    const item = this.chat.find((it) => it.id === itemId);
+    if (!this.opts.gm || !item || !attached(item)?.file) return;
+    this.forget(itemId);
+    this.emit();
+  }
+
+  /** Lets go of a chat attachment on this page, with its object URL. */
+  private forget(itemId: string): void {
+    const url = this.media.get(itemId)?.url;
+    if (url) URL.revokeObjectURL(url);
+    this.media.delete(itemId);
+  }
+
+  /**
+   * The chat changed: let go of attachments whose message fell off the end (HISTORY), and
+   * of what this page sent once the GM's page has passed the message back.
+   */
+  private tidyMedia(): void {
+    if (this.media.size === 0 && this.sent.size === 0) return;
+    const ids = new Set(this.chat.map((it) => it.id));
+    for (const id of [...this.media.keys()]) if (!ids.has(id)) this.forget(id);
+    const mine = this.opts.id + ':';
+    for (const id of ids) if (id.startsWith(mine)) this.sent.delete(id.slice(mine.length));
+  }
+
   /** Someone opened a picture or downloads a file: fetch it from the GM's page unless it is already here. */
   openMedia(itemId: string): void {
     const have = this.media.get(itemId);
@@ -387,6 +465,7 @@ export class Session {
     const what = item && attached(item);
     if (!item || !what) return;
     // This page sent it: no need to fetch.
+    // (Only between sending and the message coming back from the GM's page.)
     const own = item.from === this.opts.id ? this.sent.get(itemId.slice(this.opts.id.length + 1)) : undefined;
     if (own) return this.haveMedia(itemId, own);
     this.media.set(itemId, { state: 'loading', at: Date.now() });
@@ -422,11 +501,23 @@ export class Session {
   }
 
   private haveMedia(itemId: string, blob: Blob): void {
-    this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
+    const item = this.chat.find((it) => it.id === itemId);
+    if (!item) return;
+    this.forget(itemId);
+    if (item.image) {
+      this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
+    } else {
+      // A file gets no address of this page's origin: it is only ever downloaded.
+      const bytes = blob.type === OCTET ? blob : new Blob([blob], { type: OCTET });
+      this.media.set(itemId, { state: 'ready', blob: bytes });
+      if (this.downloads.has(itemId)) return this.handOver(itemId, bytes);
+    }
     this.emit();
   }
 
   private failMedia(itemId: string, state: 'failed' | 'gone' = 'failed'): void {
+    this.downloads.delete(itemId);
+    this.forget(itemId);
     this.media.set(itemId, { state });
     this.emit();
   }
@@ -441,7 +532,7 @@ export class Session {
       this.uploads.delete(msg.from);
       let blob: Blob;
       try {
-        blob = base64ToBlob(up.parts.join(''), attached(up.msg)!.type);
+        blob = base64ToBlob(up.parts.join(''), up.msg.image ? up.msg.image.type : OCTET);
       } catch {
         return;
       }
@@ -458,10 +549,10 @@ export class Session {
     m.at = Date.now();
     if (m.got < msg.n) return;
     const item = this.chat.find((it) => it.id === msg.id);
-    const type = item && attached(item)?.type;
+    const what = item && attached(item);
     try {
-      if (!type) throw new Error('no such message');
-      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), type));
+      if (!what) throw new Error('no such message');
+      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), item.image ? what.type : OCTET));
     } catch {
       this.failMedia(msg.id);
     }
@@ -525,6 +616,7 @@ export class Session {
       return;
     }
     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
+    let held: (MediaState & { blob: Blob }) | undefined;
     if (msg.roll !== undefined) {
       // A roll never follows "To" (GM, 2026-12-17): /r is for everyone, /br for the GM's
       // eyes. Enforced here as well as in the input, so an old page cannot do otherwise.
@@ -542,33 +634,20 @@ export class Session {
       }
       item.at = Date.now();
     } else if (msg.image && picture) {
-      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4). Without
-      // a log (N3) it is kept in this page's memory only, which serves it to the others.
+      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4).
       const ext = picture.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
-      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${ext}` : undefined;
+      const { file, held: h } = await this.keep(`${diskName(id)}.${ext}`, picture, true);
+      held = h;
       item.image = { ...msg.image, type: picture.type, bytes: picture.size, file };
-      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
-      if (file) {
-        try {
-          await gm.saveMedia?.(file, picture);
-        } catch {
-          /* the picture still reaches everyone now; it just will not survive a reload */
-        }
-      }
       item.at = Date.now();
     } else if (msg.file && picture) {
-      // A file (N4): kept and named like a picture, with the extension of its own name
-      // when that is plain, so the GM can open it from the folder; ".bin" otherwise.
-      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${safeExt(msg.file.name)}` : undefined;
-      item.file = { name: safeFileName(msg.file.name), type: safeType(picture.type || msg.file.type), bytes: picture.size, file };
-      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
-      if (file) {
-        try {
-          await gm.saveMedia?.(file, picture);
-        } catch {
-          /* it still reaches everyone now; it just will not survive a reload */
-        }
-      }
+      // A file (N4): kept like a picture, but always ending in ".bin", so a double-click in
+      // the game folder never runs or opens something a player sent ("map.exe" becomes
+      // "<id>.exe.bin"). The plain extension of its own name stays in front, to tell what it is.
+      const ext = safeExt(msg.file.name);
+      const { file, held: h } = await this.keep(`${diskName(id)}${ext === 'bin' ? '' : `.${ext}`}.bin`, picture, false);
+      held = h;
+      item.file = { name: safeFileName(msg.file.name), type: safeType(msg.file.type), bytes: picture.size, file };
       item.at = Date.now();
     } else {
       item.text = msg.text;
@@ -582,9 +661,32 @@ export class Session {
       if (msg.from !== me && to !== me && gmOn && msg.gmReads) item.gmSees = true;
     }
     this.chat = upsert(this.chat, [item]);
+    if (held) this.media.set(id, held);
+    this.tidyMedia();
     this.log({ type: 'chat', item });
     this.deliver(item);
     this.emit();
+  }
+
+  /**
+   * GM: keep a chat attachment. With the log on it is saved with the game and not held in
+   * memory: it is read back from the folder when someone asks for it. Without a log (N3),
+   * or when saving failed, this page's memory is the only copy, which serves it to the
+   * others. Returns the saved file's name, or what to hold in memory (put in place by
+   * accept() once the message is in the chat, so tidyMedia() of another message that
+   * finishes meanwhile does not drop it).
+   */
+  private async keep(name: string, blob: Blob, picture: boolean): Promise<{ file?: string; held?: MediaState & { blob: Blob } }> {
+    const gm = this.opts.gm;
+    if (this.saveLog && gm?.saveMedia && gm.loadMedia) {
+      try {
+        await gm.saveMedia(name, blob);
+        return { file: name };
+      } catch {
+        /* it still reaches everyone now; it just will not survive a reload */
+      }
+    }
+    return { held: picture ? { state: 'ready', url: URL.createObjectURL(blob), blob } : { state: 'ready', blob } };
   }
 
   /** GM: pass a message on to every admitted page that may see it. */
@@ -835,6 +937,7 @@ export class Session {
       this.emit();
     } else if (msg.t === 'chat') {
       this.chat = upsert(this.chat, msg.items);
+      this.tidyMedia();
       this.emit();
     } else if (msg.t === 'part') {
       this.takePart(msg);

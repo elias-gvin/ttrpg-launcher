@@ -158,13 +158,25 @@ export function Chat({ session, me, watch }: Props) {
       setBusy(false);
     }
   };
+  // A pasted picture goes at once, like a screenshot. Any other pasted file is asked about
+  // first: a paste of copied files is easy to do by mistake, and a file cannot be taken back.
+  const [pasted, setPasted] = useState<File | null>(null);
   const onPaste = (e: React.ClipboardEvent) => {
-    // Any pasted file is sent; a picture first when the clipboard holds several.
     const files = [...e.clipboardData.files];
     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
     if (!file) return;
     e.preventDefault();
-    void sendPicture(file);
+    setNote(undefined);
+    if (isPicture(file)) {
+      setPasted(null);
+      void sendPicture(file);
+    } else setPasted(file);
+  };
+  const sendPasted = () => {
+    const file = pasted;
+    setPasted(null);
+    input.current?.focus();
+    if (file) void sendPicture(file);
   };
   // Dropping a picture anywhere on the chat panel sends it (GM, 2026-12-17). The whole
   // panel is the target: small targets get missed.
@@ -217,20 +229,9 @@ export function Chat({ session, me, watch }: Props) {
   const viewed = viewing ? items.find((it) => it.id === viewing) : undefined;
 
   // A file is fetched from the GM's page on the click, then handed to the browser as a
-  // download once all its pieces are here (N4). Never opened or shown.
-  const [fetching, setFetching] = useState<string | null>(null);
-  const fetched = fetching ? session.mediaOf(fetching) : undefined;
-  useEffect(() => {
-    if (!fetching || fetched?.state === 'loading') return;
-    const it = items.find((x) => x.id === fetching);
-    const blob = session.mediaBlob(fetching);
-    if (fetched?.state === 'ready' && blob && it?.file) download(blob, it.file.name);
-    setFetching(null);
-  }, [fetching, fetched?.state, items, session]);
-  const getFile = (itemId: string) => {
-    session.openMedia(itemId);
-    setFetching(itemId);
-  };
+  // download once all its pieces are here (N4). Never opened or shown. The session keeps
+  // track of it, so several can be fetched at once and closing the panel loses none.
+  const getFile = (itemId: string) => session.fetchFile(itemId, download);
 
   /** The "/" button: open the command list, or close it again. */
   const slash = () => {
@@ -321,12 +322,20 @@ export function Chat({ session, me, watch }: Props) {
             />
             <button className="primary" data-act="chat-send" disabled={!can || !text.trim()}>Send</button>
           </div>
-          {note
+          {pasted
+            ? (
+              <div className="chat-paste" data-chat-paste>
+                <span className="chat-paste-what">Send “{pasted.name || 'file'}” · {sizeText(pasted.size)}?</span>
+                <button type="button" className="primary" data-act="chat-paste-send" disabled={!can || busy} onClick={sendPasted}>Send</button>
+                <button type="button" className="quiet" data-act="chat-paste-cancel" onClick={() => { setPasted(null); input.current?.focus(); }}>Cancel</button>
+              </div>
+            )
+            : note
             ? <div className="chat-note" data-chat-note>{note}</div>
             : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
         </form>
       )}
-      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => setViewing(null)} />}
+      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} />}
     </aside>
   );
 }

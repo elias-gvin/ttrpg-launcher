@@ -68,21 +68,25 @@ export function safeType(type: string): string {
 }
 
 /**
- * A file name that is safe to show and to offer as a download name: no folders, no control
- * or direction-changing characters (which can make "gpj.exe" read as "exe.jpg"), no
- * leading dots, at most MAX_FILE_NAME characters, keeping the extension when shortened.
+ * A file name that is safe to show and to offer as a download name: no folders, no control,
+ * line-separator or direction-changing characters (which can make "gpj.exe" read as
+ * "exe.jpg"), no dots or spaces at either end (Windows drops trailing ones, so "a.exe."
+ * would be saved as "a.exe"), at most MAX_FILE_NAME characters, keeping the extension when
+ * shortened. Applying it twice gives the same name as once: validFile() relies on that.
  */
 export function safeFileName(raw: string): string {
-  let name = raw
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+  const ends = (s: string) => s.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
+  let name = ends(raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .replace(/.*[\\/]/, '')
     .replace(/[<>:"|?*]/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^[.\s]+/, '');
+    .replace(/\s+/g, ' '));
   if (name.length > MAX_FILE_NAME) {
     const ext = /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0] ?? '';
-    name = name.slice(0, MAX_FILE_NAME - ext.length).trimEnd() + ext;
+    let stem = name.slice(0, MAX_FILE_NAME - ext.length);
+    // Do not leave half of a character that takes two UTF-16 units.
+    if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1);
+    name = ends(ends(stem) + ext);
   }
   return name || 'file';
 }

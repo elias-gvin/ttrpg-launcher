@@ -97,6 +97,15 @@ async function table(extra: Partial<Game> = {}) {
   await settle();
   return { gm, a, b, w, ann, bob };
 }
+/** Gives the GM's page a media folder in memory, as GmApp gives it the game folder. */
+function folder(gm: Session): Map<string, Blob> {
+  const saved = new Map<string, Blob>();
+  Object.assign((gm as unknown as { opts: { gm: object } }).opts.gm, {
+    saveMedia: async (f: string, b: Blob) => { saved.set(f, b); },
+    loadMedia: async (f: string) => saved.get(f) ?? null,
+  });
+  return saved;
+}
 const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:${i.roll?.total ?? 'hidden'}`);
 
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
@@ -411,8 +420,7 @@ describe('pictures in the chat', () => {
 
   it('a player sends a picture: everyone gets the message with its preview, the GM keeps the file', async () => {
     const t = await table();
-    const saved = new Map<string, Blob>();
-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
+    const saved = folder(t.gm);
     expect(bytes.length * 4 / 3).toBeGreaterThan(PART_CHARS);
     expect(t.a.sayImage(picture(), meta())).toBe(true);
     await long();
@@ -439,12 +447,53 @@ describe('pictures in the chat', () => {
     await long();
     expect(t.b.mediaOf(id)?.state).toBe('ready');
     expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
-    // The sender and the GM already have it.
-    t.a.openMedia(id);
+    // The GM's page (no folder here) keeps it in memory. The sender let go of its copy
+    // once the message came back, and fetches it like anyone else (review of N4).
     t.gm.openMedia(id);
-    expect(t.a.mediaOf(id)?.state).toBe('ready');
     expect(t.gm.mediaOf(id)?.state).toBe('ready');
     expect(await same(t.gm.mediaOf(id)?.url)).toBe(true);
+    t.a.openMedia(id);
+    expect(t.a.mediaOf(id)?.state).toBe('loading');
+    await long();
+    expect(await same(t.a.mediaOf(id)?.url)).toBe(true);
+  });
+
+  it('with a folder, the GM keeps no copy in memory: it serves and shows the picture from the saved file (review of N4)', async () => {
+    const t = await table();
+    const saved = folder(t.gm);
+    t.a.sayImage(picture(), meta());
+    await long();
+    const id = t.gm.chatView()[0].id;
+    expect(saved.size).toBe(1);
+    expect(t.gm.mediaOf(id)).toBeUndefined();
+    t.b.openMedia(id);
+    await long();
+    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
+    // The GM's own lightbox reads it back from the folder, and lets go when it closes.
+    t.gm.openMedia(id);
+    await long();
+    expect(t.gm.mediaOf(id)?.state).toBe('ready');
+    expect(await same(t.gm.mediaOf(id)?.url)).toBe(true);
+    t.gm.doneWith(id);
+    expect(t.gm.mediaOf(id)).toBeUndefined();
+    // A player's page keeps what it fetched.
+    t.b.doneWith(id);
+    expect(t.b.mediaOf(id)?.state).toBe('ready');
+  });
+
+  it('a save that fails leaves the picture in the GM\'s memory, not named in the log', async () => {
+    const t = await table();
+    Object.assign((t.gm as unknown as { opts: { gm: object } }).opts.gm, {
+      saveMedia: async () => { throw new Error('disk full'); },
+      loadMedia: async () => null,
+    });
+    t.a.sayImage(picture(), meta());
+    await long();
+    const id = t.gm.chatView()[0].id;
+    expect(t.gm.chatView()[0].image?.file).toBeUndefined();
+    t.b.openMedia(id);
+    await long();
+    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
   });
 
   it('a private picture reaches its two people only, and nobody else can fetch it', async () => {
@@ -527,10 +576,9 @@ describe('files in the chat (N4)', () => {
   };
   const long = () => new Promise((r) => setTimeout(r, 150));
 
-  it('a player sends a file: everyone gets a chip, the GM keeps it as media/<id>.<ext> and logs it', async () => {
+  it('a player sends a file: everyone gets a chip, the GM keeps it as media/<id>.<ext>.bin and logs it', async () => {
     const t = await table();
-    const saved = new Map<string, Blob>();
-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
+    const saved = folder(t.gm);
     expect(t.a.sayFile(doc(), 'rules/Map v2.PDF')).toBe(true);
     await long();
     for (const s of [t.gm, t.a, t.b, t.w]) {
@@ -540,7 +588,7 @@ describe('files in the chat (N4)', () => {
     }
     expect([...saved.keys()]).toHaveLength(1);
     const file = [...saved.keys()][0];
-    expect(file).toMatch(/^[A-Za-z0-9_-]+\.pdf$/);
+    expect(file).toMatch(/^[A-Za-z0-9_-]+\.pdf\.bin$/);
     expect(await same(saved.get(file))).toBe(true);
     const logged = log.find((e) => e.type === 'chat') as { item: ChatItem };
     expect(logged.item.file?.file).toBe(file);
@@ -548,11 +596,11 @@ describe('files in the chat (N4)', () => {
 
   it('a file of no known type or extension is kept as .bin and fetched whole on request', async () => {
     const t = await table();
-    const saved: string[] = [];
-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string) => { saved.push(file); };
+    folder(t.gm);
     t.a.sayFile(doc(''), 'notes');
     await long();
-    expect(saved[0]).toMatch(/\.bin$/);
+    expect(t.gm.chatView()[0].file?.file).toMatch(/^[A-Za-z0-9_-]+\.bin$/);
+    expect(t.gm.chatView()[0].file?.file).not.toMatch(/\.bin\.bin$/);
     const item = t.b.chatView()[0];
     expect(item.file?.type).toBe('application/octet-stream');
     t.b.openMedia(item.id);
@@ -594,6 +642,84 @@ describe('files in the chat (N4)', () => {
     expect(await same(t.a.mediaBlob(item.id))).toBe(true);
     expect(saved).toEqual([]);
     expect(log).toEqual([]);
+  });
+
+  it('a file is held as plain bytes with no page address, whatever its sender called it (review of N4)', async () => {
+    const t = await table();
+    const saved = folder(t.gm);
+    t.a.sayFile(doc('text/html'), 'notes.html');
+    await long();
+    const item = t.b.chatView()[0];
+    // The chip still says what the sender's browser called it.
+    expect(item.file?.type).toBe('text/html');
+    expect(item.file?.file).toMatch(/\.html\.bin$/);
+    expect([...saved.values()][0].type).toBe('application/octet-stream');
+    t.b.openMedia(item.id);
+    await long();
+    expect(t.b.mediaOf(item.id)?.state).toBe('ready');
+    expect(t.b.mediaOf(item.id)?.url).toBeUndefined();
+    expect(t.b.mediaBlob(item.id)?.type).toBe('application/octet-stream');
+  });
+
+  it('an extension that could run is saved behind ".bin"', async () => {
+    const t = await table();
+    const saved = folder(t.gm);
+    t.a.sayFile(doc('application/x-msdownload'), 'map.exe');
+    await long();
+    expect([...saved.keys()][0]).toMatch(/^[A-Za-z0-9_-]+\.exe\.bin$/);
+    expect(t.b.chatView()[0].file?.name).toBe('map.exe');
+  });
+
+  it('downloads: several at once, handed over whole, then let go; the GM reads its own from the folder', async () => {
+    const t = await table();
+    folder(t.gm);
+    t.a.sayFile(doc(), 'one.pdf');
+    await long();
+    t.a.sayFile(doc(), 'two.pdf');
+    await long();
+    const [one, two] = t.b.chatView().map((it) => it.id);
+    const got: string[] = [];
+    const blobs: Blob[] = [];
+    const deliver = (blob: Blob, name: string) => { got.push(name); blobs.push(blob); };
+    t.b.fetchFile(one, deliver);
+    t.b.fetchFile(two, deliver);
+    expect(t.b.mediaOf(one)?.state).toBe('loading');
+    expect(t.b.mediaOf(two)?.state).toBe('loading');
+    await long();
+    expect(got.sort()).toEqual(['one.pdf', 'two.pdf']);
+    for (const b of blobs) expect(await same(b)).toBe(true);
+    // Not kept after the download: the chip shows "Download" again.
+    expect(t.b.mediaOf(one)).toBeUndefined();
+    // The GM's page keeps none in memory and reads its own download from the folder.
+    expect(t.gm.mediaOf(one)).toBeUndefined();
+    const gmGot: Blob[] = [];
+    t.gm.fetchFile(one, (b) => gmGot.push(b));
+    await long();
+    expect(gmGot).toHaveLength(1);
+    expect(await same(gmGot[0])).toBe(true);
+  });
+
+  it('log off: a download on the GM\'s page keeps its only copy', async () => {
+    const t = await table({ saveLog: false });
+    t.a.sayFile(doc(), 'one.pdf');
+    await long();
+    const id = t.gm.chatView()[0].id;
+    let n = 0;
+    t.gm.fetchFile(id, () => n++);
+    expect(n).toBe(1);
+    t.b.fetchFile(id, () => n++);
+    await long();
+    expect(n).toBe(2);
+  });
+
+  it('the sender lets go of what it sent once the GM passes the message back', async () => {
+    const t = await table();
+    const sent = (t.a as unknown as { sent: Map<string, Blob> }).sent;
+    t.a.sayFile(doc(), 'one.pdf');
+    expect(sent.size).toBe(1);
+    await long();
+    expect(t.a.chatView()).toHaveLength(1);
+    expect(sent.size).toBe(0);
   });
 
   it('an empty or too large file, or one from a spectator, is not sent', async () => {

@@ -38,6 +38,17 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     return () => ro.disconnect();
   }, []);
 
+  // "Speaker big" animates tiles that move, but not on the first render, when every size
+  // is still 0 and they would fly in from the corner. Once the real places are in the DOM,
+  // reading a size makes the browser take them as the start, and only then are moves animated.
+  const [moving, setMoving] = useState(false);
+  const measured = size.w > 0 && size.h > 0;
+  useLayoutEffect(() => {
+    if (!measured || moving || !box.current) return;
+    void box.current.offsetWidth;
+    setMoving(true);
+  }, [measured, moving]);
+
   const p = plan(layout, !!share, tiles.length, size.w, size.h, share ? aspect : 16 / 9);
 
   if (layout === 'speaker') {
@@ -50,7 +61,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
     return (
       <main className="stage-area">
-        <section className={'stage-inner placed ' + p.mode} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
+        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
           {share && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={rect(at.big)} />}
           {tiles.map((t) => {
             const i = strip.indexOf(t);

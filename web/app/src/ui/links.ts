@@ -25,17 +25,30 @@ function trim(url: string): string {
 }
 const count = (s: string, c: string) => s.split(c).length - 1;
 
-/** A plain http(s) address the browser reads the same way; null for anything else. */
+/**
+ * Characters that change the direction text is shown in: with them a link can show one
+ * address and lead to another ("moc.knab" read backwards), so such text gets no links.
+ */
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+/**
+ * A plain http(s) address the browser reads the same way; null for anything else. Also
+ * null with a user name or password in it: "https://yourbank.com@evil.example/" leads to
+ * evil.example, which is the trick it is used for.
+ */
 function href(url: string): string | null {
+  if (BIDI.test(url)) return null;
   try {
     const u = new URL(url);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u.href : null;
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname && !u.username && !u.password ? u.href : null;
   } catch {
     return null;
   }
 }
 
 export function splitLinks(text: string): TextPiece[] {
+  // Direction marks anywhere in the message can move the shown address around: plain text.
+  if (BIDI.test(text)) return text ? [{ text }] : [];
   const out: TextPiece[] = [];
   let at = 0;
   const plain = (to: number) => {

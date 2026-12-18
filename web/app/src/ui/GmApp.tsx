@@ -103,7 +103,10 @@ export function GmApp() {
       if (live && store) store.log(live.gameId, logName(startedAt), event);
     },
     saveMedia: async (file, blob) => {
-      if (live && store) await store.saveMedia(live.gameId, file, blob);
+      // Throws when nothing was written: the session then keeps the bytes in memory
+      // instead of counting on reading them back from the folder.
+      if (!live || !store || store.readOnly) throw new Error('not saved');
+      await store.saveMedia(live.gameId, file, blob);
     },
     loadMedia: async (file) => (live && store ? store.loadMedia(live.gameId, file) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps

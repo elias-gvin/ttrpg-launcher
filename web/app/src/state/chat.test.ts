@@ -112,6 +112,26 @@ describe('files (N4)', () => {
     expect(safeFileName(name)).toBe(name);
   });
 
+  it('line separators and trailing dots or spaces go too, and a second pass changes nothing (review of N4)', () => {
+    expect(safeFileName('a\u2028b\u2029c.txt')).toBe('abc.txt');
+    expect(safeFileName('run.exe. . ')).toBe('run.exe');
+    expect(safeFileName('notes.txt\u202E.')).toBe('notes.txt');
+    const nasty = [
+      '', ' ', '.', '. .', 'a.', ' . a . ', 'x\u2028', '\u2029.\u2029',
+      '../..\\ .hidden. ', 'evil\u202Egpj.exe', 'a\u00a0\u00a0b. \u3000',
+      'a'.repeat(119) + '.' + '.pdf', 'b'.repeat(118) + ' .' + 'c'.repeat(10),
+      'd'.repeat(119) + '\u{1F600}' + 'e'.repeat(20), ' '.repeat(5) + 'f'.repeat(200) + '. ',
+      'what?<>|*"name:.', 'tab\there\r\nnew.line',
+    ];
+    for (const raw of nasty) {
+      const once = safeFileName(raw);
+      expect(safeFileName(once), JSON.stringify(raw)).toBe(once);
+      expect(once.length).toBeLessThanOrEqual(120);
+      expect(once).not.toMatch(/^[.\s]|[.\s]$|[\u2028\u2029\u202a-\u202e]/);
+      expect(validFile({ name: once, type: 'text/plain', bytes: 1 })).toBe(true);
+    }
+  });
+
   it('saved with a plain extension of its own name, else .bin', () => {
     expect(safeExt('Map.PDF')).toBe('pdf');
     expect(safeExt('archive.tar.gz')).toBe('gz');

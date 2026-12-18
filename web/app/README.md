@@ -91,11 +91,18 @@ while the GM's page is away.
   chat item: name made safe and at most 120 characters, type, size). It is shown as a chip
   "📄 name · size" with a Download button: the click fetches its pieces, then the page hands
   it to the browser as a download (always as `application/octet-stream`). The page never
-  shows or opens it. The GM's page keeps it as `media/<id>.<ext>` (`.bin` without a plain
-  extension), only when the log is on.
+  shows or opens it, and holds it only as plain bytes, with no object URL. The GM's page keeps
+  it as `media/<id>.<ext>.bin` (`<id>.bin` without a plain extension), only when the log is on.
+  A pasted file that is not a picture asks "Send name · size?" first; a pasted picture, the
+  paperclip and a drop send at once.
+- Memory: with the log on, the GM's page keeps no chat picture or file in memory once it is
+  saved, and reads it back from the folder when someone asks for it (or the GM opens it). A
+  player's page lets go of what it sent once the message comes back from the GM, and of a
+  file once it is handed over as a download.
 - Web addresses (http and https) in messages are links that open in a new tab
   (`rel="noopener noreferrer nofollow"`; `src/ui/links.ts`), built as React elements, never
-  as HTML. Trailing punctuation stays outside the link. No previews.
+  as HTML. Trailing punctuation stays outside the link. No previews. No link for an address
+  with a user name or password, nor in a message with direction-changing characters.
 - "To" sends a message, a picture or a file to one person. The GM is not shown private messages
   between players, but they are in the log. With "Show me private messages" on in Game
   settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can

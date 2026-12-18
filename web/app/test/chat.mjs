@@ -370,15 +370,47 @@ try {
     const ms = await until('the download', () => bob.evaluate(() => window.__downloads.length > 0), 20000);
     const got = await bob.evaluate(() => window.__downloads[0]);
     if (got.name !== 'session notes.txt' || got.text !== content) throw new Error('download: ' + JSON.stringify(got));
-    // Kept in the game's folder as media/<id>.txt, and named in the log.
+    // Kept in the game's folder as media/<id>.txt.bin (never runnable by a double-click), and named in the log.
     const media = await gm.evaluate(async () => {
       const out = [];
       async function walk(d, pre) { for await (const [n, h] of d) { if (h.kind === 'directory') await walk(h, pre + n + '/'); else out.push(pre + n); } }
       await walk(await navigator.storage.getDirectory(), '');
-      return out.filter((f) => f.includes('/media/') && f.endsWith('.txt'));
+      return out.filter((f) => f.includes('/media/') && f.endsWith('.txt.bin'));
     });
     if (media.length !== 1) throw new Error('media files: ' + media.join(', '));
     if (!(await logText()).includes('"name":"session notes.txt"')) throw new Error('the file is not in the log');
+    // The GM downloads it too: read back from the folder, not from memory.
+    await gm.evaluate(() => {
+      window.__downloads = [];
+      const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) { const a = this; void fetch(a.href).then((r) => r.text()).then((t) => window.__downloads.push({ name: a.download, text: t })); return; }
+        return orig.call(this);
+      };
+    });
+    await click(gm, '[data-act=chat-file]');
+    await until('the GM\'s download', () => gm.evaluate(() => window.__downloads.length > 0), 20000);
+    if ((await gm.evaluate(() => window.__downloads[0].text)) !== content) throw new Error('the GM\'s download differs');
+    // A pasted file that is not a picture waits for a yes (review of N4).
+    const pasteFile = () => ann.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'.repeat(50)], 'pasted.txt', { type: 'text/plain' }));
+      document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await pasteFile();
+    await until('the question', () => has(ann, '[data-chat-paste]'), 5000);
+    if (!(await text(ann, '[data-chat-paste]')).includes('pasted.txt')) throw new Error('question: ' + await text(ann, '[data-chat-paste]'));
+    await click(ann, '[data-act=chat-paste-cancel]');
+    await sleep(1000);
+    if ((await files(gm)).length !== 1 || await has(ann, '[data-chat-paste]')) throw new Error('a cancelled paste was sent');
+    await pasteFile();
+    await until('the question again', () => has(ann, '[data-chat-paste]'), 5000);
+    await click(ann, '[data-act=chat-paste-send]');
+    await until('the pasted file', async () => (await files(bob)).length === 2, 20000);
+    // An address with a user name in it is not a link: it leads somewhere else than it reads.
+    await say(ann, 'login at https://example.org@example.com/x');
+    await until('Bob sees it', () => shows(bob, 'login at'), 10000);
+    if (await bob.evaluate(() => [...document.querySelectorAll('[data-chat-link]')].some((a) => a.textContent.includes('@')))) throw new Error('a link with a user name');
     return `downloaded in ${ms} ms`;
   });
 
