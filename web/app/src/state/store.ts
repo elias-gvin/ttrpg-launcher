@@ -378,6 +378,25 @@ export class Store {
     }
   }
 
+  /**
+   * "Open folder" (GM, 2026-12-18): the system's file dialog, opened at a person's folder.
+   * A web page cannot start the file manager itself; this dialog is what a page can open,
+   * and it shows the folder as it is on disk. The folder is made if it is not there yet.
+   * Files picked in the dialog are given back, for the caller to add; none when it is closed.
+   */
+  async showFolder(gameId: string, person: string): Promise<File[]> {
+    const dir = (await this.filesDir(gameId, person, true))!;
+    const pick = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
+    if (!pick) throw new Error('This browser cannot open a folder from a page.');
+    try {
+      const picked = await pick({ startIn: dir, multiple: true });
+      return await Promise.all(picked.map((h) => h.getFile()));
+    } catch (e) {
+      if ((e as DOMException).name === 'AbortError') return [];
+      throw e;
+    }
+  }
+
   /** A person's files as the list shows them: plain files with a name the app keeps; folders and other files are left out. */
   async listFiles(gameId: string, person: string): Promise<FileEntry[]> {
     const dir = await this.filesDir(gameId, person, false);

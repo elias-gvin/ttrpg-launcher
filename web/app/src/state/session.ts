@@ -157,6 +157,7 @@ export class Session {
       this.customTheme = customOf(opts.gm.game());
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
+      this.recCall = opts.gm.game()?.recQuality === 'call';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
       this.boardOn = !!opts.board;
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
@@ -206,6 +207,8 @@ export class Session {
 
   /** Room video quality, as the GM set it for this game (N1). */
   quality: Quality = 'auto';
+  /** Recording pages get the call's quality instead of the best (the GM's switch on "Record everything"). */
+  recCall = false;
 
   /**
    * Tell the room what to send: the quality, and which pages record. The roster says who
@@ -213,7 +216,8 @@ export class Session {
    */
   private applyCaps(): void {
     const recorders = new Set<string>();
-    for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
+    // With "same as the call" a recording page is a viewer like any other: counted, and capped like one.
+    if (!this.recCall) for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
     this.room.setCaps(this.quality, recorders);
   }
 
@@ -1390,7 +1394,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
+    if (changed || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -1424,6 +1428,7 @@ export class Session {
     this.customTheme = custom;
     this.bigAvatars = big;
     this.quality = quality ?? 'auto';
+    this.recCall = this.opts.gm.game()?.recQuality === 'call';
     this.applyCaps();
     this.room.send(make<RosterMsg>(this.opts.id, {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
@@ -1434,6 +1439,7 @@ export class Session {
       ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
+      ...(this.recCall ? { recCall: true as const } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
       ...(this.saveLog ? {} : { noLog: true as const }),
     }), uuid);
@@ -1523,6 +1529,7 @@ export class Session {
       this.customTheme = msg.custom;
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
+      this.recCall = msg.recCall === true;
       this.showPrivate = !!msg.showPrivate;
       this.noLog = !!msg.noLog;
       this.roster.clear();

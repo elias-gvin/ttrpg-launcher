@@ -67,6 +67,12 @@ export interface Game {
   /** Room video quality (N1): how much each camera sends to each viewer. Absent: auto. */
   quality?: Exclude<Quality, 'auto'>;
   /**
+   * The picture recording links get (GM, 2026-12-18). Absent: the best every camera can
+   * send, whatever the call quality. 'call': the same as everyone at the table gets, for
+   * when upload is short (every recording link is one more viewer of every camera).
+   */
+  recQuality?: 'call';
+  /**
    * "Save full game log" (N3, GM item 69): false = nothing of a session is written to the
    * folder, no log and no chat pictures. Absent (older game files too) = saved. Read when
    * a session starts; a change during a session counts from the next one.

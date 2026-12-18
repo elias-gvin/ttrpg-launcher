@@ -31,14 +31,14 @@ function LayoutIcon({ id }: { id: LayoutPref }) {
 }
 
 /** Where the faces go: small drawings of the screen (GM, 2026-12-17 and 12-18). */
-export function LayoutPicker(p: { value: LayoutPref; onChange: (l: LayoutPref) => void }) {
+export function LayoutPicker(p: { value: LayoutPref; onChange: (l: LayoutPref) => void; full?: boolean }) {
   return (
     <>
-      <div className="layout-icons" role="radiogroup" aria-label="Layout">
+      <div className={'layout-icons' + (p.full ? ' full' : '')} role="radiogroup" aria-label="Layout">
         {LAYOUTS.map((l) => (
           <button key={l.id} type="button" role="radio" aria-checked={p.value === l.id} className={p.value === l.id ? 'on' : ''} data-layout-pick={l.id} title={l.what} onClick={() => p.onChange(l.id)}>
             <LayoutIcon id={l.id} />
-            <span>{l.short}</span>
+            <span>{p.full ? l.label : l.short}</span>
           </button>
         ))}
       </div>
@@ -177,59 +177,61 @@ export function DeviceSettings(p: DeviceProps) {
   return (
     <>
       <section className="set" data-set="mic">
-        <div className="set-title">🎤 Microphone</div>
-        <select data-set-mic value={p.micId ?? ''} disabled={p.devices.mics.length === 0} onChange={(e) => p.onDevice('mic', e.target.value)}>
-          {p.devices.mics.length === 0 && <option value="">{p.hasMic ? 'Default microphone' : 'No microphone'}</option>}
-          {p.devices.mics.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
-        </select>
-        <div className="set-row">
-          <span className="set-label grow">Level{p.check ? (p.check.on ? ' · speak now' : '') : !p.micOn && p.hasMic ? ' · your microphone is off' : ''}</span>
-          {p.check && <button type="button" className="set-step" data-act="check-level" onClick={p.check.toggle}>{p.check.on ? 'Stop' : 'Check level'}</button>}
-        </div>
-        {/* One bar (GM, 2026-12-17: "why two sliders?"): the level, and on the same scale the handle of the threshold. */}
-        <div className={'gate-bar' + (manual ? ' manual' : '')}>
-          <div className={'meter big' + (manual && shown < p.gate! ? ' closed' : '')} data-set-level>
-            <div style={{ width: `${Math.round(shown * 100)}%` }} />
-          </div>
-          {manual && (
-            <input
-              type="range"
-              className="gate-mark"
-              data-set-gate-level
-              min={0}
-              max={100}
-              value={Math.round(p.gate! * 100)}
-              onChange={(e) => p.onGate(Math.min(80, Math.max(1, Number(e.target.value))) / 100)}
-              aria-label="Sensitivity threshold"
-              title="Drag: sound quieter than this is not sent"
-            />
-          )}
-        </div>
-        {p.check?.problem && <div className="small warn-text">{p.check.problem}</div>}
+        <div className="set-title">Microphone</div>
         <label className="set-row">
-          <span className="set-label grow">Sensitivity</span>
-          <select data-set-gate value={manual ? 'hand' : 'auto'} disabled={!p.hasMic} onChange={(e) => p.onGate(e.target.value === 'hand' ? DEFAULT_GATE : undefined)}>
-            <option value="auto">Auto</option>
-            <option value="hand">Set by hand</option>
+          <span className="set-label grow">Device</span>
+          <select data-set-mic value={p.micId ?? ''} disabled={p.devices.mics.length === 0} onChange={(e) => p.onDevice('mic', e.target.value)}>
+            {p.devices.mics.length === 0 && <option value="">{p.hasMic ? 'Default microphone' : 'No microphone'}</option>}
+            {p.devices.mics.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
           </select>
         </label>
-        {manual ? (
-          <div className="faint small">Drag the handle on the bar above: sound quieter than it is not sent. Speak normally and put it just under where your voice reaches; the bar turns grey while nothing is sent.</div>
-        ) : (
-          <div className="faint small">Auto: the browser decides what is voice and what is noise. Set it by hand if a fan or a keyboard gets through.</div>
-        )}
-        <label className="set-check">
-          <input type="checkbox" data-set-cleanup checked={p.cleanup} disabled={!p.hasMic} onChange={(e) => p.onCleanup(e.target.checked)} />
-          <span>Voice cleanup<span className="faint small"> · noise suppression, echo cancelling, automatic volume. Turn off for music or a studio microphone.</span></span>
+        {/* One row, one bar (GM, 2026-12-17: "why two sliders?"): the level, and on the same scale the handle of the threshold. */}
+        <div className="set-row">
+          <span className="set-label grow">
+            Mic sensitivity
+            <span className="faint"> · {p.check ? (p.check.on ? 'speak now' : 'press Check to see your level') : !p.micOn && p.hasMic ? 'your microphone is off' : manual ? 'sounds below the mark are not sent' : 'the browser decides what is voice'}</span>
+          </span>
+          <div className={'gate-bar' + (manual ? ' manual' : '')}>
+            <div className={'meter big' + (manual && shown < p.gate! ? ' closed' : '')} data-set-level>
+              <div style={{ width: `${Math.round(shown * 100)}%` }} />
+            </div>
+            {manual && (
+              <input
+                type="range"
+                className="gate-mark"
+                data-set-gate-level
+                min={0}
+                max={100}
+                value={Math.round(p.gate! * 100)}
+                onChange={(e) => p.onGate(Math.min(80, Math.max(1, Number(e.target.value))) / 100)}
+                aria-label="Sensitivity threshold"
+                title="Drag: sound quieter than this is not sent"
+              />
+            )}
+          </div>
+          <select data-set-gate aria-label="Mic sensitivity" value={manual ? 'hand' : 'auto'} disabled={!p.hasMic} onChange={(e) => p.onGate(e.target.value === 'hand' ? DEFAULT_GATE : undefined)}>
+            <option value="auto">Auto</option>
+            <option value="hand">By hand</option>
+          </select>
+          {p.check && <button type="button" className="set-step" data-act="check-level" onClick={p.check.toggle}>{p.check.on ? 'Stop' : 'Check'}</button>}
+        </div>
+        {p.check?.problem && <div className="small warn-text">{p.check.problem}</div>}
+        {manual && <div className="faint small">Speak normally and drag the mark just under where your voice reaches; the bar turns grey while nothing is sent.</div>}
+        <label className="set-row">
+          <span className="set-label grow">Noise suppression and echo cancelling<span className="faint"> · turn off for music or a studio microphone</span></span>
+          <input type="checkbox" className="toggle" data-set-cleanup checked={p.cleanup} disabled={!p.hasMic} onChange={(e) => p.onCleanup(e.target.checked)} />
         </label>
       </section>
 
       <section className="set" data-set="cam">
-        <div className="set-title">📷 Camera</div>
-        <select data-set-cam value={p.camId ?? ''} disabled={p.devices.cameras.length === 0} onChange={(e) => p.onDevice('cam', e.target.value)}>
-          {p.devices.cameras.length === 0 && <option value="">{p.hasCam ? 'Default camera' : 'No camera'}</option>}
-          {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
-        </select>
+        <div className="set-title">Camera</div>
+        <label className="set-row">
+          <span className="set-label grow">Device</span>
+          <select data-set-cam value={p.camId ?? ''} disabled={p.devices.cameras.length === 0} onChange={(e) => p.onDevice('cam', e.target.value)}>
+            {p.devices.cameras.length === 0 && <option value="">{p.hasCam ? 'Default camera' : 'No camera'}</option>}
+            {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
+          </select>
+        </label>
         <div className="faint small">{p.camNote ?? 'Your own tile shows what the others see.'}</div>
       </section>
 
@@ -242,18 +244,22 @@ export function DeviceSettings(p: DeviceProps) {
 export function SoundSettings(p: { speakers: MediaDeviceInfo[]; speakerId?: string; onSpeaker: (deviceId: string) => void; note?: string }) {
   return (
     <section className="set" data-set="sound">
-      <div className="set-title">🔊 Sound</div>
-      {canPickSpeakers && p.speakers.length > 0 ? (
-        <select data-set-speaker value={p.speakerId ?? p.speakers[0]?.deviceId ?? ''} onChange={(e) => p.onSpeaker(e.target.value)}>
-          {p.speakers.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Speakers ${i + 1}`}</option>)}
-        </select>
-      ) : (
-        <div className="faint small">Sound plays through the computer's usual speakers{canPickSpeakers ? '' : '; this browser cannot choose others'}.</div>
-      )}
+      <div className="set-title">Sound</div>
+      <label className="set-row">
+        <span className="set-label grow">Speakers</span>
+        {canPickSpeakers && p.speakers.length > 0 ? (
+          <select data-set-speaker value={p.speakerId ?? p.speakers[0]?.deviceId ?? ''} onChange={(e) => p.onSpeaker(e.target.value)}>
+            {p.speakers.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Speakers ${i + 1}`}</option>)}
+          </select>
+        ) : (
+          <span className="faint small">the computer's usual ones{canPickSpeakers ? '' : '; this browser cannot choose others'}</span>
+        )}
+      </label>
       <div className="set-row">
-        <button type="button" className="small-btn" data-act="test-sound" onClick={() => void playTestSound(p.speakerId)}>▶ Play a test sound</button>
-        <span className="faint small grow">{p.note ?? "Each person's volume is in the ⋮ menu on their tile."}</span>
+        <span className="set-label grow">Check that you hear the table</span>
+        <button type="button" className="set-step" data-act="test-sound" onClick={() => void playTestSound(p.speakerId)}>Test sound</button>
       </div>
+      <div className="faint small">{p.note ?? "Each person's volume is in the ⋮ menu on their tile."}</div>
     </section>
   );
 }

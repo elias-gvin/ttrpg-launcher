@@ -134,8 +134,9 @@ try {
     await fill(gm, '[data-section=new-game] input', GAME);
     await submit(gm, '[data-section=new-game] input');
     await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
-    const storage = await text(gm, '[data-section=storage]');
-    if (!storage.includes('format v1')) throw new Error('storage row says: ' + storage);
+    // The format number is in the tooltip of the workspace's Change… button (second pass of the Game settings page).
+    const storage = await attr(gm, '[data-section=storage] .ws-btn', 'title');
+    if (!storage?.includes('format v1')) throw new Error('storage row says: ' + storage);
   }, { needed: true });
 
   await check('adding two players gives each their own link', async () => {

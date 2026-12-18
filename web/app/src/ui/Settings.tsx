@@ -96,7 +96,7 @@ export function Settings(p: SettingsProps) {
                 <button className="quiet" data-act="set-avatar" onClick={async () => {
                   const next = await pickAvatar();
                   if (next) p.onProfile(p.name, next);
-                }}>{p.avatar ? 'Change…' : 'Choose…'}</button>
+                }}>{p.avatar ? '⬆ Change image' : '⬆ Upload image'}</button>
                 {p.avatar && <button className="quiet dimmed" data-act="set-avatar-remove" onClick={() => p.onProfile(p.name, undefined)}>Remove</button>}
               </div>
               <div className="faint small">
@@ -130,12 +130,12 @@ export function Settings(p: SettingsProps) {
         )}
 
         <section className="set" data-set="layout">
-          <div className="set-title">🪟 Layout</div>
+          <div className="set-title">Layout</div>
           <LayoutPicker value={p.layout} onChange={p.onLayout} />
         </section>
 
         <section className="set" data-set="look">
-          <div className="set-title">🎨 Appearance</div>
+          <div className="set-title">Appearance</div>
           {/* Preview cards and ready accent colours (GM, 2026-12-18); the same pickers as on the GM's Game settings. */}
           <ThemePicker value={p.theme} onChange={p.onTheme} locked={!!p.enforcedTheme} />
           {p.enforcedTheme ? (

@@ -63,6 +63,8 @@ export interface RosterMsg extends Base {
   big?: boolean;
   /** Room video quality the GM set; absent: auto. */
   quality?: Exclude<Quality, 'auto'>;
+  /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
+  recCall?: true;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
   /** This session writes no log (the GM's "Save full game log" was off when it started, N3). */
@@ -208,6 +210,7 @@ export function parse(data: unknown): Parsed {
       if (d.showPrivate !== true) delete d.showPrivate;
       if (d.noLog !== true) delete d.noLog;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+      if (d.recCall !== true) delete d.recCall;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;
       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;

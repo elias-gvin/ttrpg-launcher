@@ -595,6 +595,43 @@ Checks changed with it: in `test/share.mjs` the theme checks tick the new checkb
 
 The GM asked: "are you pushing plain png's? At least using git large files?" and chose LFS. Until now the screenshots of the mockups were committed as plain PNG files, which was Claude's choice and nobody asked for it. From this commit on, png, jpg, jpeg, gif and webp files are stored through Git LFS (rule in .gitattributes at the repo root). Why: a picture cannot be diffed, and every changed version stays in history at full size, so plain pictures make every clone heavier for ever; with LFS a clone holds small pointers and fetches only the pictures of the commit it checks out. The pictures already in history stay there as they are: taking them out would mean rewriting history and a force push, which the GM's git rule forbids, and at this size it is not worth it. Each machine needs git-lfs installed and "git lfs install" run once.
 
+#### The built Game settings did not match the board (GM, 2026-12-18 11:58)
+
+The GM tried the build on his other machine: "a lot of things in settings are not same as on canvas". He is right, and the cause is Claude's: the page was built from the written plan above, not with the version 12 board open beside the code, so every place where the plan was shorter than the board drifted towards the old page.
+
+Rule taken from it (Claude's, for all later builds from a board): the board is the specification. Build with the board's file open, keep its order, wording and row shapes, and before handing over compare the built page with the board block by block. Where the app cannot do what the board shows, say so in the hand-over instead of quietly replacing it.
+
+Differences found and fixed in the second pass:
+
+| Place | Board | First build | Fix |
+|---|---|---|---|
+| Top bar | Game name as the drop-down at the left, "GM" tag, status ("Not started" / "Session is on"), session buttons, in one bar | A "Game settings · name" title inside the sheet | Bar as on the board |
+| Workspace line | "Change…", hint "Another folder shows its own games" | "Change folder…", no hint | Wording as on the board |
+| People | Round initials on each row; "no link needed" on the GM's row; block "ANYONE WITH THE LINK"; replace link behind ⋮ | No initials; visible "Replace link" buttons | As on the board |
+| You | "⬆ Upload image", Remove | "Choose…" | As on the board |
+| Mic, camera and sound | One card of rows, label left and control right, under small heads MICROPHONE, CAMERA, SOUND; a switch for noise suppression | Three boxed blocks in two columns | Rows; the players' panel uses the same rows |
+| Layout and appearance | Rows: Layout, Theme, Accent colour, Interface size, then the two GM-only checkboxes | Boxed blocks in two columns | Rows in the board's order |
+| Call quality | Row "Overall bitrate" with the four choices | Buttons without the row | As on the board |
+| Streaming and recording | The link shown beside Copy; "Separate streams · N" opens one row per stream; head "KEPT ON DISK" | The old builder with a drop-down; no link shown | List of streams (the screen, faces, sound, one per person); the builder stays below the list as "Any other combination" |
+| The whole game | Three buttons | Three rows with an inline name field | Three buttons; Rename opens a small field |
+| Report a problem | Under the left list | At the bottom of the sheet | Under the left list |
+
+Still not as on the board, on purpose, because the app cannot do it yet: "Open folder", "Drop files here" and "Open logs folder" (a web page cannot open the file manager; dropping into a player's folder changes item 77), the quality drop-down on each recording link (recording links always get the best picture today), and the running time beside "Session is on". The "Speaker" layout is kept as a fifth drawing because the app has it and the board predates it.
+
+#### Putting files into a person's folder from the sheet (GM, 2026-12-18 12:00)
+
+The GM, on the files part of the built sheet: "doesn't allow to open dir and to put my own files". The board had "Drop files here" and "Open folder" under each person; the first build left both out and only listed names.
+
+Decision taken from his words: the GM can add files to his own folder and to any player's folder from the Game settings sheet, by dropping them onto the unfolded list or with "Add files…". This replaces the part of item 77 that said the GM changes a player's files only through the file manager. Why it is safe to allow: adding never replaces anything (a file whose name is taken is saved under the next free name, "sheet 2.md"), the same rules as at the table apply (a player's folder takes notes and pictures, the GM's also boards and music; the same size limits; at most 100 files), and the GM could always do the same with the file manager, only slower. Opening, editing, renaming and deleting stay where they were: each person at the table, the GM with the file manager for players' files.
+
+"Open folder" (GM, 12:03, on Claude's "a web page cannot do it": "Srsly? other websites do that. Why can't you?"). He is right that the first answer was too absolute. What a page can do, and what other sites do, is open the system's file dialog at a folder of its choosing; what no page can do is start the file manager (Dolphin, Finder) as its own window. So "Open folder" is built as that dialog, opened at the person's folder: the GM sees the folder as it is on disk, and files he picks there from another place are added to the folder (files already in it are left alone). The path inside the workspace is shown beside it with "Copy path". A file manager window of its own still needs the local helper; noted for when that helper exists.
+
+#### Notes from the GM on the second pass (2026-12-18 12:09 to 12:11)
+
+- **Many files under a person.** The GM: "if there too many files, shouldn't show all of them. It's ok to put ... or smth". Built: the unfolded list shows the six files changed last, then "… N more", which opens the rest. Why the newest and not the first by name: the file just added or just edited is the one most likely looked for, and the board also showed a few chips and "N more".
+- **Quality per recording stream** (open, not decided). The GM asked: "do we need quality settings for each stream?" and "how vdo ninja does it?". Claude's answer: not as a drop-down on every row. Recording links get the best picture today; a per-stream setting would only turn a stream down, and the one reason for that is upload (the room is a mesh, every recording link is one more viewer for each camera). VDO.Ninja keeps quality in the link itself (`videobitrate` on a solo link, `totalscenebitrate` on a scene link) with a sharp default and no control in the director's panel. Suggested, if ever needed: one choice "Picture: best / lighter" in the link builder, or one switch for all recording links. Waiting for the GM's word.
+- **A switch for the recording picture** (GM, 12:12: "I'd probably have some switch anyway. Especially, for the Record everything"). Built: on the "Record everything" card, "Best" or "Same as the call". Best (as before, the default): recording links get the sharpest picture every camera can send, whatever the call quality. Same as the call: a recording link is treated like any other viewer, counted in the budget and capped like one, which is lighter on everyone's upload. Why one switch for all recording links and not one per link: the pages that send the video know a viewer only as "a recording page", so they cannot give two recording links different pictures without the link's own choice travelling through the GM's page to everyone; one switch covers the case that matters (short upload) with a small change, and a per-link choice can still be added later. It is a setting of the game (`recQuality`), sent to every page with the roster (`recCall`); an older page ignores it and keeps sending the best.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
