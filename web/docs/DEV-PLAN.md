@@ -375,6 +375,178 @@ Claude's critique, told to the GM:
 
 VERDICT (the GM, 09:14): "закоммить, запуш. Но мне не нравится. Наверное, вернёмся к разным страницам. Только вот надо будет погруппировать по-другому всё". So: the one-page version is kept in the repo as a tried and REJECTED option (he did not say why); the direction is back to separate pages (the menu version), but with everything GROUPED DIFFERENTLY. The new grouping is not decided yet.
 
+The GM's doubt, 09:16: "вот сложно блядь. Пересекается много вещей" (it is hard; many things overlap). Claude's reading, told to him, NOT decided: there are two axes. WHO (the GM, a player, a guest, a spectator, the whole table) and WHAT (join link, recording alone, files, settings). Any grouping cuts along one axis and scatters the other: the one-page version cut by WHO, the menu version by WHAT. Proposal: pages by WHAT, and inside each page the same list of people in the same order ("a page is a kind of thing, a row is a person"); Links, Recording and Files then look alike, while Table and Rules are settings without people. Every cell of the who-by-what grid lives in exactly one place (consistency principle).
+
+The GM, 09:17: "давай" (draw it). Drawn on the canvas as "Game settings by kind" (files `V4ByKind.dc.html` plus `V4Rec`, `V4Files`, `V4Table`, `V4Rules`, one frame per page). Claude's proposal, awaiting his reaction:
+
+| Part | Why |
+|---|---|
+| Strip on top: games as tabs (the open game's ▾ holds rename and remove), + New game, folder for all games | His ask of 09:09: games and folders on top, apart from this game. |
+| Menu in two groups: "PEOPLE · one row per person" (People and links, Recording, Files) and "THE GAME · same for everyone" (Table, Rules) | The two axes made visible: three pages share one list of people in one order; two pages have no people at all. |
+| People and links: You, the players, then guest and spectator; rename, new link and remove under ⋮; Reset all links at the bottom | "Who is in the game and how they get in" is one question. The GM's own name and picture are edited from his own row, so there is no separate "You" page. |
+| Recording: the whole table (as players see it / only what is shown / only the music), then one link per person | Every recording link in one place; a person's own stream is found by their row, the same row as on the other pages. |
+| Files: one row per person with their files, a drop area and Open folder; the GM's row first | His ask of 09:02, now in the same shape for everyone. |
+| Table and Rules unchanged from the menu version | He liked those. |
+
+The GM, 09:26, on this by-kind version: "Looks better, but still off" (what is off: not said; asked, with four guesses: one table of people by things instead of three pages, group names, the side panel or top strip, or the look itself).
+
+The GM, 09:28, what is off (his words, translated): "the grouping seems not quite right. Plus some things technically fall into several categories. Appearance is at once the game master's personal setting and a table setting. The 'Rules' group feels too unnatural. Bitrate quality in the table settings is ok, but the table settings look more about gameplay and visuals than about the technical part." And: "in short, everything seems right, yet everything is not right".
+
+Claude's reading (NOT decided): the by-kind pages were still cut by OWNER (people / the game), while he looks for a setting by its SUBJECT. Proposal sent 09:29, to be drawn as a fifth version:
+
+| Page | Holds | Reason |
+|---|---|---|
+| People | you, players, guest, spectator; links and files of each | One row per person stays, he liked that part. |
+| Look | theme, accent, big pictures; "same theme for everyone" is a checkbox NEXT to his own theme | Answers "appearance is both personal and a table setting": one control, one place, with a for-everyone switch. Consistency: the GM's control is the player's control plus one checkbox. |
+| Chat and log | who sees private messages, keep the log | "Rules" was unnatural; this name was fine in the liked menu version. |
+| Technical | video quality, recording links and their quality, the folder | He reads bitrate as technical; "Table" mixed it with visuals. |
+| Games | stay on top | Unchanged. |
+
+Rule for overlaps: a setting lives where its result is seen; "for everyone" is a switch beside it, never a second page.
+
+The GM, 09:28: "do not delete the previous versions, make new ones" (standing rule for the canvas: every try stays, a new try is a new row).
+
+Drawn 09:31 as the fifth version, "Game settings by subject" (canvas row y=12700; mockups/V5BySubject.dc.html plus V5Files, V5Look, V5Chat, V5Tech; pictures game-settings-v5-by-subject-*.png). As drawn: People has a Links / Files switch at its title instead of two menu entries; Look shows the theme cards always, with the for-everyone checkbox under them and "big pictures" below as being tried; Technical holds video quality, the three whole-table recording links, one recording chip per person, and the game's folder. Awaiting his reaction.
+
+The GM, 09:38, HIS OWN grouping (translated; this replaces Claude's by-subject guess):
+
+- "Streaming and recording": a tab with the overall bitrate, links to every individual stream, the "save the full log" checkbox, and settings for each of the links.
+- "People": the list of players.
+- "Appearance": where the GM changes his picture, name and so on; the theme; the big-picture setting.
+- "Chat and log settings go away" (as a page).
+- "Where to put Files, I don't know."
+
+Claude's reading of why this cut works (his reasons were not given): each page is a moment of use. People = inviting. Appearance = how I and the table look. Streaming and recording = everything that leaves the table as a stream or a file, which is why the log sits with recording: both are "what is kept from the game".
+
+Open after his message, Claude's proposals drawn in the sixth version (NOT decided):
+| Question | Drawn as | Reason |
+|---|---|---|
+| Files | Own menu entry, same rows of people as People | He liked the folder-style Files page; files are prepared apart from inviting; the table has a Files panel of the same name (consistency). Alternative: a switch inside People, as in the fifth version. |
+| "Show me private messages between players" (lost its page) | On People, under the list | It is about what passes between the people; it is not recording. |
+| Settings per link | A quality choice on each recording row | His words "settings for each of the links"; what else a link needs is open. |
+
+Drawn 09:40 as the sixth version (canvas row y=14000; mockups/V6HisGroups.dc.html plus V6Files, V6Look, V6Stream; picture game-settings-v6-gm-grouping.png). Menu: People, Files, Appearance, Streaming and recording. Streaming and recording lists eight streams as equal rows (table as players see it, only what is shown, only the music, then one per person), each with its own quality choice and Copy link; the log checkbox sits under them as "kept on disk". Awaiting his reaction.
+
+The GM, 09:54: "what to do with mic and video setup for GM? Where?" (the sixth version has no place for them).
+
+Claude's answer (NOT decided, awaiting his choice):
+| Option | What | For | Against |
+|---|---|---|---|
+| A (recommended) | Stay only in the gear panel at the table, the players' panel. Next to Start session a "Check mic and camera" button opens that same panel with preview and level. | Mic, camera, speakers are "this device" in the four accepted groups, not per game. One home, no setting in two places (his dislike). Same check as the players' join screen (consistency). | One more button in the top bar. |
+| B | A fifth menu entry "Mic and camera", marked "this device, all games". | Easy to find while preparing. | A device setting inside a per-game page; looks per game. |
+
+The GM, 09:56, a doubt about the whole exercise: "You see - each categorization is shit."
+
+Claude's reply (NOT decided): he is right for any version. A setting has several properties (whose it is, what it is about, when it is touched) and a menu sorts by one, so every grouping leaves awkward items; six tries hit the same wall. What lowers the cost: about twenty settings, four pages, most touched once per game. Proposed way out: stop looking for the correct taxonomy and judge by USE. Take his five most frequent tasks (examples offered: invite a player, copy the OBS links, change his picture, check the mic, drop a file for someone); the version where each is obvious on the first try wins; awkward leftovers get a link from where he would look first. By that test Claude rates his own grouping (sixth version) best so far. Asked for his real top five.
+
+The GM, 09:59: "draw one more sub-option, where files and ppl combined". Drawn as V6bPeopleFiles (canvas, same row as the sixth version; mockups/V6bPeopleFiles.dc.html): menu People, Appearance, Streaming and recording; each person's row holds status, their files, a drop area, Open folder and Copy link. Claude's note on the trade (not his words): one page fewer and "everything about Ivan" in one row, at the price of denser rows and less room to preview files than the separate Files page.
+
+The GM, 10:05, a new idea (his words, partly translated), to be drawn as a SEPARATE version:
+
+- "Maybe some categories like: Game and People (people, files, some game settings); GM and Appearance; Streaming and Recording."
+- "Add the ability to unfold and fold some options that are needed rarely. For example the list of files of the players and the game master. Or in streaming and recording, all these individual links. 90% of the time I will use only the common link, which records everything and which I can easily paste into OBS."
+
+REASON he gave: frequency of use. The common recording link is the 90% case, so it must be in front; the rest may hide. This is the first time he states a rule that decides placement (how often), where the earlier tries argued about kinds.
+
+Drawn as the seventh version (canvas row y=15300; mockups/V7Folding.dc.html plus V7Look, V7Stream, V7StreamOpen; picture game-settings-v7-folding.png). As drawn, Claude's choices marked:
+| Part | Drawn as | Reason |
+|---|---|---|
+| Game and people | People rows with Copy link; each row has a "Files · N" fold that opens that person's files, drop area and Open folder below the row; guest and spectator links; "show me private messages" as the game setting | His list; files fold per person (Claude's choice: per row, so one person's files open without a wall of chips). |
+| GM and appearance | His name and picture, theme with the for-everyone switch, big pictures | His list. |
+| Streaming and recording | Overall bitrate; ONE big "Record everything" card with the link shown, quality and Copy link; a fold "Separate streams · 7" holding only-what-is-shown, only-music and one per person; the log checkbox | His 90% rule. |
+| Which game settings go to "Game and people" | Only the private-messages switch so far | He said "some game settings" without naming them; open. |
+
+The GM, 10:05, asked for critique of this grouping before drawing. Claude's critique (his answer pending):
+1. "Game and People" can become the junk drawer: "some game settings" is the same hole "Table" and "Rules" were. Proposed rule: only people, their files, and what concerns the game as a whole (its name, remove game, reset links).
+2. Overall bitrate under Streaming and recording is arguable: it is call quality for players, not recording; a GM who does not record would not look there. Weak objection, the word Streaming tolerates it.
+3. "GM and Appearance" joins two addressees: name and picture are about him, enforced theme and big pictures are about the table. Liveable. Alternative: he is the first row in the people list like players, the page stays "Appearance".
+4. Mic and camera are still homeless: keep the check button by Start session.
+5. Folding is right and his reason is the strongest so far: frequency decides placement. Condition: a folded part must show a summary ("Files · 3", "7 more links") or hidden things get forgotten.
+Overall rated by Claude as the best of the tries: three pages, the main action of each visible at once.
+
+The GM, 10:11, on the seventh version: "Oh. This I already like better." (LIKED so far the most; the folds and the three categories stay as the base.)
+
+Then "a twist, one more version" (his words, translated): take the last version and join it into ONE big sheet of settings. Keep the categorisation on the left; a click throws you to the right place, "maybe even unfolds folded settings". Categories: "not 3, but as many as needed", so several categories may lead to the same section. His example: "Players" leads to the players section; "Files" leads to the same players section but with the files unfolded.
+
+Claude's reading of why this may resolve the morning's problem (his reasons were not given): the sheet has ONE home per setting (consistency), while the left list stops being a taxonomy and becomes a list of SHORTCUTS, named by what he wants to do. A thing with two natures (appearance: mine and the table's) simply gets two shortcuts to one place, so "each categorization is shit" no longer bites. Difference from the rejected one-page version (third try): that one showed everything open at once; here rare parts are folded and the left list is the way in.
+
+Drawn as the eighth version (canvas row y=16600; mockups/V8OneSheet.dc.html plus V8Files; picture game-settings-v8-one-sheet.png). Claude's choices, open:
+| Part | Drawn as | Reason |
+|---|---|---|
+| Sections on the sheet | People, You and the look, Streaming and recording, The whole game | The seventh version's pages in the same order, plus the whole-game actions as their own short section. |
+| Shortcuts on the left | Players; Files; Guest and spectator links; Your name and picture; Theme; Record to OBS; Separate streams; Video quality; Game log; Rename, reset, remove | Named by task. "Files" and "Separate streams" unfold their part, as he asked. |
+| Feedback after a click | The target section gets an accent outline | So the jump is visible even when the section was already on screen. |
+
+He asked "what do you think?". Claude's opinion: the strongest move of the morning (one home per setting, the left list as shortcuts, continues his frequency rule, fits consistency). Risks named: it is a relative of the rejected one-page version, so if it still feels like a wall, too little is folded; shortcuts multiply easily (keep to about ten, name by verb or thing); the jump must be visible; "Files" unfolds everyone's files at once, long for big tables, fine for five people.
+
+#### The games strip at the top: back to a drop-down? (GM, 2026-12-18 10:22)
+
+The GM's doubt, in his words: "По поводу этого списка игр слева сверху. Что если их станет слишком много? Может вернуть выпадающий список?"
+
+Claude's answer (a recommendation, NOT decided; nothing drawn yet):
+
+| Point | Reason |
+|---|---|
+| Return to a drop-down at the game name | A strip of tabs works up to four or five games; beyond that it wraps or scrolls and the game has to be searched by eye |
+| | The GM's own frequency rule (10:05): switching games is rare, yet the strip takes a whole row in the most visible place all the time |
+| | Consistency: version 2 (liked) already had the game name with an arrow as the picker; same action, same place |
+| Inside the list: games (recent first), then "+ New game", then "Folder for all games" with Change and Open folder | The top strip disappears and the sheet gets one row shorter |
+| More than about ten games: a search field appears in the list | Nothing else changes, so the control scales without a redesign |
+| Cost | The folder for all games sits one click deeper; acceptable because it is set once |
+
+Claude offered to draw it as version 9 on top of version 8; waiting for his word.
+
+#### The folder is the workspace, apart from the game list (GM, 2026-12-18 10:23, DECIDED)
+
+The GM, in his words: "Фолдер - должен быть отдельно. Это общий воркспейс. Который я могу сменить (и тогда и список игр сменится)".
+
+| Decision | Reason |
+|---|---|
+| The folder for all games is NOT a row inside the games drop-down (Claude's 10:22 proposal is withdrawn on this point) | The folder is the workspace and stands one level ABOVE the games: changing it changes the list of games. Putting the parent inside the child's list hides that order. Same thought as his earlier "STORAGE FOLDER should be on level higher - above any games" |
+| Order on the page: workspace line on top (path, Change, Open folder), then the game with its drop-down, which lists the games of that workspace | The page reads top-down as workspace, game, settings of the game |
+| The drop-down for games stays (his 10:22 doubt about many games) | The strip does not scale; see the section above |
+
+To be drawn as version 9 (V8 with the top changed).
+
+#### Call quality gets its own section; the GM's mic, camera and headphones join the sheet (GM, 2026-12-18 10:27)
+
+The GM, in his words: "Overall bitrate -> мне кажется, должно иметь отдельную категорию. А Мастеру можно добавить настройки микрофона, наушников, камеры - теперь почти безболезненно в такой конфигурации настроек".
+
+| Point | Reason |
+|---|---|
+| "Overall bitrate" leaves Streaming and recording and becomes its own section "Call quality", with its own shortcut | His feeling. It also answers Claude's 10:05 critique point: the bitrate of the live call is not about what leaves the table as a recording, so it sat in a section by neighbourhood only |
+| The GM's microphone, camera and headphones get a section on the sheet ("Mic, camera and sound") with three shortcuts | His reason: in the one-sheet layout a new section costs almost nothing, no menu has to be regrouped. This answers the open question of 09:54 (where the GM's mic and video setup goes): on the sheet, as a section |
+| Claude's note, NOT decided: these three are settings of THIS DEVICE, the same in every game and in every workspace, while the rest of the sheet belongs to one game. The section says so in its subtitle | Otherwise the sheet silently mixes two scopes (item 60: "this device" vs "the game") |
+| Claude's note, NOT decided: the same values also live in the gear panel at the table (as name and picture already do). One set of values shown in two places, not two settings | The GM dislikes settings in two places; here it is the same setting reachable before the session (sheet) and during it (gear) |
+
+Drawn as version 10 (version 9 with these two changes). Section order on the sheet: People, You and the look, Mic camera and sound, Call quality, Streaming and recording, The whole game.
+
+#### The GM's own settings must look like the players' settings (GM, 2026-12-18 10:30)
+
+The GM on version 10, in his words: "Не, гм пикчур, нейм, камера и проч - должно выглядит так же, как настройки у игроков. Тема - тоже как настройки у игроков. Но с поправкой на новые функции (сейв тема для каждого игрока). Колл квалити - выглядит так, будто это подкатегория, а не полноценная категория своя".
+
+| Point | Reason / reading |
+|---|---|
+| GM picture, name, camera and the rest look the SAME as in the players' settings panel | His consistency principle (2026-12-17): one look for one thing means it is learnt once. Earlier he asked the same for the avatar button ("this should be similar between players and GM for consistency of UI"). So the sheet reuses the player panel's groups and controls: YOU (picture, name), MICROPHONE (device, level with the sensitivity mark, voice cleanup), CAMERA (device), SOUND (speakers, test sound), LAYOUT AND APPEARANCE (layout, theme, interface size) |
+| Theme: the same control as the players have, plus the GM-only additions (custom theme for the game, "same theme for every player") | Same principle; the additions are marked "GM only" so the difference from a player's panel is visible. Claude's reading: the control is the segmented System / Dark / Light of today's panel plus "Custom"; the preview cards after his theme example (08:47) would come to players and GM together, later |
+| Call quality looks like a sub-category, not a category of its own | Claude's reading: in the left list every entry sat under a small grey head, so a lone entry reads as a child. Fix: the left list gets two levels: section names in the normal weight (People, You, Mic camera and sound, Layout and appearance, Call quality, Streaming and recording, The game) and shortcuts indented under those that have them. Call quality is then a first-level entry like the others |
+
+Drawn as version 11.
+
+#### Layout and appearance keep their pictures, and the players' settings get them too (GM, 2026-12-18 10:34, DECIDED)
+
+The GM on version 11, in his words: "Appearance and layout got downgraded without icons and images. I feel like -> players settings should get this too. Other than that - good job".
+
+| Decision | Reason |
+|---|---|
+| Layout is picked from small drawings, theme from preview cards with the accent colours, in the GM's sheet | Version 11 replaced them with plain text switches to match today's player panel; he reads that as a downgrade. A picture of a layout or a theme is understood faster than its name |
+| The players' settings panel gets the same picture controls | Consistency (his principle): the GM's blocks and the players' blocks must look the same, so the better control goes to both instead of the worse one going to both. This withdraws Claude's reading in the section above ("cards come later") |
+| The rest of version 11 is accepted ("good job") | Sections, two-level left list, player-style rows for You and Mic, camera and sound, Call quality as its own card |
+
+For the app (noted, not built; notes-only rule): Settings panel theme row becomes preview cards plus accent swatches; the layout row already has four drawings (M4) and keeps them.
+
+Drawn as version 12.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
