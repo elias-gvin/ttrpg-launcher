@@ -676,6 +676,22 @@ Two notes from the GM with a screenshot of Game settings. Notes only, nothing bu
 
 3. (12:37) "on Music and board we'll work as well". Music and the board are on his list of parts to rework too, next to the files panel. No details yet; he names the points himself when he gets there. So the parts waiting for his review are: files panel, music, board, the report form, big pictures in two sizes, and the one logic for all links.
 
+#### Prove that the quality settings really work (GM, 2026-12-18 12:38)
+
+The GM's own note, in the GM's words: "ENSURE THAT ALL QUALITY SETTINGS AND SO ON REALLY WORK AND NOT JUST GIMMIC FROM LLM".
+
+Reason: a switch on a settings page proves nothing. The code was written by an LLM and may show a control that changes a stored value while the picture that is really sent stays the same. The GM wants proof by measurement, not by reading the code.
+
+Honest state today (Claude):
+
+- The automatic checks only prove that a choice is saved and reaches the other pages. They do not measure what is sent.
+- Nobody has measured the real bitrate or picture size. The night run already left "bitrate caps in webrtc-internals" as a check for the GM by eye, and it was not done.
+- So every one of these is UNPROVEN: Overall bitrate (Auto, Low, Balanced, High), the recording picture switch (Best, Same as the call), the fixed recording cap, mic sensitivity, noise suppression and echo cancelling, speaker choice.
+
+What a proof looks like, for each setting: change it at a real table with two machines, read the sent bitrate and frame size in chrome://webrtc-internals (outbound-rtp of the video) on the sender and the received ones on the viewer or in OBS, and write the numbers down here beside the setting. A setting whose numbers do not move is a bug or gets removed. The same proof is needed again when quality moves into the links.
+
+State: note only. Nothing measured, nothing built.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
