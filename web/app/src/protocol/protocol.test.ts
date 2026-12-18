@@ -17,14 +17,15 @@ describe('join link', () => {
   });
   it('a recording page fetches only what its choices show or play', () => {
     const r = (show: 'all' | 'faces' | 'screen' | 'person' | 'sound', sound: boolean) => recWant({ show, who: 'p_1', names: true, sound });
-    expect(r('all', true)).toEqual({ video: 'all', audio: 'all', screen: 'full' });
-    expect(r('faces', true)).toEqual({ video: 'all', audio: 'all', screen: 'audio' });
-    expect(r('faces', false)).toEqual({ video: 'all', audio: 'all', screen: 'none' });
-    expect(r('person', true)).toEqual({ video: ['p_1'], audio: ['p_1'], screen: 'none' });
-    expect(r('screen', true)).toEqual({ video: 'none', audio: 'all', screen: 'full' });
-    expect(r('screen', false)).toEqual({ video: 'none', audio: 'none', screen: 'full' });
-    expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio' });
-    expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none' });
+    expect(r('all', true)).toEqual({ video: 'all', audio: 'all', screen: 'full', music: true });
+    expect(r('all', false)).toEqual({ video: 'all', audio: 'all', screen: 'full', music: false });
+    expect(r('faces', true)).toEqual({ video: 'all', audio: 'all', screen: 'audio', music: true });
+    expect(r('faces', false)).toEqual({ video: 'all', audio: 'all', screen: 'none', music: false });
+    expect(r('person', true)).toEqual({ video: ['p_1'], audio: ['p_1'], screen: 'none', music: false });
+    expect(r('screen', true)).toEqual({ video: 'none', audio: 'all', screen: 'full', music: true });
+    expect(r('screen', false)).toEqual({ video: 'none', audio: 'none', screen: 'full', music: false });
+    expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio', music: true });
+    expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none', music: false });
   });
   it('returns null without a room', () => {
     expect(parseLink('')).toBeNull();
@@ -131,6 +132,13 @@ describe('messages', () => {
     expect(both.ok && (both.msg as RosterMsg).board).toBeUndefined();
     const odd = parse({ ...make<RosterMsg>('gm', base), board: 'yes' });
     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
+  });
+  it('the roster says "music" only as true (N12)', () => {
+    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true }));
+    expect(on.ok && (on.msg as RosterMsg).music).toBe(true);
+    const odd = parse({ ...make<RosterMsg>('gm', base), music: 1 });
+    expect(odd.ok && (odd.msg as RosterMsg).music).toBeUndefined();
   });
 });
 

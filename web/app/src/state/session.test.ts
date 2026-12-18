@@ -55,6 +55,24 @@ vi.mock('../rtc/room', () => {
       this.screen = from?.localScreen ?? null;
       this.onChange();
     }
+    // Music (N12): the same, for the music stream.
+    localMusic: unknown = null;
+    music: unknown = null;
+    musicWatching: string | null = null;
+    musicFails = false;
+    async shareMusic(stream: unknown) {
+      if (this.musicFails) throw new Error('no room');
+      this.localMusic = stream;
+      this.onChange();
+    }
+    async stopMusic() { this.localMusic = null; this.onChange(); }
+    watchMusic(id: string | null) {
+      if (id === this.musicWatching) return;
+      this.musicWatching = id;
+      const from = id ? rooms.get(this.opts.room)?.get(id) : undefined;
+      this.music = from?.localMusic ?? null;
+      this.onChange();
+    }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -227,6 +245,71 @@ describe('chat through the GM', () => {
     expect(texts(gm2)).toEqual(['before the reload']);
     expect(texts(t.b)).toEqual(['before the reload']);
     expect(log.some((e) => e.type === 'resume')).toBe(true);
+  });
+});
+
+describe('music (N12)', () => {
+  const musicWatching = (s: Session) => (s.room as unknown as { musicWatching: string | null }).musicWatching;
+  const fakeStream = {} as MediaStream;
+
+  it('the GM starts music: the roster says so, every page fetches it, and lets go when it stops', async () => {
+    const t = await table();
+    expect(t.a.musicStream).toBeNull();
+    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(true);
+    await settle();
+    expect(t.gm.musicOn).toBe(true);
+    expect(t.gm.musicSource).toBe('device');
+    expect(t.gm.musicStream).toBe(fakeStream);
+    for (const s of [t.a, t.b, t.w]) {
+      expect(s.musicOn).toBe(true);
+      expect(musicWatching(s)).toBe(game.gmId);
+      expect(s.musicStream).toBe(fakeStream);
+    }
+    // Switching the source keeps the music on and is not a new start in the log.
+    expect(await t.gm.startMusic(fakeStream, 'tab')).toBe(true);
+    expect(t.gm.musicSource).toBe('tab');
+    await t.gm.stopMusic();
+    await settle();
+    for (const s of [t.a, t.b, t.w]) {
+      expect(s.musicOn).toBe(false);
+      expect(musicWatching(s)).toBeNull();
+      expect(s.musicStream).toBeNull();
+    }
+    expect(log.filter((e) => e.type === 'music')).toEqual([{ type: 'music', on: true, source: 'device' }, { type: 'music', on: false }]);
+  });
+
+  it('only the GM can start or stop music', async () => {
+    const t = await table();
+    expect(await t.a.startMusic(fakeStream, 'device')).toBe(false);
+    await settle();
+    expect(t.b.musicOn).toBe(false);
+    await t.gm.startMusic(fakeStream, 'device');
+    await t.a.stopMusic();
+    await settle();
+    expect(t.b.musicOn).toBe(true);
+  });
+
+  it('a room that refuses the stream leaves the music off with a reason', async () => {
+    const t = await table();
+    (t.gm.room as unknown as { musicFails: boolean }).musicFails = true;
+    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(false);
+    await settle();
+    expect(t.gm.musicOn).toBe(false);
+    expect(t.gm.musicProblem).toMatch(/Could not send the music/);
+    expect(t.a.musicOn).toBe(false);
+  });
+
+  it('someone who joins during the music gets it; ending the session ends it in the log', async () => {
+    const t = await table();
+    await t.gm.startMusic(fakeStream, 'device');
+    const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
+    const late = new Session({ room: game.room, password: game.password, id: 'g_late', name: 'Lena', gmId: game.gmId, key: guestLink.key, guest: guestLink.id });
+    await (late.room as unknown as { join(): Promise<void> }).join();
+    tick(t.gm, late); tick(t.gm, late);
+    await settle();
+    expect(late.musicStream).toBe(fakeStream);
+    await t.gm.end();
+    expect(log.filter((e) => e.type === 'music').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
   });
 });
 

@@ -29,6 +29,14 @@ export interface Prefs {
   scale?: number;
   /** Microphone sensitivity set by hand: sound below this level (0 to 1 on the level bar) is not sent. Absent: auto. */
   gate?: number;
+  /** The music (N12) as this person hears it, 0 to 1. Absent: 0.7, under the voices. */
+  musicVolume?: number;
+  /** "Mute for me": this device plays no music. Absent: plays. */
+  musicMuted?: boolean;
+  /** GM: the input last used as the music source (a device ID of this machine). */
+  musicId?: string;
+  /** GM: the level sent to everyone, 0 to 1. Absent: 1. */
+  musicLevel?: number;
 }
 
 const KEY = 'table.prefs.v1';

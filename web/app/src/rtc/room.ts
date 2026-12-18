@@ -8,6 +8,7 @@
 import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { make, parse, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
+import { MUSIC_KBPS, musicSdp } from './music';
 import { capFor, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
@@ -65,6 +66,10 @@ export class Room {
   screen: MediaStream | null = null;
   /** This page's own screen share, while it runs. */
   localScreen: MediaStream | null = null;
+  /** The GM's music (N12) as received, while it plays. */
+  music: MediaStream | null = null;
+  /** This page's own music stream (what is sent), while it runs. */
+  localMusic: MediaStream | null = null;
 
   private sdk: SDK | null = null;
   /** The SDK sends one stream per object (M0, item 3), so the screen share has its own. */
@@ -72,6 +77,11 @@ export class Room {
   private screenWanted: string | null = null;
   private screenUuid: string | null = null;
   private screenTried = 0;
+  /** Music (N12): a third SDK object and stream, by the same rule as the screen share. */
+  private musicSdk: SDK | null = null;
+  private musicWanted: string | null = null;
+  private musicUuid: string | null = null;
+  private musicTried = 0;
   private local: MediaStream | null = null;
   private media: { mic: boolean; cam: boolean; away?: boolean } = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
@@ -233,10 +243,86 @@ export class Room {
     }
   }
 
+  // --- music (N12) ---
+
+  /** The stream ID a person's music goes out under. */
+  static musicId(personId: string): string {
+    return `${personId}_music`;
+  }
+
+  /**
+   * Send music to the room as its own stream: an SDK object of its own (one publish per
+   * object, M0), sound only, asked for at MUSIC_KBPS in stereo. The tracks are stopped
+   * when the music stops.
+   */
+  async shareMusic(stream: MediaStream): Promise<void> {
+    await this.stopMusic();
+    const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
+    stereoAnswers(sdk);
+    this.musicSdk = sdk;
+    this.localMusic = stream;
+    this.onChange();
+    try {
+      await sdk.connect();
+      await sdk.joinRoom({ room: this.opts.room });
+      // audioBitrate caps the sender at that many kbps (the SDK sets maxBitrate on it);
+      // the answer's fmtp (stereoAnswers) makes the encoder aim for it.
+      await sdk.publish(stream, { streamID: Room.musicId(this.opts.id), label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
+    } catch (err) {
+      if (this.musicSdk === sdk) await this.stopMusic();
+      throw err;
+    }
+  }
+
+  async stopMusic(): Promise<void> {
+    const sdk = this.musicSdk;
+    const stream = this.localMusic;
+    if (!sdk && !stream) return;
+    this.musicSdk = null;
+    this.localMusic = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    this.onChange();
+    await sdk?.disconnect().catch(() => undefined);
+  }
+
+  /** Fetch this person's music, or stop (null). Repeatable, like watchScreen. */
+  watchMusic(personId: string | null): void {
+    const sdk = this.sdk;
+    const id = personId && this.opts.want?.music !== false ? Room.musicId(personId) : null;
+    if (!sdk) return;
+    if (id !== this.musicWanted) {
+      if (this.musicWanted) this.dropMusic(true);
+      this.musicWanted = id;
+      this.musicTried = 0;
+    }
+    if (!id || this.music || Date.now() - this.musicTried < 6000) return;
+    if (this.musicTried) {
+      try { sdk.stopViewing(id); } catch { /* was not viewing */ }
+    }
+    this.musicTried = Date.now();
+    void sdk.view(id, { audio: true, video: false }).catch(() => undefined);
+  }
+
+  private dropMusic(stop: boolean): void {
+    const id = this.musicWanted;
+    if (stop && id) {
+      try { this.sdk?.stopViewing(id); } catch { /* already gone */ }
+    }
+    this.musicUuid = null;
+    this.musicTried = 0;
+    if (this.music) {
+      this.music = null;
+      this.onChange();
+    }
+  }
+
   async leave(): Promise<void> {
     void this.stopScreen();
+    void this.stopMusic();
     this.screenWanted = null;
     this.screen = null;
+    this.musicWanted = null;
+    this.music = null;
     window.removeEventListener('pagehide', this.onPageHide);
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
@@ -386,6 +472,11 @@ export class Room {
         this.watchScreen(this.screenWanted.slice(0, -'_screen'.length));
         return;
       }
+      if (d.streamID && d.streamID === this.musicWanted && !this.music) {
+        this.musicTried = 0;
+        this.watchMusic(this.musicWanted.slice(0, -'_music'.length));
+        return;
+      }
       void this.view(d.streamID, d.uuid);
     });
 
@@ -402,6 +493,13 @@ export class Room {
         const keep = (this.screen?.getTracks() ?? []).filter((t) => t.kind !== d.track.kind && t.readyState === 'live');
         this.screen = new MediaStream([...keep, d.track]);
         this.screenUuid = d.uuid;
+        this.onChange();
+        return;
+      }
+      if (d.streamID && d.streamID === this.musicWanted) {
+        if (d.track.kind !== 'audio') return;
+        this.music = new MediaStream([d.track]);
+        this.musicUuid = d.uuid;
         this.onChange();
         return;
       }
@@ -458,6 +556,7 @@ export class Room {
     on<{ uuid: string; type?: string }>('peerDisconnected', (d) => {
       if (d.type === 'publisher') return; // someone stopped watching us; not a person leaving
       if (d.uuid === this.screenUuid) return this.dropScreen(false);
+      if (d.uuid === this.musicUuid) return this.dropMusic(false);
       for (const p of [...this.peers.values()]) if (p.uuid === d.uuid) this.drop(p.id);
     });
     on<{ streamID?: string; type?: string }>('connectionRecovering', (d) => {
@@ -482,6 +581,29 @@ export class Room {
       status(d?.willReconnect === false ? 'failed' : 'reconnecting')();
     });
   }
+}
+
+/**
+ * Make every answer this SDK object receives ask for stereo Opus at MUSIC_KBPS (N12).
+ * The SDK offers no hook for the session description, so its connection maker is wrapped
+ * on this one object only: each new connection's setRemoteDescription edits the answer
+ * before the browser reads it. If the SDK changes shape, nothing is wrapped and the music
+ * goes out as the browser's default (mono, lower bitrate), which still works.
+ */
+function stereoAnswers(sdk: SDK): void {
+  const inner = sdk as unknown as { _createConnection?: (...a: unknown[]) => Promise<{ pc?: RTCPeerConnection } | undefined> };
+  const make = inner._createConnection;
+  if (typeof make !== 'function') return;
+  inner._createConnection = async (...args: unknown[]) => {
+    const conn = await make.apply(sdk, args);
+    const pc = conn?.pc;
+    if (pc) {
+      const set = pc.setRemoteDescription.bind(pc);
+      pc.setRemoteDescription = ((desc: RTCSessionDescriptionInit) =>
+        set(desc?.type === 'answer' && desc.sdp ? { type: desc.type, sdp: musicSdp(desc.sdp) } : desc)) as typeof pc.setRemoteDescription;
+    }
+    return conn;
+  };
 }
 
 /** What this page sends to one remote page, as far as the SDK shows it. */

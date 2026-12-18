@@ -69,6 +69,8 @@ export interface RosterMsg extends Base {
   noLog?: true;
   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
   board?: true;
+  /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
+  music?: true;
 }
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
@@ -205,6 +207,7 @@ export function parse(data: unknown): Parsed {
       if (d.noLog !== true) delete d.noLog;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
       if (d.board !== true || d.screen) delete d.board;
+      if (d.music !== true) delete d.music;
       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
       return { ok: true, msg: d as unknown as RosterMsg };
     }

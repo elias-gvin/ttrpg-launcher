@@ -478,3 +478,19 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .files-md pre code { background: none; padding: 0; }
 .files-md a { color: var(--accent); }
 .files-md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+
+/* Music (N12): the GM's 🎵 menu, and the small bar in the top bar while music plays. */
+.music-btn { border-radius: 8px; padding: 10px 14px; }
+.split.music.on .music-btn { color: var(--accent); border-color: var(--accent); }
+.music-menu { min-width: 280px; max-width: min(420px, calc(100vw - 24px)); }
+.music-menu .item { overflow: hidden; text-overflow: ellipsis; }
+.music-menu .menu-head { padding: 4px 8px 2px; text-transform: uppercase; letter-spacing: .04em; }
+.music-menu .note { padding: 4px 8px; white-space: normal; }
+.music-level { padding: 4px 8px; }
+.music-bar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.music-bar .music-name { white-space: nowrap; font-weight: 600; }
+.music-bar input[type=range] { width: 96px; padding: 0; accent-color: var(--accent); }
+.music-bar .music-level { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0; color: var(--dim); }
+.music-bar .sep { width: 1px; align-self: stretch; background: var(--line); }
+.music-bar .music-mute.on { color: var(--bad); }
+.music-bar .danger { color: var(--bad); }

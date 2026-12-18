@@ -283,6 +283,73 @@ export class Session {
     await this.room.stopScreen();
   }
 
+  // --- music (N12) ---
+
+  /** True while the GM sends music (on a player's page: as the GM's roster says). */
+  musicOn = false;
+  /** GM: where the music comes from while it plays. */
+  musicSource: 'device' | 'tab' | null = null;
+  /** Why the last attempt to start music did not work, for the GM to read. */
+  musicProblem: string | undefined;
+
+  /**
+   * The music to play on this page: on the GM's page what is sent (the GM hears what the
+   * players hear), elsewhere the GM's music stream once it arrived.
+   */
+  get musicStream(): MediaStream | null {
+    return this.opts.gm ? this.room.localMusic : this.musicOn ? this.room.music : null;
+  }
+
+  /**
+   * GM: send this stream to everyone as the music. The page opens the source and its level
+   * (rtc/music.ts); the session sends it and tells the table. Starting again replaces it.
+   */
+  async startMusic(stream: MediaStream, source: 'device' | 'tab'): Promise<boolean> {
+    if (!this.opts.gm) return false;
+    this.musicProblem = undefined;
+    try {
+      await this.room.shareMusic(stream);
+    } catch (err) {
+      // The SDK rejects with a plain Event when its link to the signalling server fails.
+      this.musicProblem = `Could not send the music to the room: ${err instanceof Error ? why(err) : 'no connection to the room'}`;
+      if (this.musicOn) {
+        this.musicOn = false;
+        this.musicSource = null;
+        this.log({ type: 'music', on: false });
+        this.sendRoster();
+      }
+      this.emit();
+      return false;
+    }
+    const was = this.musicOn;
+    this.musicOn = true;
+    this.musicSource = source;
+    if (!was) this.log({ type: 'music', on: true, source });
+    this.sendRoster();
+    this.emit();
+    return true;
+  }
+
+  /** GM: stop the music for everyone. Players cannot (V1-SCOPE v1.2). */
+  async stopMusic(): Promise<void> {
+    if (!this.opts.gm) return;
+    if (this.musicOn) {
+      this.musicOn = false;
+      this.musicSource = null;
+      this.log({ type: 'music', on: false });
+      // Tell everyone first, so their pages let go of the stream instead of waiting for it.
+      this.sendRoster();
+      this.emit();
+    }
+    await this.room.stopMusic();
+  }
+
+  /** GM: say why the music could not be started (the source could not be opened). */
+  setMusicProblem(text: string | undefined): void {
+    this.musicProblem = text;
+    this.emit();
+  }
+
   // --- the board (N10) ---
 
   /** True while the GM shows the board (on a player's page: as the GM's roster says). */
@@ -373,11 +440,12 @@ export class Session {
     this.room.send(make<BoardGetMsg>(this.opts.id, { t: 'bget' }), uuid);
   }
 
-  /** A player's page: fetch the GM's screen while the roster says there is one. */
+  /** A player's page: fetch the GM's screen and music (N12) while the roster says there are. */
   private syncScreen(): void {
     const gmId = this.opts.gmId;
     if (this.opts.gm || !gmId) return;
     this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
+    this.room.watchMusic(this.phase === 'in' && this.musicOn && this.gmPresent ? gmId : null);
   }
 
   // --- files and notes (N11) ---
@@ -1217,6 +1285,11 @@ export class Session {
         this.boardHost.reset();
         this.log({ type: 'board', on: false });
       }
+      if (this.musicOn) {
+        this.musicOn = false;
+        this.musicSource = null;
+        this.log({ type: 'music', on: false });
+      }
       this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
       this.log({ type: 'end', game: this.opts.gm.game().name });
     }
@@ -1282,6 +1355,7 @@ export class Session {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(this.boardOn && !this.screenOn ? { board: true as const } : {}),
+      ...(this.musicOn ? { music: true as const } : {}),
       ...(theme ? { theme } : {}),
       ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
@@ -1367,6 +1441,7 @@ export class Session {
       this.startedAt = msg.startedAt;
       this.gmName = msg.gmName;
       this.screenOn = !!msg.screen;
+      this.musicOn = !!msg.music;
       const board = !!msg.board;
       if (this.boardOn && !board) this.boardClient.reset();
       this.boardOn = board;

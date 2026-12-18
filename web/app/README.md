@@ -282,20 +282,56 @@ rules (kinds, sizes, count, names, "changed since you opened it") for the GM's o
 every player request alike. Pictures are checked to start like a PNG, JPEG, GIF or WebP, and
 notes to be UTF-8 text.
 
+## Music (N12)
+
+The app does not play music itself (OPEN-QUESTIONS 75). The GM plays music in any player
+program routed to a virtual sound device, "TTRPG Music", and the GM's 🎵 menu in the bottom
+bar (`data-act=music-menu`, menu `data-menu=music`) takes one **input** as the music source:
+the browser lists the device's monitor as "Monitor of TTRPG Music", which is offered first
+(the input used last wins over it). **"Music from a browser tab…"** is the fallback that
+needs nothing installed: the browser's share picker, of which only the sound is kept (Chrome
+needs a picture for tab capture; it is stopped at once). Setting up the device on Linux
+(PipeWire or PulseAudio), once per login:
+
+    pactl load-module module-null-sink sink_name=ttrpg_music sink_properties=device.description="TTRPG Music"
+
+then send the player program to "TTRPG Music" (pavucontrol, the desktop's sound settings, or
+`pactl move-sink-input`). A null sink is silent on its own; the GM hears the music through
+the table page (see below), or adds a loopback to their speakers.
+
+The music goes out as a third stream of the GM's page, `<gmId>_music` (one SDK object per
+stream, M0), sound only. The input is opened with echo cancelling, noise suppression and
+automatic volume off and two channels, goes through a gain (the **level sent to everyone**,
+`MusicMix` in `src/rtc/music.ts`), and is sent as stereo Opus aimed at 128 kbps: the SDK's
+`audioBitrate` puts a 128 kbps cap on the sender, and the music SDK object edits every answer
+it receives to say `stereo=1; sprop-stereo=1; maxaveragebitrate=128000` (`musicSdp`;
+without it Chrome sends mono at about 32 kbps). The roster says `music: true` while it plays,
+and pages fetch the stream only then (like the screen). Recording pages play it wherever
+their sound is on, except a one-person link.
+
+**The music bar** in the top bar, while music plays, for everyone at the table: "🎵 Music",
+their own volume and **Mute for me** (kept on this device, `musicVolume`/`musicMuted` in the
+prefs; the volume starts at 70 %). Players cannot stop it. The GM's bar also has the level
+sent to everyone and ⏹ Stop. The GM hears what is sent (after the level) through the page,
+except from a tab, which plays itself. ☕ Away silences the music for the person away; the
+GM away sends silence until back. Title, cover and play/pause come later with an optional
+helper on the GM's machine (MPRIS over a localhost WebSocket).
+
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
     node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
     node test/files.mjs                    # N11: files and notes
+    node test/music.mjs                    # N12: music from an input or a tab, the music bar
 
 ## Layout
 
 - `src/rtc/`: the only code that touches the VDO.Ninja SDK (`room.ts`) and the
-  camera/microphone handling (`media.ts`).
+  camera/microphone handling (`media.ts`), the music source and its level (`music.ts`).
 - `src/protocol/`: the join link and every message pages send each other, versioned.
 - `src/state/`: games and the rules for letting people in (`game.ts`), the storage folder
   (`store.ts`), the running session (`session.ts`), this browser's choices (`prefs.ts`),
@@ -307,7 +343,7 @@ notes to be UTF-8 text.
 
 Any link plus `fake=1` (moving test picture and a quiet tone
 instead of camera and microphone; on the GM's page also a drawn picture instead of a real
-screen share) and `auto=1` (skip the join screen).
+screen share, and a stereo tone instead of a browser tab's music) and `auto=1` (skip the join screen).
 On the GM's side, `#store=test` uses a private folder inside the browser instead of a
 real one (for the automated check). A link with only `room` and `pass` is a free room
 without a GM, which `test/call.mjs` uses.

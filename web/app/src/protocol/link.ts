@@ -25,27 +25,30 @@ export interface RoomWant {
   audio: 'all' | 'none' | readonly string[];
   /** The GM's screen share: not at all, its sound only, or picture and sound. */
   screen: 'none' | 'audio' | 'full';
+  /** The GM's music (N12); absent: fetched. */
+  music?: boolean;
 }
 
 /** What a recording page needs for its choices; nothing it neither shows nor plays. */
 export function recWant(rec: RecChoices): RoomWant {
+  // The GM's music (N12) is played wherever sound is on, except for one person's own source.
   const sound = rec.sound;
   switch (rec.show) {
     case 'all':
-      return { video: 'all', audio: 'all', screen: 'full' };
+      return { video: 'all', audio: 'all', screen: 'full', music: sound };
     case 'faces':
       // Sound off: the screen's sound is not played, and its picture is not shown.
-      return { video: 'all', audio: 'all', screen: sound ? 'audio' : 'none' };
+      return { video: 'all', audio: 'all', screen: sound ? 'audio' : 'none', music: sound };
     case 'person': {
       const who = rec.who ? [rec.who] : [];
       // Only their sound is played (one OBS source per person, mixed in OBS); fetched also
       // with sound off, because the speaking outline listens to it.
-      return { video: who, audio: who, screen: 'none' };
+      return { video: who, audio: who, screen: 'none', music: false };
     }
     case 'screen':
-      return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full' };
+      return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full', music: sound };
     case 'sound':
-      return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none' };
+      return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none', music: sound };
   }
 }
 

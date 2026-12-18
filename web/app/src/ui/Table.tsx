@@ -11,6 +11,7 @@ import { Chat } from './Chat';
 import { Files } from './Files';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
+import { MusicBar, MusicMenu, useGmMusic } from './Music';
 import { Settings } from './Settings';
 import { Stage } from './Stage';
 import { useSpeaker } from './speaker';
@@ -82,7 +83,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [error, setError] = useState<string>();
   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
-  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | null>(null);
+  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   const [panel, setPanel] = useState<PanelName | null>(savedPanel);
@@ -422,6 +423,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   }, [away, share, session.isGm]);
   // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
   // own person: only the others count, and the GM is big before anyone speaks.
+  // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
+  const gmMusic = useGmMusic(session, away, link.fake);
   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
 
   let hint: string | null = null;
@@ -435,6 +438,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
         {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
+        {(session.isGm || phase === 'in') && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
         <span className="grow" />
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
@@ -447,6 +451,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
       {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
+      {session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
       {gmMuted && !micOn && (
         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
       )}
@@ -651,6 +656,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
               </div>
             )}
           </div>
+        )}
+        {session.isGm && (
+          <MusicMenu session={session} music={gmMusic} inputs={devices.mics} open={open === 'music'} onOpen={() => setOpen(open === 'music' ? null : 'music')} onClose={() => setOpen(null)} />
         )}
         {session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>

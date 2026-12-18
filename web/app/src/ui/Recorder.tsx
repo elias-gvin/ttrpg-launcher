@@ -178,6 +178,9 @@ function RecorderTable(p: {
   } else {
     extra = [...peers.map((x) => ({ key: x.id, stream: x.stream })), ...(share ? [{ key: 'screen', stream: share }] : [])];
   }
+  // The GM's music (N12), wherever sound is on (it is not fetched for one person's link).
+  const music = session.musicStream;
+  if (music) extra = [...extra, { key: 'music', stream: music }];
 
   return (
     <div
