@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MAX_TEXT, parseInput, type ChatItem } from '../state/chat';
-import type { Session } from '../state/session';
+import { MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
+import type { MediaState, Session } from '../state/session';
+import { splitLinks } from './links';
 import { usePanelWidth } from './Panel';
-import { choosePicture, preparePicture } from './picture';
+import { chooseFile, isPicture, preparePicture } from './picture';
 
 interface Props {
   session: Session;
@@ -30,11 +31,32 @@ interface Offer { code: string; what: string; insert: string }
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-/** Text with web addresses made clickable. Nothing else is interpreted. */
+/**
+ * Text with web addresses made clickable (N4), as React elements: nothing in a message is
+ * read as HTML. "nofollow" and "noreferrer": the page that opens learns nothing about the table.
+ */
 function withLinks(text: string): ReactNode[] {
-  return text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) =>
-    i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : <Fragment key={i}>{part}</Fragment>);
+  return splitLinks(text).map((part, i) =>
+    part.href ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" data-chat-link>{part.text}</a> : <Fragment key={i}>{part.text}</Fragment>);
 }
+
+/**
+ * Hands a chat file to the browser as a download (N4). Always as plain bytes, so the
+ * browser never shows or runs it, whatever the sender said it is.
+ */
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const MAX_MB = `${MAX_FILE_BYTES / 1_000_000} MB`;
 
 export function Chat({ session, me, watch }: Props) {
   const items = session.chatView();
@@ -108,7 +130,9 @@ export function Chat({ session, me, watch }: Props) {
       choose(offers[Math.max(0, at)]);
     } else if (e.key === 'Escape') setText('');
   };
-  // A picture: from the paperclip, or pasted into the input. It goes to whoever "To" says.
+  // A picture or another file (N4): from the paperclip, pasted into the input, or dropped.
+  // It goes to whoever "To" says. A picture is shown in the chat; any other file becomes a
+  // chip that people download.
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const sendPicture = async (file: Blob | null) => {
@@ -116,8 +140,17 @@ export function Chat({ session, me, watch }: Props) {
     setBusy(true);
     setNote(undefined);
     try {
-      const pic = await preparePicture(file);
-      if (!session.sayImage(pic.blob, pic.image, to || undefined)) setNote('Not sent: the GM is not connected right now.');
+      let sent: boolean;
+      if (isPicture(file)) {
+        const pic = await preparePicture(file);
+        sent = session.sayImage(pic.blob, pic.image, to || undefined);
+      } else {
+        const name = file instanceof File && file.name ? file.name : 'file';
+        if (file.size === 0) throw new Error(`“${name}” is empty and was not sent.`);
+        if (file.size > MAX_FILE_BYTES) throw new Error(`“${name}” is ${sizeText(file.size)}; the limit is ${MAX_MB}.`);
+        sent = session.sayFile(file, name, to || undefined);
+      }
+      if (!sent) setNote('Not sent: the GM is not connected right now.');
       else atEnd.current = true;
     } catch (e) {
       setNote((e as Error).message);
@@ -126,7 +159,7 @@ export function Chat({ session, me, watch }: Props) {
     }
   };
   const onPaste = (e: React.ClipboardEvent) => {
-    // Any pasted file: a picture is sent, another kind gets the note that says why not.
+    // Any pasted file is sent; a picture first when the clipboard holds several.
     const files = [...e.clipboardData.files];
     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
     if (!file) return;
@@ -161,7 +194,7 @@ export function Chat({ session, me, watch }: Props) {
     setDropping(false);
     if (!can) return;
     const files = [...e.dataTransfer.files];
-    if (files.length > 1) setNote('One picture at a time: only the first was taken.');
+    if (files.length > 1) setNote('One file at a time: only the first was taken.');
     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
     if (file) void sendPicture(file);
   };
@@ -183,6 +216,22 @@ export function Chat({ session, me, watch }: Props) {
   };
   const viewed = viewing ? items.find((it) => it.id === viewing) : undefined;
 
+  // A file is fetched from the GM's page on the click, then handed to the browser as a
+  // download once all its pieces are here (N4). Never opened or shown.
+  const [fetching, setFetching] = useState<string | null>(null);
+  const fetched = fetching ? session.mediaOf(fetching) : undefined;
+  useEffect(() => {
+    if (!fetching || fetched?.state === 'loading') return;
+    const it = items.find((x) => x.id === fetching);
+    const blob = session.mediaBlob(fetching);
+    if (fetched?.state === 'ready' && blob && it?.file) download(blob, it.file.name);
+    setFetching(null);
+  }, [fetching, fetched?.state, items, session]);
+  const getFile = (itemId: string) => {
+    session.openMedia(itemId);
+    setFetching(itemId);
+  };
+
   /** The "/" button: open the command list, or close it again. */
   const slash = () => {
     setNote(undefined);
@@ -195,7 +244,7 @@ export function Chat({ session, me, watch }: Props) {
   return (
     <aside className="chat" data-chat={items.length} data-dropping={dropping ? '1' : undefined} style={{ width }} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {handle}
-      {dropping && <div className="chat-drop" data-chat-drop>{can ? <>🖼 Drop the picture to send it{toName ? ` to ${toName}` : ''}<span className="small">PNG, JPEG, WebP or GIF</span></> : 'Pictures cannot be sent right now'}</div>}
+      {dropping && <div className="chat-drop" data-chat-drop>{can ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
         {session.logSaved
@@ -217,7 +266,7 @@ export function Chat({ session, me, watch }: Props) {
         }}
       >
         {items.length === 0 && <div className="chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
-        {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} />)}
+        {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
       {watch ? (
         <div className="chat-foot dim small">👁 Spectators can read the chat, not write in it.</div>
@@ -256,7 +305,7 @@ export function Chat({ session, me, watch }: Props) {
               </div>
             )}
             <button type="button" className={'chat-tool' + (text.startsWith('/') ? ' on' : '')} data-act="chat-slash" disabled={!can} title="Commands: dice rolls" aria-label="Show the commands" onClick={slash}>/</button>
-            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!can || busy} title="Send a picture: PNG, JPEG, WebP or GIF. You can also paste or drag one in. Other files are not supported yet." aria-label="Send a picture" onClick={() => void choosePicture().then(sendPicture)}>📎</button>
+            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!can || busy} title={`Send a picture or a file (up to ${MAX_MB}). You can also paste or drag one in. Pictures show in the chat; other files are sent to download.`} aria-label="Send a picture or a file" onClick={() => void chooseFile().then(sendPicture)}>📎</button>
             <input
               ref={input}
               onKeyDown={onKey}
@@ -274,7 +323,7 @@ export function Chat({ session, me, watch }: Props) {
           </div>
           {note
             ? <div className="chat-note" data-chat-note>{note}</div>
-            : <div className="dim small">{busy ? 'Sending the picture…' : <>Type <code>/</code> for dice rolls.</>}</div>}
+            : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
         </form>
       )}
       {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => setViewing(null)} />}
@@ -305,7 +354,7 @@ function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { sta
   );
 }
 
-function Item({ it, me, gmId, onReveal, onView }: { it: ChatItem; me: string; gmId?: string; onReveal?: () => void; onView?: () => void }) {
+function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; me: string; gmId?: string; onReveal?: () => void; onView?: () => void; media?: MediaState; onGet?: () => void }) {
   if (it.error) return <div className="chat-item error" data-chat-item="error">{it.text}</div>;
   const mine = it.from === me;
   const who = mine ? 'You' : it.name;
@@ -332,6 +381,26 @@ function Item({ it, me, gmId, onReveal, onView }: { it: ChatItem; me: string; gm
         <button type="button" className="chat-img" data-act="chat-img" title="Open full size" onClick={onView}>
           <img src={it.image.thumb} alt={`Picture from ${it.name}`} style={{ aspectRatio: `${it.image.w} / ${it.image.h}` }} />
         </button>
+      </div>
+    );
+  }
+  if (it.file) {
+    // Only ever downloaded (N4): the page never shows or opens a file somebody sent.
+    const state = media?.state;
+    return (
+      <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="file" data-from={it.name}>
+        {head}
+        <div className="chat-file" data-media={state}>
+          <span className="chat-file-name" title={it.file.name}>📄 {it.file.name}</span>
+          <span className="dim small chat-file-size">· {sizeText(it.file.bytes)}</span>
+          <span className="grow" />
+          {state === 'gone'
+            ? <span className="dim small" data-media-gone>No longer available</span>
+            : state === 'loading'
+              ? <span className="dim small">Fetching…</span>
+              : <button type="button" className="quiet" data-act="chat-file" title="Download this file. It is not opened here: open it yourself only if you trust it." onClick={onGet}>{state === 'failed' ? 'Try again' : 'Download'}</button>}
+        </div>
+        {state === 'failed' && <div className="small dim">The file could not be fetched.</div>}
       </div>
     );
   }

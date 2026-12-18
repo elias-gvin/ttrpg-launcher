@@ -339,6 +339,49 @@ try {
     return `full picture in ${ms} ms`;
   });
 
+  await check('links open in a new tab; any other file is a chip that is only downloaded, kept as a file (N4)', async () => {
+    await say(ann, 'rules at https://example.org/rules.');
+    await until('Bob sees the link', () => has(bob, '[data-chat-link]'), 10000);
+    const link = await bob.evaluate(() => { const a = document.querySelector('[data-chat-link]'); return { href: a.getAttribute('href'), target: a.target, rel: a.rel, text: a.textContent }; });
+    if (link.href !== 'https://example.org/rules' || link.text !== 'https://example.org/rules' || link.target !== '_blank' || !/noopener/.test(link.rel) || !/noreferrer/.test(link.rel) || !/nofollow/.test(link.rel)) throw new Error('link: ' + JSON.stringify(link));
+    // Ann drops a text file on the chat panel.
+    const content = 'notes ' + Math.random();
+    await ann.evaluate((c) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([c], 'session notes.txt', { type: 'text/plain' }));
+      const panel = document.querySelector('.chat');
+      for (const t of ['dragenter', 'dragover', 'drop']) panel.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, content);
+    const files = async (p) => (await chat(p)).filter((x) => x.kind === 'file');
+    for (const p of [gm, ann, bob, eye]) await until('the file chip', async () => (await files(p)).length === 1, 20000);
+    const chip = (await files(bob))[0].text;
+    if (!chip.includes('session notes.txt') || !/\d+ B/.test(chip)) throw new Error('chip: ' + chip);
+    if (await bob.evaluate(() => !!document.querySelector('[data-chat-item=file] iframe, [data-chat-item=file] img, [data-chat-item=file] object'))) throw new Error('the file is shown inside the page');
+    // Bob downloads it: catch the download the page starts and read what it holds.
+    await bob.evaluate(() => {
+      window.__downloads = [];
+      const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) { const a = this; void fetch(a.href).then((r) => r.text()).then((t) => window.__downloads.push({ name: a.download, text: t })); return; }
+        return orig.call(this);
+      };
+    });
+    await click(bob, '[data-act=chat-file]');
+    const ms = await until('the download', () => bob.evaluate(() => window.__downloads.length > 0), 20000);
+    const got = await bob.evaluate(() => window.__downloads[0]);
+    if (got.name !== 'session notes.txt' || got.text !== content) throw new Error('download: ' + JSON.stringify(got));
+    // Kept in the game's folder as media/<id>.txt, and named in the log.
+    const media = await gm.evaluate(async () => {
+      const out = [];
+      async function walk(d, pre) { for await (const [n, h] of d) { if (h.kind === 'directory') await walk(h, pre + n + '/'); else out.push(pre + n); } }
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.filter((f) => f.includes('/media/') && f.endsWith('.txt'));
+    });
+    if (media.length !== 1) throw new Error('media files: ' + media.join(', '));
+    if (!(await logText()).includes('"name":"session notes.txt"')) throw new Error('the file is not in the log');
+    return `downloaded in ${ms} ms`;
+  });
+
   await check('"Show me private messages": everyone is told; the GM sees new messages between players, marked, and not older ones (N9)', async () => {
     const notice = (p) => has(p, '[data-chat-gm-reads]');
     for (const p of [gm, ann, bob, eye]) if (await notice(p)) throw new Error('a notice before the switch is on');
@@ -416,6 +459,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 16;
+const TOTAL = 17;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

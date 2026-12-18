@@ -43,6 +43,71 @@ export interface ChatImage {
   file?: string;
 }
 
+/**
+ * Any other file in the chat (N4), up to the same size as a picture. It is only ever
+ * downloaded, never shown or opened by the page: an unknown file shown inside the page is
+ * how a table gets attacked; a download leaves the choice to the person.
+ */
+export const MAX_FILE_BYTES = MAX_IMAGE_BYTES;
+export const MAX_FILE_NAME = 120;
+/** A file in the chat. Fetched in pieces, like a picture, when someone downloads it. */
+export interface ChatFile {
+  /** The name as the sender's file had it, made safe (safeFileName). */
+  name: string;
+  /** What the sender's browser said the file is; "application/octet-stream" when unknown. */
+  type: string;
+  bytes: number;
+  /** File name under the game's media folder, on the GM's side. */
+  file?: string;
+}
+
+const TYPE_RE = /^[A-Za-z0-9][\w.+-]{0,60}\/[\w.+-]{1,60}$/;
+/** The file's type as sent: a plain "kind/subkind", else the type that means "just bytes". */
+export function safeType(type: string): string {
+  return TYPE_RE.test(type) ? type.toLowerCase() : 'application/octet-stream';
+}
+
+/**
+ * A file name that is safe to show and to offer as a download name: no folders, no control
+ * or direction-changing characters (which can make "gpj.exe" read as "exe.jpg"), no
+ * leading dots, at most MAX_FILE_NAME characters, keeping the extension when shortened.
+ */
+export function safeFileName(raw: string): string {
+  let name = raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/.*[\\/]/, '')
+    .replace(/[<>:"|?*]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\s]+/, '');
+  if (name.length > MAX_FILE_NAME) {
+    const ext = /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0] ?? '';
+    name = name.slice(0, MAX_FILE_NAME - ext.length).trimEnd() + ext;
+  }
+  return name || 'file';
+}
+
+/** The extension the GM's page saves a chat file with: the name's own when plain, else "bin". */
+export function safeExt(name: string): string {
+  return /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1].toLowerCase() ?? 'bin';
+}
+
+export function validFile(v: unknown): v is ChatFile {
+  if (!v || typeof v !== 'object') return false;
+  const f = v as Record<string, unknown>;
+  return typeof f.name === 'string' && f.name.length > 0 && f.name === safeFileName(f.name)
+    && typeof f.type === 'string' && f.type === safeType(f.type)
+    && typeof f.bytes === 'number' && Number.isInteger(f.bytes) && f.bytes > 0 && f.bytes <= MAX_FILE_BYTES
+    && (f.file === undefined || (typeof f.file === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(f.file)));
+}
+
+/** "12 kB", "1.4 MB": how big a chat file is, in words for the chip. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} kB`;
+  return `${(bytes / 1_000_000).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+
 export function validImage(v: unknown): v is ChatImage {
   if (!v || typeof v !== 'object') return false;
   const im = v as Record<string, unknown>;
@@ -85,6 +150,8 @@ export interface ChatItem {
   text?: string;
   roll?: Roll;
   image?: ChatImage;
+  /** A file that is not a picture (N4): shown as a chip, only ever downloaded. */
+  file?: ChatFile;
   /** A note from the GM's page to the sender only, for example an unreadable roll. */
   error?: boolean;
   /**
@@ -167,7 +234,8 @@ export function validItem(v: unknown): v is ChatItem {
     if (r.total !== undefined && typeof r.total !== 'number') return false;
   }
   if (it.image !== undefined && !validImage(it.image)) return false;
-  return it.text !== undefined || it.roll !== undefined || it.image !== undefined;
+  if (it.file !== undefined && !validFile(it.file)) return false;
+  return it.text !== undefined || it.roll !== undefined || it.image !== undefined || it.file !== undefined;
 }
 
 // --- the log ---

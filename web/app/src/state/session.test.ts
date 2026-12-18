@@ -516,6 +516,95 @@ describe('pictures in the chat', () => {
   });
 });
 
+describe('files in the chat (N4)', () => {
+  // Larger than one piece, like the picture above.
+  const bytes = new Uint8Array(30_000).map((_, i) => (i * 17) % 253);
+  const doc = (type = 'application/pdf') => new Blob([bytes], { type });
+  const same = async (blob: Blob | undefined) => {
+    if (!blob) return false;
+    const got = new Uint8Array(await blob.arrayBuffer());
+    return got.length === bytes.length && got.every((b, i) => b === bytes[i]);
+  };
+  const long = () => new Promise((r) => setTimeout(r, 150));
+
+  it('a player sends a file: everyone gets a chip, the GM keeps it as media/<id>.<ext> and logs it', async () => {
+    const t = await table();
+    const saved = new Map<string, Blob>();
+    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
+    expect(t.a.sayFile(doc(), 'rules/Map v2.PDF')).toBe(true);
+    await long();
+    for (const s of [t.gm, t.a, t.b, t.w]) {
+      expect(s.chatView()).toHaveLength(1);
+      expect(s.chatView()[0].file).toMatchObject({ name: 'Map v2.PDF', type: 'application/pdf', bytes: bytes.length });
+      expect(s.chatView()[0].image).toBeUndefined();
+    }
+    expect([...saved.keys()]).toHaveLength(1);
+    const file = [...saved.keys()][0];
+    expect(file).toMatch(/^[A-Za-z0-9_-]+\.pdf$/);
+    expect(await same(saved.get(file))).toBe(true);
+    const logged = log.find((e) => e.type === 'chat') as { item: ChatItem };
+    expect(logged.item.file?.file).toBe(file);
+  });
+
+  it('a file of no known type or extension is kept as .bin and fetched whole on request', async () => {
+    const t = await table();
+    const saved: string[] = [];
+    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string) => { saved.push(file); };
+    t.a.sayFile(doc(''), 'notes');
+    await long();
+    expect(saved[0]).toMatch(/\.bin$/);
+    const item = t.b.chatView()[0];
+    expect(item.file?.type).toBe('application/octet-stream');
+    t.b.openMedia(item.id);
+    expect(t.b.mediaOf(item.id)?.state).toBe('loading');
+    await long();
+    expect(t.b.mediaOf(item.id)?.state).toBe('ready');
+    expect(await same(t.b.mediaBlob(item.id))).toBe(true);
+    // A spectator may download it too, like a picture.
+    t.w.openMedia(item.id);
+    await long();
+    expect(await same(t.w.mediaBlob(item.id))).toBe(true);
+  });
+
+  it('a private file reaches its two people only; others asking for it get "gone"', async () => {
+    const t = await table();
+    t.a.sayFile(doc(), 'secret.txt', t.bob.id);
+    await long();
+    expect(t.b.chatView()[0].file?.name).toBe('secret.txt');
+    expect(t.w.chatView()).toHaveLength(0);
+    expect(t.gm.chatView()).toHaveLength(0);
+    const id = t.b.chatView()[0].id;
+    const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
+    w.media.set(id, { state: 'loading', at: Date.now() });
+    w.room.send({ app: 'table', v: 5, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    await long();
+    expect(t.w.mediaOf(id)?.state).toBe('gone');
+  });
+
+  it('log off: the file reaches everyone from memory and nothing is saved', async () => {
+    const t = await table({ saveLog: false });
+    const saved: string[] = [];
+    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string) => { saved.push(file); };
+    t.gm.sayFile(doc(), 'handout.pdf');
+    await long();
+    const item = t.a.chatView()[0];
+    expect(item.file?.file).toBeUndefined();
+    t.a.openMedia(item.id);
+    await long();
+    expect(await same(t.a.mediaBlob(item.id))).toBe(true);
+    expect(saved).toEqual([]);
+    expect(log).toEqual([]);
+  });
+
+  it('an empty or too large file, or one from a spectator, is not sent', async () => {
+    const t = await table();
+    expect(t.a.sayFile(new Blob([]), 'empty.txt')).toBe(false);
+    expect(t.a.sayFile(new Blob([new Uint8Array(3_200_001)]), 'big.zip')).toBe(false);
+    expect(t.w.sayFile(doc(), 'x.pdf')).toBe(false);
+    await long();
+    expect(t.gm.chat).toHaveLength(0);
+  });
+});
 
 describe('"Save full game log" (N3)', () => {
   const THUMB = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';

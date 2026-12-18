@@ -32,7 +32,7 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1).replace(/\.0$/, '')
 export async function preparePicture(file: Blob): Promise<Picture> {
   if (!IMAGE_TYPES.includes(file.type)) {
     const name = file instanceof File && file.name ? `“${file.name}” was not sent. ` : '';
-    throw new Error(`${name}Only pictures can be sent for now (PNG, JPEG, WebP, GIF).`);
+    throw new Error(`${name}This is not a picture the chat can show (PNG, JPEG, WebP, GIF).`);
   }
   let bitmap: ImageBitmap;
   try {
@@ -67,12 +67,14 @@ export async function preparePicture(file: Blob): Promise<Picture> {
   }
 }
 
-/** Opens the browser's file dialog for one picture; null when the person closes it. */
-export function choosePicture(): Promise<File | null> {
+/** Is this a picture the chat shows (and shrinks before sending), rather than a file to download? */
+export const isPicture = (file: Blob) => IMAGE_TYPES.includes(file.type);
+
+/** Opens the browser's file dialog for one file of any kind (N4); null when the person closes it. */
+export function chooseFile(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = IMAGE_TYPES.join(',');
     input.onchange = () => resolve(input.files?.[0] ?? null);
     input.oncancel = () => resolve(null);
     input.click();

@@ -43,6 +43,14 @@ describe('join link', () => {
 });
 
 describe('messages', () => {
+  it('a say may carry a file instead of a text, a roll or a picture (N4)', () => {
+    const file = { name: 'map.pdf', type: 'application/pdf', bytes: 1000 };
+    expect(parse(make<SayMsg>('u1', { t: 'say', id: 'x', file })).ok).toBe(true);
+    expect(parse(make<SayMsg>('u1', { t: 'say', id: 'x', file, text: 'hi' })).ok).toBe(false);
+    expect(parse(make<SayMsg>('u1', { t: 'say', id: 'x', file: { ...file, name: 'a/b.pdf' } })).ok).toBe(false);
+    expect(parse(make<SayMsg>('u1', { t: 'say', id: 'x', file: { ...file, bytes: 9_000_000 } })).ok).toBe(false);
+  });
+
   it('round-trips a media message', () => {
     const m = make<MediaMsg>('u1', { t: 'media', mic: true, cam: false, name: 'Ivan' });
     expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });

@@ -5,11 +5,13 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
-import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validImage, validItem, type ChatImage, type ChatItem } from '../state/chat';
+import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 
-export const PROTOCOL = 4;
+// 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
+// chat messages with one in it, so it is told to reload instead.
+export const PROTOCOL = 5;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -62,6 +64,8 @@ export interface SayMsg extends Base {
   t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
   /** A picture: this announces it, its pieces follow as "part" messages with the same id. */
   image?: ChatImage;
+  /** A file that is not a picture (N4): announced like a picture, its pieces follow. */
+  file?: ChatFile;
   /**
    * A private message whose sender's chat showed "the GM can read private messages" when
    * it was sent (N9). The GM's page shows it to the GM only when this is set and its own
@@ -70,7 +74,7 @@ export interface SayMsg extends Base {
   gmReads?: true;
 }
 /**
- * One piece of a picture, as base64 text. To the GM: a piece of the picture announced by
+ * One piece of a picture or file, as base64 text. To the GM: a piece of the picture announced by
  * "say" with this id. From the GM: a piece of the picture of the chat message with this id.
  */
 export interface PartMsg extends Base { t: 'part'; id: string; i: number; n: number; data: string }
@@ -147,8 +151,10 @@ export function parse(data: unknown): Parsed {
       const roll = typeof d.roll === 'string' && d.roll.length > 0 && d.roll.length <= MAX_ROLL;
       const image = d.image !== undefined;
       if (image && !validImage(d.image)) return { ok: false, reason: 'malformed' };
-      // Exactly one of: a text, a roll, a picture.
-      if (typeof d.id !== 'string' || d.id.length > 40 || [text, roll, image].filter(Boolean).length !== 1) return { ok: false, reason: 'malformed' };
+      const file = d.file !== undefined;
+      if (file && !validFile(d.file)) return { ok: false, reason: 'malformed' };
+      // Exactly one of: a text, a roll, a picture, a file.
+      if (typeof d.id !== 'string' || d.id.length > 40 || [text, roll, image, file].filter(Boolean).length !== 1) return { ok: false, reason: 'malformed' };
       if ((d.to !== undefined && typeof d.to !== 'string') || (d.blind !== undefined && typeof d.blind !== 'boolean')) {
         return { ok: false, reason: 'malformed' };
       }

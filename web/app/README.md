@@ -87,7 +87,16 @@ while the GM's page is away.
   is fetched in pieces when someone opens it. A picture the GM's page no longer has (a
   reload with the log off) is answered with `gone` ("This picture is no longer available");
   a fetch that hears nothing for 20 s fails and can be tried again.
-- "To" sends a message or a picture to one person. The GM is not shown private messages
+- Any other file up to 3.2 MB (N4) goes the same way (`sayFile`, `file` on `say` and on the
+  chat item: name made safe and at most 120 characters, type, size). It is shown as a chip
+  "📄 name · size" with a Download button: the click fetches its pieces, then the page hands
+  it to the browser as a download (always as `application/octet-stream`). The page never
+  shows or opens it. The GM's page keeps it as `media/<id>.<ext>` (`.bin` without a plain
+  extension), only when the log is on.
+- Web addresses (http and https) in messages are links that open in a new tab
+  (`rel="noopener noreferrer nofollow"`; `src/ui/links.ts`), built as React elements, never
+  as HTML. Trailing punctuation stays outside the link. No previews.
+- "To" sends a message, a picture or a file to one person. The GM is not shown private messages
   between players, but they are in the log. With "Show me private messages" on in Game
   settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can
   read private messages at this table", and messages between players sent from then on
@@ -98,7 +107,7 @@ while the GM's page is away.
 
 The log is JSON Lines, one object per line with `at` and `type`: `start`, `resume`, `end`,
 `join`, `leave`, `rename`, `remove`, `share`, `chat` (the whole message, hidden results
-included; for a picture its preview and file name) and `reveal`. The folder therefore holds private messages: one more reason to keep it private.
+included; for a picture its preview and file name, for a file its name and file name) and `reveal`. The folder therefore holds private messages: one more reason to keep it private.
 
 "Save full game log" in Game settings (N3; `saveLog: false` in `game.json`, absent = on) turns
 all of that off: no log file and no picture files for the session. The chat then lives only

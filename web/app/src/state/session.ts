@@ -15,7 +15,7 @@ import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
-import { base64ToBlob, blobToBase64, HISTORY, MAX_IMAGE_BYTES, PART_CHARS, partsFor, upsert, viewFor, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
+import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 
@@ -23,6 +23,8 @@ import { admit, savesLog, type Game } from './game';
 /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
 export const MEDIA_TIMEOUT_MS = 20_000;
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
+/** What travels in pieces with a message or chat item: its picture or its file (N4). */
+const attached = (m: { image?: ChatImage; file?: ChatFile }) => m.image ?? m.file;
 
 /** What the GM's page brings to a session. */
 export interface GmSide {
@@ -328,9 +330,23 @@ export class Session {
    * pieces. Returns false when it could not be sent.
    */
   sayImage(blob: Blob, image: ChatImage, to?: string): boolean {
-    if (!this.canSay || blob.size > MAX_IMAGE_BYTES) return false;
+    if (blob.size > MAX_IMAGE_BYTES) return false;
+    return this.sayAttached(blob, { image: { ...image, bytes: blob.size, type: blob.type, file: undefined } }, to);
+  }
+
+  /**
+   * Send a file that is not a picture (N4): the same way as a picture, as a chip that
+   * people download. Returns false when it could not be sent.
+   */
+  sayFile(blob: Blob, name: string, to?: string): boolean {
+    if (blob.size === 0 || blob.size > MAX_FILE_BYTES) return false;
+    return this.sayAttached(blob, { file: { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size } }, to);
+  }
+
+  private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
+    if (!this.canSay) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
-    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, image: { ...image, bytes: blob.size, type: blob.type, file: undefined }, ...this.gmReadsMark(to) });
+    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
     this.sent.set(id, blob);
     if (this.opts.gm) {
       void this.accept(msg, blob);
@@ -353,17 +369,23 @@ export class Session {
     }
   }
 
-  /** The picture of a chat message, as far as this page has it. Call openMedia() to fetch it. */
+  /** The picture or file of a chat message, as far as this page has it. Call openMedia() to fetch it. */
   mediaOf(itemId: string): MediaState | undefined {
     return this.media.get(itemId);
   }
 
-  /** Someone opened a picture: fetch it from the GM's page unless it is already here. */
+  /** The bytes of a chat file or picture that is here, for a download. */
+  mediaBlob(itemId: string): Blob | undefined {
+    return this.media.get(itemId)?.blob;
+  }
+
+  /** Someone opened a picture or downloads a file: fetch it from the GM's page unless it is already here. */
   openMedia(itemId: string): void {
     const have = this.media.get(itemId);
     if (have && (have.state === 'ready' || have.state === 'gone' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < MEDIA_TIMEOUT_MS))) return;
     const item = this.chat.find((it) => it.id === itemId);
-    if (!item?.image) return;
+    const what = item && attached(item);
+    if (!item || !what) return;
     // This page sent it: no need to fetch.
     const own = item.from === this.opts.id ? this.sent.get(itemId.slice(this.opts.id.length + 1)) : undefined;
     if (own) return this.haveMedia(itemId, own);
@@ -371,7 +393,7 @@ export class Session {
     this.emit();
     const gm = this.opts.gm;
     if (gm) {
-      const file = item.image.file;
+      const file = what.file;
       // No file (the log was off) or no such file: this page will not get it back.
       void (file && gm.loadMedia ? gm.loadMedia(file) : Promise.resolve(null)).then((blob) => {
         if (blob) this.haveMedia(itemId, blob);
@@ -419,11 +441,11 @@ export class Session {
       this.uploads.delete(msg.from);
       let blob: Blob;
       try {
-        blob = base64ToBlob(up.parts.join(''), up.msg.image!.type);
+        blob = base64ToBlob(up.parts.join(''), attached(up.msg)!.type);
       } catch {
         return;
       }
-      if (blob.size > MAX_IMAGE_BYTES) return;
+      if (blob.size > (up.msg.image ? MAX_IMAGE_BYTES : MAX_FILE_BYTES)) return;
       void this.accept(up.msg, blob, up.gmOn);
       return;
     }
@@ -435,7 +457,8 @@ export class Session {
     m.got = (m.got ?? 0) + 1;
     m.at = Date.now();
     if (m.got < msg.n) return;
-    const type = this.chat.find((it) => it.id === msg.id)?.image?.type;
+    const item = this.chat.find((it) => it.id === msg.id);
+    const type = item && attached(item)?.type;
     try {
       if (!type) throw new Error('no such message');
       this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), type));
@@ -453,9 +476,10 @@ export class Session {
     // not kept: the same short answer for each, so it tells nothing about other messages,
     // and the asking page stops waiting.
     const gone = () => this.room.send(make<GoneMsg>(this.opts.id, { t: 'gone', id: msg.id }), uuid);
-    if (!item?.image || !viewFor(item, msg.from, this.opts.id)) return gone();
+    const what = item && attached(item);
+    if (!item || !what || !viewFor(item, msg.from, this.opts.id)) return gone();
     let blob = this.media.get(item.id)?.blob ?? null;
-    if (!blob && item.image.file && gm.loadMedia) blob = await gm.loadMedia(item.image.file).catch(() => null);
+    if (!blob && what.file && gm.loadMedia) blob = await gm.loadMedia(what.file).catch(() => null);
     if (!blob) return gone();
     const b64 = await blobToBase64(blob);
     const n = Math.ceil(b64.length / PART_CHARS);
@@ -494,9 +518,10 @@ export class Session {
     if (this.chat.some((it) => it.id === id)) return;
     let to = msg.to;
     if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
-    if (msg.image && !picture) {
-      // A player announced a picture: its pieces follow. The message appears when all are here.
-      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(msg.image.bytes)), got: 0, gmOn });
+    const what = attached(msg);
+    if (what && !picture) {
+      // A player announced a picture or a file: its pieces follow. The message appears when all are here.
+      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(what.bytes)), got: 0, gmOn });
       return;
     }
     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
@@ -528,6 +553,20 @@ export class Session {
           await gm.saveMedia?.(file, picture);
         } catch {
           /* the picture still reaches everyone now; it just will not survive a reload */
+        }
+      }
+      item.at = Date.now();
+    } else if (msg.file && picture) {
+      // A file (N4): kept and named like a picture, with the extension of its own name
+      // when that is plain, so the GM can open it from the folder; ".bin" otherwise.
+      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${safeExt(msg.file.name)}` : undefined;
+      item.file = { name: safeFileName(msg.file.name), type: safeType(picture.type || msg.file.type), bytes: picture.size, file };
+      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
+      if (file) {
+        try {
+          await gm.saveMedia?.(file, picture);
+        } catch {
+          /* it still reaches everyone now; it just will not survive a reload */
         }
       }
       item.at = Date.now();
@@ -572,7 +611,7 @@ export class Session {
       size = 0;
     };
     for (const it of items) {
-      const weight = 300 + (it.text?.length ?? 0) + (it.image?.thumb.length ?? 0);
+      const weight = 300 + (it.text?.length ?? 0) + (it.image?.thumb.length ?? 0) + (it.file?.name.length ?? 0);
       if (batch.length >= 20 || size + weight > 48_000) flush();
       batch.push(it);
       size += weight;

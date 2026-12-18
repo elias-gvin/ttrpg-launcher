@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatFromLog, logName, parseInput, upsert, validItem, viewFor, type ChatItem } from './chat';
+import { chatFromLog, logName, parseInput, safeExt, safeFileName, safeType, sizeText, upsert, validFile, validItem, viewFor, type ChatItem } from './chat';
 import { roll } from './dice';
 
 const item = (over: Partial<ChatItem>): ChatItem => ({ id: 'a:1', at: 1, from: 'ann', name: 'Ann', text: 'hi', ...over });
@@ -90,5 +90,52 @@ describe('dice', () => {
   it('says so when it cannot read the dice', async () => {
     await expect(roll('2d6+')).rejects.toThrow(/Could not read/);
     await expect(roll('100000d6')).rejects.toThrow(/too many/);
+  });
+});
+
+describe('files (N4)', () => {
+  it('file names lose folders, control and direction characters, and leading dots', () => {
+    expect(safeFileName('C:\\Users\\me\\map.pdf')).toBe('map.pdf');
+    expect(safeFileName('../../etc/passwd')).toBe('passwd');
+    expect(safeFileName('.bashrc')).toBe('bashrc');
+    expect(safeFileName('invoice\u202Efdp.exe')).toBe('invoicefdp.exe');
+    expect(safeFileName('a\tb\nc  d.txt')).toBe('abc d.txt');
+    expect(safeFileName('what?.txt')).toBe('what_.txt');
+    expect(safeFileName('...')).toBe('file');
+    expect(safeFileName('')).toBe('file');
+  });
+
+  it('a long name is cut to 120 characters and keeps its extension', () => {
+    const name = safeFileName('x'.repeat(300) + '.docx');
+    expect(name).toHaveLength(120);
+    expect(name.endsWith('.docx')).toBe(true);
+    expect(safeFileName(name)).toBe(name);
+  });
+
+  it('saved with a plain extension of its own name, else .bin', () => {
+    expect(safeExt('Map.PDF')).toBe('pdf');
+    expect(safeExt('archive.tar.gz')).toBe('gz');
+    expect(safeExt('notes')).toBe('bin');
+    expect(safeExt('weird.ex e')).toBe('bin');
+  });
+
+  it('types: plain ones kept, anything else becomes plain bytes', () => {
+    expect(safeType('application/pdf')).toBe('application/pdf');
+    expect(safeType('')).toBe('application/octet-stream');
+    expect(safeType('text/html; charset=utf-8')).toBe('application/octet-stream');
+  });
+
+  it('a file in a chat item is checked like a picture', () => {
+    const ok = { name: 'a.pdf', type: 'application/pdf', bytes: 10 };
+    expect(validFile(ok)).toBe(true);
+    expect(validFile({ ...ok, name: '../a.pdf' })).toBe(false);
+    expect(validFile({ ...ok, bytes: 3_200_001 })).toBe(false);
+    expect(validFile({ ...ok, bytes: 0 })).toBe(false);
+    expect(validFile({ ...ok, type: 'text/html; x' })).toBe(false);
+    expect(validFile({ ...ok, file: '../x' })).toBe(false);
+    expect(validItem({ id: '1', at: 1, from: 'a', name: 'A', file: ok })).toBe(true);
+    expect(sizeText(512)).toBe('512 B');
+    expect(sizeText(12_345)).toBe('12 kB');
+    expect(sizeText(1_400_000)).toBe('1.4 MB');
   });
 });
