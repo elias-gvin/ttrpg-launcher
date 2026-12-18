@@ -692,6 +692,18 @@ What a proof looks like, for each setting: change it at a real table with two ma
 
 State: note only. Nothing measured, nothing built.
 
+#### Layouts must be tested too (GM, 2026-12-18 12:38)
+
+The GM, right after the quality note: "Layouts also should be tested. Especially this speaking big, especially when sharing screen or board".
+
+Reason, same as for quality: a layout choice that exists in the settings is not proof that the table really arranges itself that way. The layout "Speaker big" is the least tried one, and the hard cases are a shared screen and the board, where the middle is already taken.
+
+Honest state today (Claude): the layouts were checked by automatic checks for a screen share with a few fake faces, and by nobody with real people. "Speaker big" together with a shared screen or the board was never looked at by eye.
+
+What to try, each layout (Auto, Faces at the side, Faces on top, Grid, Speaker big) in each state: nothing shared, a screen shared, the board open; with 2, 4 and 7 people; with the chat narrow and wide; while different people speak in turn (does the big tile follow the speaker, does it jump too often, does it cover the shared thing). Write what was seen here; a layout that fails is fixed or removed.
+
+State: note only. Nothing tested, nothing built.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
