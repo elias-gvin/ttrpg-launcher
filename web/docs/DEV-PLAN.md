@@ -547,6 +547,50 @@ For the app (noted, not built; notes-only rule): Settings panel theme row become
 
 Drawn as version 12.
 
+#### Building version 12 of Game settings (GM, 2026-12-18 11:27: "Ok. Like it so far. Implement, please")
+
+This lifts the notes-only rule (08:45) for this design. Plan, written before the code; choices not said by the GM are Claude's and open to change after a try.
+
+| Part | How it is built | Reason |
+|---|---|---|
+| Page frame | Workspace line on top (as today), then the game name as the drop-down with Start session beside it, a left list (sections, with shortcuts indented), and one sheet of cards on the right | Version 12 as drawn |
+| Left list | A click scrolls to the card, outlines it for a moment, and unfolds what the shortcut names (Files: every person's files; Separate streams: the fold) | "по клику она будет кидать куда надо (может даже разворачивать свёрнутые настройки)" |
+| People | Rows as today plus a "Files · N" fold per person that lists the file names. Read-only for players' rows | Item 77 stands: the GM changes players' files only through the file system, so no drop area in a player's row. A web page cannot open the file manager, so the fold shows the folder's path instead of an "Open folder" button; a real button needs the local helper |
+| You | Name and picture, the same block as in the player panel | 10:30 decision |
+| Mic, camera and sound | The same rows as the player panel. They are settings of this device (kept in the browser), so they work before a session; while the table is open a change is passed to the open table | The table already keeps these in the browser's settings; one set of values, two places to reach it |
+| Microphone level on the sheet | A "Check level" button opens the microphone for a short time | The sheet has no open microphone of its own before the session, and holding one open all the time would light the recording mark for no reason |
+| Layout and appearance | Layout drawings and theme cards with accent swatches as ONE shared component, used by the sheet and by the player panel | 10:34 decision: players get the picture controls too; one component keeps both alike |
+| "Same theme for every player" | A checkbox. Off: the picker sets the GM's own device theme, as for a player. On: the same picker sets the game's theme (Dark, Light, own accent and tint), and players' pickers are greyed out as today | One picker instead of two; the checkbox says whom it applies to. "System" cannot be given to everyone, so it is off while the box is ticked |
+| Call quality | Its own card, the four choices as buttons | 10:27 decision |
+| Streaming and recording | "Record everything" card with its link in front; the link builder for separate streams inside a fold; the game log checkbox | 10:05: "90% of the time I will use only the common link" |
+| The whole game | Rename (the game name becomes editable here), Reset all links, Remove game | Rare and dangerous actions at the end |
+
+Not in this pass: dropping files into the sheet, an Open folder button, per-stream quality choices (the recording link always gets the best the cameras send).
+
+#### Version 12 as built (2026-12-18, 11:30 to 11:50)
+
+What was built, and the choices made while building. The choices are Claude's unless marked, and open to change after the GM's try.
+
+| What | How it is built | Why |
+|---|---|---|
+| One set of pickers | `src/ui/Pickers.tsx` holds the layout drawings, the theme cards, the accent swatches, the interface size row and the microphone, camera and sound blocks. The settings panel at the table and the Game settings sheet both use it. | The GM's rule: his own settings must look the same as the players'. One component cannot drift apart from itself, two copies would. |
+| Theme cards | System, Dark and Light as small pictures drawn from the themes' real colours; System is half dark, half light. | After the example the GM sent; a picture says more than the word. |
+| Accent swatches | The theme's own accent first (marked A), seven ready colours, then a field for any colour. | The GM's example had a row of ready colours with the theme's own first. Picking from a row is one click; the free field stays for the rest. |
+| "Same theme for every player" | One checkbox under the theme cards. Off: the cards set this computer's theme. On: the same cards set the game's theme, System is greyed out, and a "Background tint" row appears. Ticking it gives everyone what the GM's screen shows at that moment. | One picker with a switch, not two pickers, so the GM never has to work out which of two themes is in force. Starting from what is on screen means nothing jumps when the box is ticked. |
+| Custom theme | No separate "Custom" choice any more: choosing an accent or a tint while the box is ticked makes the game's theme custom, and the A swatch brings the plain theme back. | "Custom" as a fourth choice next to Dark and Light was a mode the GM had to enter first; now the colours are simply there. |
+| Preview without a table | While no table is open, the Game settings page itself shows the game's theme, including every step of a colour drag. | Otherwise the GM would choose Light for everyone and see nothing change until the session starts. |
+| Mic, camera and sound on the sheet | With the table open, the sheet shows the table's live values and asks the table to make each change (`src/ui/liveDevices.ts`). Without a table, the choice is saved in the browser and "Check level" opens the microphone only while it is pressed on. | Only the table can swap a microphone inside a running call. Before the session there is no call, and a microphone that stays open on a settings page would be a surprise. |
+| Left list | Seven sections; five shortcuts under them (Files, Guest and spectator links, Theme, Separate streams, Game log). A click scrolls there and outlines the place for a moment; "Files" opens every person's files, "Separate streams" opens the link builder. | The GM's twist on version 7. The outline answers the worry that a jump on one long page is not seen. |
+| Files under each person | A "Files · N" button on every row, the GM's own row included; unfolded it lists the names and sizes and says where the folder is. Read-only. | Folded because rarely needed (the GM's frequency rule). Read-only because item 77 stands: each person edits their own files in the app, the GM changes a player's files with the file manager. |
+| Record everything | A card in front with one link (everything players see, names, sound). The builder for separate streams is folded under it. | The GM: "90% of the time I will use only the common link". |
+| Call quality | Its own card, four buttons. | The GM asked for its own category; buttons show all four choices at once. |
+| The whole game | Name (new: the game can be renamed, not while its table is open), Reset all links, Remove game. | Rare and heavy things at the end, away from daily clicks. |
+| Session buttons | Start session, or Go to the table and End session, at the top right beside the game's name. | They act on the whole game, so they sit with its name, and stay the first thing in sight. |
+
+Not built in this pass: dropping files onto the sheet, an "Open folder" button (a web page cannot open the file manager without the local helper), quality per stream link.
+
+Checks changed with it: in `test/share.mjs` the theme checks tick the new checkbox and click the theme cards, and the quality check clicks the quality buttons.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

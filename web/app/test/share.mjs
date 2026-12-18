@@ -445,11 +445,15 @@ try {
     if ((await themeOf(ann)) !== 'light') throw new Error('light was not applied');
     await click(ann, '[data-theme-pick=dark]');
     await showSettings();
-    await fill(gm, '[data-game-theme]', 'light');
+    // Game settings, version 12: one theme picker, and a checkbox that makes it speak for everyone.
+    await click(gm, '[data-game-theme-all]');
+    await until('the box is ticked', () => gm.evaluate(() => document.querySelector('[data-game-theme-all]').checked), 5000);
+    if (!(await disabled(gm, '[data-card=look] [data-theme-pick=system]'))) throw new Error('System can be chosen for everyone');
+    await click(gm, '[data-card=look] [data-theme-pick=light]');
     for (const p of [ann, bob, eye, gm]) await until('light for everyone', async () => (await themeOf(p)) === 'light', 10000);
     if (!(await disabled(ann, '[data-theme-pick=dark]'))) throw new Error('the player can still switch');
     if (!(await has(ann, '[data-theme-enforced]'))) throw new Error('no note that the GM set the theme');
-    await fill(gm, '[data-game-theme]', '');
+    await click(gm, '[data-game-theme-all]');
     await until("Ann's own theme is back", async () => (await themeOf(ann)) === 'dark', 10000);
     if (await disabled(ann, '[data-theme-pick=dark]')) throw new Error('the switch stayed greyed out');
     await click(gm, '[data-act=go-table]');
@@ -471,18 +475,19 @@ try {
     await fill(ann, '[data-accent-pick]', '#ff00ff');
     await until('Ann\'s own accent', async () => (await look(ann)).mark === 'accent', 5000);
     await showSettings();
-    await fill(gm, '[data-game-theme]', 'custom');
-    await until('the custom row', () => has(gm, '[data-theme-custom-row]'), 5000);
-    await fill(gm, '[data-game-theme-base]', 'light');
+    await click(gm, '[data-game-theme-all]');
+    await until('the tint row', () => has(gm, '[data-theme-custom-row]'), 5000);
+    await click(gm, '[data-card=look] [data-theme-pick=light]');
+    await until('light is chosen', async () => (await attr(gm, '[data-card=look] [data-theme-pick=light]', 'aria-checked')) === 'true', 5000);
     await fill(gm, '[data-game-theme-tint]', '#000000');
-    await fill(gm, '[data-game-theme-accent]', '#ffff00');
+    await fill(gm, '[data-card=look] [data-accent-pick]', '#ffff00');
     for (const p of [ann, bob, eye, gm]) {
       await until('the custom theme everywhere', async () => { const l = await look(p); return l.mark === 'custom' && l.theme === 'light' && l.accent !== '#ffff00'; }, 10000);
       const l = await look(p);
       if (l.text < 4.5 || l.dim < 4.5) throw new Error('text is hard to read: ' + JSON.stringify(l));
     }
     if (!(await disabled(ann, '[data-accent-pick]'))) throw new Error('Ann can still pick her accent');
-    await fill(gm, '[data-game-theme]', '');
+    await click(gm, '[data-game-theme-all]');
     await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'accent' && l.theme === 'dark'; }, 10000);
     await click(ann, '[data-act=accent-reset]');
     await until('the theme\'s own accent', async () => (await look(ann)).mark === '', 5000);
@@ -522,7 +527,7 @@ try {
     await bob.reload();
     await until('Bob is back', async () => (await phase(bob)) === 'in', 60000);
     await showSettings();
-    await fill(gm, '[data-game-quality]', 'low');
+    await click(gm, '[data-quality-pick=low]');
     await click(gm, '[data-act=go-table]');
     const caps = () => bob.evaluate(() => window.__pcs.filter((pc) => pc.connectionState !== 'closed').flatMap((pc) => pc.getSenders())
       .filter((s) => s.track?.kind === 'video').map((s) => s.getParameters().encodings?.[0]?.maxBitrate ?? 0).sort((a, b) => a - b));
@@ -532,7 +537,7 @@ try {
       return c.length >= 4 && c.filter((v) => v === 250000).length === c.length - 1 && c.at(-1) === 2500000;
     }, 20000).catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await caps())); });
     await showSettings();
-    await fill(gm, '[data-game-quality]', 'auto');
+    await click(gm, '[data-quality-pick=auto]');
     await click(gm, '[data-act=go-table]');
     // Auto: 2500 kbps shared by the viewers (the GM, Ann, Gus, the spectator), between 250 and 800.
     await until('back to auto', async () => {

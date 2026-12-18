@@ -16,6 +16,7 @@ import { Settings } from './Settings';
 import { Stage } from './Stage';
 import { useSpeaker } from './speaker';
 import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
+import { setLiveDevices, type LiveDevices } from './liveDevices';
 import { Tile } from './Tile';
 
 export type LeftReason = 'left' | 'denied' | 'removed' | 'ended';
@@ -417,6 +418,37 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   });
   const currentMic = rawMic.current?.getSettings().deviceId;
   const currentCam = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  // The device settings and the ways to change them: for the settings panel here, and for
+  // the GM's Game settings sheet, which shows the same rows (ui/liveDevices.ts).
+  const deviceSide: LiveDevices = {
+    devices,
+    micId: currentMic,
+    camId: currentCam,
+    hasMic,
+    hasCam,
+    onDevice: (kind, deviceId) => void switchDevice(kind, deviceId),
+    micTrack: rawMic.current,
+    micOn,
+    cleanup,
+    onCleanup: (on) => void changeCleanup(on),
+    gate,
+    onGate: changeGate,
+    speakerId,
+    onSpeaker: (deviceId) => { setSpeakerId(deviceId); savePrefs({ speakerId: deviceId }); },
+    layout,
+    onLayout: (l) => { setLayout(l); savePrefs({ layout: l }); },
+    theme,
+    onTheme: (t) => { setTheme(t); savePrefs({ theme: t }); applyTheme(); },
+    scale,
+    onScale: (v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); },
+    accent,
+    onAccent: (a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); },
+  };
+  const isGmTable = session.isGm;
+  useEffect(() => {
+    if (isGmTable) setLiveDevices(deviceSide);
+  });
+  useEffect(() => () => { if (isGmTable) setLiveDevices(null); }, [isGmTable]);
   const watchers = session.watchers();
   const connected = room.status === 'connected';
 
@@ -593,30 +625,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           name={session.selfName}
           avatar={session.selfAvatar}
           onProfile={changeProfile}
-          devices={devices}
-          micId={currentMic}
-          camId={currentCam}
-          hasMic={hasMic}
-          hasCam={hasCam}
-          onDevice={(kind, deviceId) => void switchDevice(kind, deviceId)}
-          micTrack={rawMic.current}
-          micOn={micOn}
-          cleanup={cleanup}
-          onCleanup={(on) => void changeCleanup(on)}
-          gate={gate}
-          onGate={changeGate}
-          speakerId={speakerId}
-          onSpeaker={(deviceId) => { setSpeakerId(deviceId); savePrefs({ speakerId: deviceId }); }}
-          layout={layout}
-          onLayout={(l) => { setLayout(l); savePrefs({ layout: l }); }}
-          theme={theme}
-          onTheme={(t) => { setTheme(t); savePrefs({ theme: t }); applyTheme(); }}
-          scale={scale}
-          onScale={(v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); }}
+          {...deviceSide}
           enforcedTheme={enforced}
           enforcedCustom={!!custom}
-          accent={accent}
-          onAccent={(a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); }}
           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}
