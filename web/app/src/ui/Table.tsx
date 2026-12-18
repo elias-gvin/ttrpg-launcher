@@ -30,6 +30,8 @@ interface Props {
   startedAt?: number;
   /** GM only: the chat of that session so far. */
   history?: ChatItem[];
+  /** GM only: whether the session picked up after a reload writes its log (N3). */
+  saveLog?: boolean;
   /** GM only: the name or picture was changed in the settings panel; it is saved with the game. */
   onProfile?: (name: string, avatar: string | undefined) => void;
 }
@@ -56,11 +58,11 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, fake: link.fake,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, saveLog, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps

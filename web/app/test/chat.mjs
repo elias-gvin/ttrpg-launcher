@@ -350,6 +350,32 @@ try {
     for (const p of [gm, ann]) await until('a new message after the reload', () => shows(p, 'still here'), 15000);
     if ((await chat(ann)).filter((x) => x.text.includes('hello table')).length !== 1) throw new Error('messages are doubled after the reload');
   });
+
+  await check('"Save full game log" off: the next session writes nothing, and a reload of the GM page loses its chat (N3)', async () => {
+    await showSettings();
+    await until('the game log switch', () => has(gm, '[data-game-save-log]'), 10000);
+    if (!(await gm.evaluate(() => document.querySelector('[data-game-save-log]').checked))) throw new Error('not ticked by default');
+    await click(gm, '[data-game-save-log]');
+    await until('the note that it counts from the next session', async () => (await text(gm, '[data-game-log-note]')).includes('not being saved'), 5000);
+    if (!/reload/.test(await text(gm, '[data-section=game-log]'))) throw new Error('the switch does not say a reload loses the chat');
+    await click(gm, '[data-act=end-session]');
+    await click(gm, '[data-act=end-session-yes]');
+    await until('Start session again', () => has(gm, '[data-act=start-session]'), 15000);
+    if (await has(gm, '[data-game-log-note]')) throw new Error('the note stayed after the session ended');
+    await sleep(1000);
+    const logBefore = await logText();
+    await showTable();
+    await until('GM at the table again', async () => (await phase(gm)) === 'in', 40000);
+    await say(gm, 'not kept anywhere');
+    await until('the GM sees it', () => shows(gm, 'not kept anywhere'), 10000);
+    await sleep(1500);
+    const logAfter = await logText();
+    if (logAfter !== logBefore) throw new Error('something was written to the log: ' + logAfter.slice(logBefore.length, logBefore.length + 200));
+    await gm.reload();
+    await until('the GM back at the table', async () => (await phase(gm)) === 'in', 40000);
+    await sleep(1500);
+    if ((await chat(gm)).length) throw new Error('the chat came back after the reload without a log');
+  });
 } catch (e) {
   console.log('STOPPED: ' + e.message);
 } finally {
@@ -357,6 +383,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 14;
+const TOTAL = 15;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

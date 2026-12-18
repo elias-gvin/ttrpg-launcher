@@ -2,7 +2,7 @@
 // (mockup V1Players.dc.html; reasons in V1-SCOPE.md items 8 and 9, PRD §5.10).
 
 import { useEffect, useState } from 'react';
-import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, type Game, type Player } from '../state/game';
+import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { isQuality, QUALITIES } from '../rtc/quality';
 import type { Session } from '../state/session';
@@ -133,6 +133,7 @@ export function GameSettings(p: Props) {
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
             <Recording game={game} readOnly={readOnly} onSave={p.onSave} />
+            <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
             <Look game={game} readOnly={readOnly} onSave={p.onSave} />
             <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
@@ -444,6 +445,48 @@ function Recording(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Prom
         )}
       </div>
       <p className="faint small">In OBS: Sources → + → Browser, paste the link, set the size you record in (for example 1920 × 1080), and tick “Control audio via OBS” to mix its sound.</p>
+    </section>
+  );
+}
+
+/**
+ * "Save full game log" (N3, GM item 69): checked by default. Off means nothing of the
+ * session reaches the folder, so the box must say what that costs: the GM's page then
+ * cannot bring the chat back after a reload.
+ */
+function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; onSave: (g: Game) => Promise<void> }) {
+  const on = savesLog(p.game);
+  const running = p.session?.isGm ? p.session.saveLog : undefined;
+  return (
+    <section className="rowbox" data-section="game-log">
+      <span className="label">📜 GAME LOG</span>
+      <label className="inline small grow">
+        <input
+          type="checkbox"
+          data-game-save-log
+          checked={on}
+          disabled={p.readOnly}
+          onChange={(e) => void p.onSave({ ...p.game, saveLog: e.target.checked ? undefined : false })}
+        />
+        <span>
+          Save full game log
+          <span className="faint">
+            {on
+              ? ' · the chat (private messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved and a reload of your page loses the chat.'
+              : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it.'}
+          </span>
+          {running !== undefined && (
+            <>
+              <br />
+              <span data-game-log-note>
+                {running === on
+                  ? 'A change takes effect at the next session start.'
+                  : <b>{running ? 'This session is still being saved' : 'This session is not being saved'}; the change takes effect at the next session start.</b>}
+              </span>
+            </>
+          )}
+        </span>
+      </label>
     </section>
   );
 }

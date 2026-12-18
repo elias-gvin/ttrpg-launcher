@@ -89,6 +89,13 @@ The log is JSON Lines, one object per line with `at` and `type`: `start`, `resum
 `join`, `leave`, `rename`, `remove`, `share`, `chat` (the whole message, hidden results
 included; for a picture its preview and file name) and `reveal`. The folder therefore holds private messages: one more reason to keep it private.
 
+"Save full game log" in Game settings (N3; `saveLog: false` in `game.json`, absent = on) turns
+all of that off: no log file and no picture files for the session. The chat then lives only
+in the open pages (the GM's page keeps pictures in memory to serve them), and a reload of the
+GM's page comes back with an empty chat. The choice is read when a session starts and kept
+for the whole session, also across a reload of the GM's page (`table.gm.live` in
+sessionStorage remembers it), so a session never has half a log.
+
 ## Screen share, layout, settings
 
 Only the GM shares (the button with the screen-and-arrow icon in the bottom bar). The

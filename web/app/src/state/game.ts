@@ -60,6 +60,12 @@ export interface Game {
   bigAvatars?: boolean;
   /** Room video quality (N1): how much each camera sends to each viewer. Absent: auto. */
   quality?: Exclude<Quality, 'auto'>;
+  /**
+   * "Save full game log" (N3, GM item 69): false = nothing of a session is written to the
+   * folder, no log and no chat pictures. Absent (older game files too) = saved. Read when
+   * a session starts; a change during a session counts from the next one.
+   */
+  saveLog?: false;
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;
@@ -100,6 +106,8 @@ export function commonLinks(existing: readonly GuestLink[]): GuestLink[] {
 }
 /** The guest link ID of recording pages. */
 export const REC = 'rec';
+/** Whether sessions of this game write their log (absent = yes). */
+export const savesLog = (game: Pick<Game, 'saveLog'>): boolean => game.saveLog !== false;
 /** Brings a game read from disk to the current shape. */
 export function normalize(game: Game): Game {
   return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };

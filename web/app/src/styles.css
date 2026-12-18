@@ -181,6 +181,8 @@ input, select {
 .status.live { color: var(--good); }
 .inline { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 .inline select { width: auto; padding: 5px 8px; }
+/* A checkbox in a settings row sits beside its words instead of taking half the row. */
+.inline > input[type=checkbox] { width: auto; flex: none; }
 button.quiet.dimmed { color: var(--dim); }
 .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .dialog h1 { font-size: 22px; }

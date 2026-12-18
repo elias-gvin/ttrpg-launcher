@@ -76,11 +76,11 @@ const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as
 
 let game: Game;
 let log: LogEvent[];
-async function table() {
+async function table(extra: Partial<Game> = {}) {
   game = newGame('Test');
   const ann = newPlayer('Ann');
   const bob = newPlayer('Bob');
-  game = { ...game, players: [ann, bob] };
+  game = { ...game, ...extra, players: [ann, bob] };
   log = [];
   const base = { room: game.room, password: game.password };
   const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: (_t, e) => log.push(e) } });
@@ -493,3 +493,53 @@ describe('pictures in the chat', () => {
   });
 });
 
+
+describe('"Save full game log" (N3)', () => {
+  const THUMB = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';
+  const picture = () => new Blob([new Uint8Array(5000).fill(7)], { type: 'image/png' });
+  const meta = (): ChatImage => ({ type: 'image/png', w: 80, h: 60, bytes: 5000, thumb: THUMB });
+  const long = () => new Promise((r) => setTimeout(r, 150));
+
+  it('a game file without the field saves the log', async () => {
+    const t = await table();
+    expect(t.gm.saveLog).toBe(true);
+    expect(log[0].type).toBe('start');
+  });
+
+  it('off: nothing is logged and no picture is saved, but the chat and pictures still reach everyone', async () => {
+    const t = await table({ saveLog: false });
+    const saved: string[] = [];
+    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string) => { saved.push(file); };
+    expect(t.gm.saveLog).toBe(false);
+    t.a.say({ kind: 'text', text: 'hello' });
+    t.a.sayImage(picture(), meta());
+    await long();
+    expect(texts(t.b)[0]).toBe('hello');
+    expect(t.b.chatView()).toHaveLength(2);
+    const id = t.b.chatView()[1].id;
+    expect(t.b.chatView()[1].image?.file).toBeUndefined();
+    // The GM's page serves the picture from memory.
+    t.b.openMedia(id);
+    await long();
+    expect(t.b.mediaOf(id)?.state).toBe('ready');
+    await t.gm.end();
+    expect(log).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
+  it('the choice is fixed when the session starts: a change during it counts from the next one', async () => {
+    const t = await table({ saveLog: false });
+    game = { ...game, saveLog: undefined };
+    t.a.say({ kind: 'text', text: 'hello' });
+    await settle();
+    expect(log).toEqual([]);
+    // A GM page that comes back keeps the choice the session started with.
+    const side = { game: () => game, seen: () => undefined, log: (_t: number, e: LogEvent) => { log.push(e); } };
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, saveLog: false, gm: side });
+    expect(gm2.saveLog).toBe(false);
+    expect(log).toEqual([]);
+    const gm3 = new Session({ room: game.room + 'x', password: game.password, id: game.gmId, name: 'Greg', gm: side });
+    expect(gm3.saveLog).toBe(true);
+    expect(log.map((e) => e.type)).toEqual(['start']);
+  });
+});

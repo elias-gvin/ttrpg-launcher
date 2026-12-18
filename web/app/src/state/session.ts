@@ -16,7 +16,7 @@ import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import { base64ToBlob, blobToBase64, HISTORY, MAX_IMAGE_BYTES, PART_CHARS, partsFor, upsert, viewFor, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
-import { admit, type Game } from './game';
+import { admit, savesLog, type Game } from './game';
 
 /** An error in words, also when it is not an Error object. */
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
@@ -55,6 +55,12 @@ export interface SessionOptions {
   startedAt?: number;
   /** GM only: the chat so far, read back from the log after a reload. */
   history?: ChatItem[];
+  /**
+   * GM only: whether this session writes its log and chat pictures (N3). Given when a
+   * running session is picked up after a reload, so it keeps the choice it started with;
+   * absent: the game's setting now.
+   */
+  saveLog?: boolean;
   /** Tests: share a drawn picture instead of asking the browser for a screen. */
   fake?: boolean;
 }
@@ -83,6 +89,13 @@ export class Session {
    */
   chat: ChatItem[] = [];
 
+  /**
+   * GM: this session writes its log and keeps chat pictures as files (N3). Fixed for the
+   * whole session: "off" must not leave half a log behind, and "on" halfway would give a
+   * log without its beginning. Off: the chat lives only in the open pages' memory.
+   */
+  readonly saveLog: boolean = false;
+
   private readonly listeners = new Set<() => void>();
   private readonly removedIds = new Set<string>();
   private ticks = 0;
@@ -94,6 +107,7 @@ export class Session {
     this.selfAvatar = opts.avatar;
     if (opts.gm) {
       this.startedAt = opts.startedAt ?? Date.now();
+      this.saveLog = opts.saveLog ?? savesLog(opts.gm.game());
       this.gmName = opts.name;
       this.chat = opts.history ?? [];
       this.enforcedTheme = opts.gm.game()?.theme;
@@ -451,15 +465,18 @@ export class Session {
       }
       item.at = Date.now();
     } else if (msg.image && picture) {
-      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4).
+      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4). Without
+      // a log (N3) it is kept in this page's memory only, which serves it to the others.
       const ext = picture.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
-      const file = `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${ext}`;
+      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${ext}` : undefined;
       item.image = { ...msg.image, type: picture.type, bytes: picture.size, file };
       this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
-      try {
-        await gm.saveMedia?.(file, picture);
-      } catch {
-        /* the picture still reaches everyone now; it just will not survive a reload */
+      if (file) {
+        try {
+          await gm.saveMedia?.(file, picture);
+        } catch {
+          /* the picture still reaches everyone now; it just will not survive a reload */
+        }
       }
       item.at = Date.now();
     } else {
@@ -610,7 +627,9 @@ export class Session {
   private readonly guests = new Map<string, string>();
 
   private log(event: LogEvent): void {
-    if (this.opts.gm && this.startedAt !== null) this.opts.gm.log(this.startedAt, event);
+    // With "Save full game log" off, nothing at all is written (N3): "off" must mean off,
+    // or the folder would still hold private messages.
+    if (this.opts.gm && this.startedAt !== null && this.saveLog) this.opts.gm.log(this.startedAt, event);
   }
 
   private emit(): void {

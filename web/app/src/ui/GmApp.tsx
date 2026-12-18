@@ -15,12 +15,13 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[] };
+type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17): this tab remembers
-// which session is running and since when, and goes back into it.
+// which session is running and since when, and goes back into it. It also remembers
+// whether that session writes its log (N3): absent, from before N3, means it does.
 const LIVE_KEY = 'table.gm.live';
-function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table' } | null {
+function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table'; saveLog?: boolean } | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(LIVE_KEY) ?? 'null');
     return v && typeof v.gameId === 'string' && typeof v.startedAt === 'number' ? v : null;
@@ -55,9 +56,11 @@ export function GmApp() {
       setGames(list);
       const was = rememberedLive();
       if (was && list.some((g) => g.id === was.gameId)) {
-        // The chat so far comes back from the session's log.
-        const history = chatFromLog(await store.readLog(was.gameId, logName(was.startedAt)));
-        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history });
+        // The chat so far comes back from the session's log. A session without a log
+        // (N3) starts again with an empty chat on this page: there is nothing to read.
+        const saveLog = was.saveLog !== false;
+        const history = saveLog ? chatFromLog(await store.readLog(was.gameId, logName(was.startedAt))) : [];
+        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog });
         setCurrentId(was.gameId);
         setView(was.view === 'table' ? 'table' : 'settings');
       }
@@ -106,7 +109,7 @@ export function GmApp() {
   useEffect(() => {
     if (!live || !session || session.startedAt === null) return;
     try {
-      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view }));
+      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog }));
     } catch { /* the reload then simply starts fresh */ }
   }, [live, session, view]);
 
@@ -198,6 +201,7 @@ export function GmApp() {
               onSession={setSession}
               startedAt={live.startedAt}
               history={live.history}
+              saveLog={live.saveLog}
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={sessionOver}
             />
