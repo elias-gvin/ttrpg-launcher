@@ -715,6 +715,79 @@ Two different camera options:
 
 Notes for when it is taken up (Claude's, not decided): both belong with the camera rows in "Mic, camera and sound", the same for players and the GM. Blur needs a model that finds the person in each frame, which costs processor time on weak machines, so it must be measured before it is promised (see the note on proving settings above). A green screen cut-out is plain colour maths and cheap, but what replaces the green is open: nothing (see-through tile), the person's picture, or the theme colour. Both change what is SENT, so the other players and the recording get the processed picture.
 
+#### Show when saving or syncing fails (GM, 2026-12-18 14:40)
+
+The GM, a thought: "There would be different functionality that is related to file synchronization between player and GM -> there should be indicators if smth wrong with network, if couldn't update/save/sync and so on". Note only, nothing built.
+
+What it asks: wherever something travels between a player and the GM (a player's notes and files saved on the GM's side, pictures, settings kept by the GM, later anything else that syncs), the person must SEE its state: saved, still sending, or failed, and that the network is in trouble.
+
+Reason as read (Claude's, to confirm): everything of a player is kept on the GM's machine, so a silent failure means lost work that the player believes is saved. A visible state is the only way to trust it.
+
+Notes for when it is taken up (Claude's, not decided): by his consistency principle it should be ONE indicator with the same three states everywhere, not a different sign per feature; a failed save keeps the text on the player's side and tries again when the connection is back; the same sign can show "the GM is not reachable". What the app does today when a save fails is not checked and has to be looked at first.
+
+#### Emoji on buttons, an idea to check (GM, 2026-12-18 14:42)
+
+The GM, a thought "that should be checked": "we might try adding emodizies in the interface (buttons) where it is applicable. For simpler reading of the UI". Note only, nothing built, not decided.
+
+His reason: a small picture on a button is read faster than a word, so the interface is easier to scan.
+
+To weigh when it is checked (Claude's notes, not decided):
+
+- History: in the version 12 build of Game settings and the players' panel Claude REMOVED the emoji from the section titles to match the board, which has none. So this idea goes the other way for buttons, and the board would need the same change.
+- For: faster scanning, friendlier, no words to translate for the picture part.
+- Against: emoji look different on Linux, macOS, Windows and phones and cannot take the theme or accent colour; some meanings have no clear emoji; a picture alone is a guess, so the word must stay beside it.
+- A middle way to try: one drawn icon set in the theme's colour instead of emoji, or emoji only on a few frequent buttons (mic, camera, share, away, files, music).
+- By his consistency principle it should be all buttons of one kind or none, not a mix.
+- How to check: draw one screen both ways on the canvas and let him compare.
+
+Addition (GM, 2026-12-18 14:48): "mb relace mic, camera, show, music, end session in the Table menu with emojis". So the first place to try the idea is the bar of buttons at the table: Mic, Camera, Show, Music, End session. Still "maybe", note only. Four seconds later he corrected the word: "icons". So for the table bar he means ICONS, not emoji. Whether the earlier idea for other buttons also means icons is not said; to ask. Icons drawn as one set take the theme and accent colour and look the same on every system, which removes the main points against emoji above.
+
+Notes (Claude's, not decided): these five are the most pressed buttons, so they are the right test. Mic and camera have well known pictures and must also show their state (on, off, muted by the GM). "Show" and "Music" are clear enough with a screen and a note. "End session" is the risky one: it ends the game for everyone, so a picture alone could be pressed by mistake; it should keep its word or stay visibly apart, and keep its confirm step. Each button needs a tooltip with the word, and the word must stay for screen readers. The players' bar has the same buttons minus the GM ones, so both change together.
+
+#### The left list in Game settings should show where you are (GM, 2026-12-18 14:42)
+
+The GM: "left content menu in Settings could highlight on which part you are looking at". Note only, nothing built.
+
+What it asks: while the long sheet scrolls, the entry of the section now on screen is highlighted in the left list. Today the list only jumps to a place and flashes the target; it does not follow the scrolling.
+
+Reason as read (Claude's): on one long sheet the list is the map, and a map should show "you are here"; it also confirms that a click landed where it should.
+
+Notes for when it is built (Claude's, not decided): highlight the section heading entry; a shortcut under it (Files, Theme, Separate streams, Game log) is highlighted only when its own part is on screen; the last short section must still be reachable as "current" at the very bottom of the page. Small change, no setting.
+
+#### Name and picture need Save and Cancel (GM, 2026-12-18 14:43)
+
+The GM: "in name/image of a character -> you prob need some save/cancel button". Note only, nothing built. His "prob" makes it a likely wish, not a final decision.
+
+Today the name field and the picture in the "You" block take effect as you type or pick, and during a running session everyone sees the change at once (the page says so). There is nothing to confirm and nothing to take back.
+
+Reason as read (Claude's, to confirm): a half-typed name is shown to the whole table letter by letter, a wrong picture goes out before it can be looked at, and there is no way to say "no, keep the old one". A name and a face are how the others recognise a person, so a change should be a deliberate act.
+
+Notes for when it is built (Claude's, not decided): the same block is used by players and by the GM, so both get the same buttons (his consistency principle); Save and Cancel appear only after something was changed; the new picture is shown as a preview to the person alone until Save; leaving the page with unsaved changes drops them or asks. Open: whether other settings on the sheet stay instant (switches, theme, quality) while only name and picture ask for Save; one rule would be "what the others see of YOU needs Save, the rest is instant".
+
+#### Appearance should be more flexible (GM, 2026-12-18 14:43)
+
+The GM: "appearance should be more flexible: font, backgroind, accent color". Note only, nothing built.
+
+What it asks: more of the look can be chosen by the person. He names three things: the font, the background, the accent colour.
+
+State today: theme cards (System, Dark, Light), an accent colour row of seven ready colours plus a free colour, interface size. The GM's game theme adds a background tint. There is NO font choice, and a player cannot set a background of their own.
+
+It continues his earlier points: the screenshot of another app's appearance settings (theme cards, accent swatches, interface font and size) and "themes should be more adjustable, the default light one is not great".
+
+Notes for when it is taken up (Claude's, not decided): font = a short list of ready fonts shipped with the app, not any font from the web (the app is static and must not call outside); background = a colour or tint first, a picture is a bigger question (legibility of text on top, where the file is kept); accent already exists, so "more flexible" there may mean the accent should colour more of the interface, to ask. The same controls for players and the GM, and all of it under the GM's "same theme for every player" rule, which has to say what it locks (font too?).
+
+#### A shortcut in the left list opens on the first click and closes on the second (GM, 2026-12-18 14:45)
+
+The GM: "when I click on files or some other expandable element from the contents list -> it should expand. When click second time -> close". Note only, nothing built.
+
+What it asks: a shortcut that leads to a folded part (Files, Separate streams) is a toggle. First click: go there and unfold. Second click: fold again.
+
+Today the shortcut only unfolds: clicking it again does nothing, and the part can only be closed by its own button on the sheet. He wrote "it should expand" too, so the first click may also have failed for him somewhere; to check on his machine before building.
+
+Reason as read (Claude's): the same control should undo what it did, which is his idempotency and consistency point; one place to open and close is less to learn than "open here, close there".
+
+Notes for when it is built (Claude's, not decided): "Files" unfolds every person's files at once, so the second click folds all of them; a part opened by its own button counts as open, so a click on the shortcut then closes it; together with the "you are here" highlight the list can also show which folded parts are open.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
