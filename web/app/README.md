@@ -176,8 +176,9 @@ gets the base) plus `custom: { accent, tint }` in the roster (`themeCustom` in t
 file), each exactly `#rrggbb` or dropped by `parse()`. `src/ui/colors.ts` works the colours
 out against the base's values (`BASES`, kept equal to `styles.css` by a unit test): text
 colours always come from the base; the tint is mixed into the surfaces only as far as text
-and dim text keep 4.5:1 (faint text 3:1 on the page and panels); an accent that would not
-read as words at 4.5:1 is moved towards the base's text colour; words on accent-coloured
+and dim text keep 4.5:1 and faint text 3:1 on every surface with words; an accent that would
+not read as words at 4.5:1 on the page, panels, raised parts, tiles, hover and the warning
+and error banners is moved towards the base's text colour; words on accent-coloured
 buttons are black or white. A person's own accent goes through the same check, and the
 GM's theme (any of the three) overrides it while it is set. `ui/theme.ts` sets the results
 as inline CSS variables on `<html>` (`data-theme-custom` = `custom` or `accent`).
@@ -221,7 +222,12 @@ person's tile shows "🔔 Ring" on the GM's page; coming back from Away the GM g
 turns its own mic off and says "The GM muted you"; the person can turn it on again. A page
 acts on `ring` and `mute` only when they come over the connection the GM's roster came
 over (`Session.rosterUuid`), and only once let in. The session counts them (`rang`,
-`mutedByGm`); the table plays or acts when the count goes up.
+`mutedByGm`); the table plays or acts when the count goes up. Every ring also shows a banner
+("🔔 The GM is calling everyone back" / "🔔 The GM is calling you", from the optional `all`
+on `ring`) until it is clicked or the person comes back from Away: a page reloaded and not
+clicked since may not be allowed to make sound (the bell waits at most 300 ms for the sound
+engine to start, then stays quiet), and the click lets it start for the next ring. While the
+GM is away, the GM's screen share keeps its picture but its sound track is disabled.
 
 ## Checks
 

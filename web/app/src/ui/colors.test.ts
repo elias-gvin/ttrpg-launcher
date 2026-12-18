@@ -1,7 +1,7 @@
 // The themes' colour sums (N7): custom colours never make text hard to read.
 
 import { describe, expect, it } from 'vitest';
-import { accentVars, BASES, contrast, customVars, isHex, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
+import { accentVars, BASES, contrast, customVars, isHex, MIN_FAINT_CONTRAST, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
 import { themeVars } from './theme';
 
 // The stylesheet as text, read from disk: vitest hands a CSS import over empty. Through a
@@ -19,7 +19,7 @@ function cssBlock(selector: string): Record<string, string> {
   for (const m of body.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/gi)) out[m[1]] = m[2].toLowerCase();
   return out;
 }
-const CSS_OF = { bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong', text: '--text', dim: '--dim', faint: '--faint', accent: '--accent', onAccent: '--on-accent' } as const;
+const CSS_OF = { bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong', text: '--text', dim: '--dim', faint: '--faint', accent: '--accent', onAccent: '--on-accent', warnBg: '--warn-bg', badBg: '--bad-bg' } as const;
 
 // A spread of picks, the nasty ones included: white, black, pure primaries, mid greys.
 const PICKS: string[] = ['#ffffff', '#000000', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#808080', '#777777', '#3d5a80', '#e0a64a', '#123456', '#fedcba'];
@@ -54,6 +54,18 @@ describe('colours', () => {
     expect(contrast(l.onAccent, l.accent)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
   });
 
+  it('both plain themes: the accent reads on every surface it is written on, faint text at 3:1 on every surface with words', () => {
+    for (const base of ['dark', 'light'] as const) {
+      const b = BASES[base];
+      for (const s of [b.bg, b.panel, b.raised, b.tile, b.hover, b.warnBg, b.badBg]) {
+        expect(`${base} accent on ${s}: ${contrast(b.accent, s) >= MIN_TEXT_CONTRAST}`).toBe(`${base} accent on ${s}: true`);
+      }
+      for (const s of [b.bg, b.panel, b.raised, b.tile, b.hover]) {
+        expect(`${base} faint on ${s}: ${contrast(b.faint, s) >= MIN_FAINT_CONTRAST}`).toBe(`${base} faint on ${s}: true`);
+      }
+    }
+  });
+
   it('a custom theme keeps text, dim text and the accent at 4.5:1 or more, whatever is picked', () => {
     for (const base of ['dark', 'light'] as const) {
       const b = BASES[base];
@@ -64,8 +76,12 @@ describe('colours', () => {
             expect(isHex(s)).toBe(true);
             expect(contrast(b.text, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
             expect(contrast(b.dim, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+            expect(contrast(b.faint, s)).toBeGreaterThanOrEqual(MIN_FAINT_CONTRAST);
           }
-          for (const s of [v['--bg'], v['--panel'], v['--raised']]) expect(contrast(v['--accent'], s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+          // Accent words: links and quiet buttons on every surface, also in the (untinted) banners.
+          for (const s of [v['--bg'], v['--panel'], v['--raised'], v['--tile'], v['--hover'], b.warnBg, b.badBg]) {
+            expect(contrast(v['--accent'], s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+          }
           expect(contrast(v['--on-accent'], v['--accent'])).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         }
       }
@@ -82,19 +98,25 @@ describe('colours', () => {
     const v = customVars(BASES.dark, '#6aa3ff', '#2d4a70');
     expect(v['--bg']).not.toBe(BASES.dark.bg);
     expect(v['--accent']).toBe('#6aa3ff');
-    expect(customVars(BASES.light, '#1d5fcc', '#b4c6e0')['--accent']).toBe('#1d5fcc');
+    expect(customVars(BASES.light, '#1955bb', '#b4c6e0')['--accent']).toBe('#1955bb');
   });
 
   it('a readable accent is kept as picked; an unreadable one is moved towards the text colour', () => {
-    expect(accentVars(BASES.dark, '#4c8dff')['--accent']).toBe('#4c8dff');
+    expect(accentVars(BASES.dark, '#6aa3ff')['--accent']).toBe('#6aa3ff');
     const yellowOnLight = accentVars(BASES.light, '#ffff00')['--accent'];
     expect(yellowOnLight).not.toBe('#ffff00');
-    expect(contrast(yellowOnLight, BASES.light.raised)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    for (const s of [BASES.light.raised, BASES.light.tile, BASES.light.hover, BASES.light.warnBg, BASES.light.badBg]) {
+      expect(contrast(yellowOnLight, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+    // An accent that read on the page but not on tiles (the old light accent: 4.1:1 there) is moved too.
+    const nearly = accentVars(BASES.light, '#1d5fcc')['--accent'];
+    expect(nearly).not.toBe('#1d5fcc');
+    expect(contrast(nearly, BASES.light.tile)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     for (const c of PICKS) expect(contrast(onAccent(c), c)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
   });
 
   it('the GM\'s theme wins over the person\'s own accent; a plain one sets no colours', () => {
-    expect(themeVars('dark', undefined, '#4c8dff')['--accent']).toBe('#4c8dff');
+    expect(themeVars('dark', undefined, '#6aa3ff')['--accent']).toBe('#6aa3ff');
     expect(themeVars('dark', { base: 'dark' }, '#4c8dff')).toEqual({});
     expect(themeVars('light', { base: 'light', custom: { accent: '#ff0000', tint: '#00ff00' } }, '#4c8dff')['--accent']).not.toBe('#4c8dff');
     expect(themeVars('dark', undefined, 'red')).toEqual({});

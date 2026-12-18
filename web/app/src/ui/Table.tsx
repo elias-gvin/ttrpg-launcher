@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { buildLink, type JoinLink } from '../protocol/link';
-import { playBell } from '../rtc/bell';
+import { playBell, wakeBell } from '../rtc/bell';
 import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
 import { Voices } from '../rtc/voices';
 import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
@@ -101,6 +101,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [gmMuted, setGmMuted] = useState(false);
   /** GM: just back from Away, so the app offers to call everyone back (N5). */
   const [offerCallBack, setOfferCallBack] = useState(false);
+  /**
+   * The GM's bell rang (review of N5): a banner that says so, until clicked or until the
+   * person comes back from Away. Shown on every ring, because the sound may not play: a page
+   * reloaded and not clicked since may not make sound at all. A click on it lets the sound
+   * engine start, so the next ring is heard.
+   */
+  const [bellBanner, setBellBanner] = useState<'all' | 'you' | null>(null);
 
   // The microphone as the device gives it: what the level bar and the speaking outline
   // listen to. Without a sensitivity threshold this is also the track that is sent. With
@@ -257,6 +264,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     } else {
       applyMedia(beforeAway.current, false, false);
       if (beforeAway.current.mic) setGmMuted(false);
+      setBellBanner(null);
       // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
       if (session.isGm) setOfferCallBack(true);
     }
@@ -270,6 +278,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     if (session.rang === rang.current) return;
     rang.current = session.rang;
     void playBell(speakerId);
+    // The GM's own page rang because the GM rang: no banner there.
+    if (!session.isGm) setBellBanner(session.rangAll ? 'all' : 'you');
   });
 
   // The GM turned this page's microphone off (N5). While away it is off already; it then
@@ -280,7 +290,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     mutes.current = session.mutedByGm;
     setGmMuted(true);
     if (away) beforeAway.current = { ...beforeAway.current, mic: false };
-    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, true);
+    // Not saved as a device choice: a reload comes back with the mic as the person last set it.
+    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, false);
   });
 
   /** Open a microphone and put it where the old one was. */
@@ -401,6 +412,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     setPanel(next);
   };
   const share = session.screenStream;
+  // The GM away with a screen share running (review of N5): the picture stays (the table
+  // keeps its map or handout), but the share's sound (a tab's music, a video) is paused
+  // until the GM is back, as everything else of the GM is. Also for a share started while away.
+  useEffect(() => {
+    if (!session.isGm || !share) return;
+    for (const t of share.getAudioTracks()) t.enabled = !away;
+  }, [away, share, session.isGm]);
   // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
   // own person: only the others count, and the GM is big before anyone speaks.
   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
@@ -431,6 +449,12 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {gmMuted && !micOn && (
         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
       )}
+      {bellBanner && (
+        <div className="banner" data-bell-banner={bellBanner} onClick={() => { wakeBell(); setBellBanner(null); }}>
+          {bellBanner === 'all' ? '🔔 The GM is calling everyone back' : '🔔 The GM is calling you'}{' '}
+          <button className="quiet" data-act="bell-ok">OK</button>
+        </div>
+      )}
       {offerCallBack && !away && (
         <div className="banner" data-call-back-offer>
           Welcome back. Call everyone back?{' '}
@@ -455,6 +479,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <div className="away-card">
             <b>☕ You're away</b>
             <span>Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat.</span>
+            {session.isGm && share && <span>Your screen share stays on, without its sound, until you are back.</span>}
             <button className="primary" data-act="back" onClick={() => goAway(false)}>I'm back</button>
             <span className="small dim">Mic and camera return to how they were.</span>
           </div>

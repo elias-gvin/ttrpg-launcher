@@ -27,7 +27,7 @@ describe('the bell', () => {
     const { playBell, BELL_NOTES } = await import('./bell');
     expect(BELL_NOTES).toHaveLength(2);
     expect(BELL_NOTES[1].hz).toBeLessThan(BELL_NOTES[0].hz);
-    await playBell('spk-1');
+    expect(await playBell('spk-1')).toBe(true);
     expect(made.sinks).toEqual(['spk-1']);
     expect(made.resumed).toBe(1);
     // A tone and an overtone per note.
@@ -42,6 +42,38 @@ describe('the bell', () => {
     vi.resetModules();
     vi.stubGlobal('AudioContext', class { constructor() { throw new Error('no audio'); } });
     const { playBell } = await import('./bell');
-    await expect(playBell()).resolves.toBeUndefined();
+    await expect(playBell()).resolves.toBe(false);
+  });
+
+  it('a sound engine that never starts (a reload, no click yet) does not hang the ring: no sound, false', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    let notes = 0;
+    vi.stubGlobal('AudioContext', class extends FakeCtx {
+      resume() { return new Promise<void>(() => undefined); }
+      createOscillator() { notes++; return super.createOscillator(); }
+    });
+    const { playBell, RESUME_WAIT_MS } = await import('./bell');
+    const p = playBell();
+    await vi.advanceTimersByTimeAsync(RESUME_WAIT_MS + 10);
+    await expect(p).resolves.toBe(false);
+    expect(notes).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it('speakers that could not be set are tried again on the next ring', async () => {
+    vi.resetModules();
+    const tries: string[] = [];
+    let fail = true;
+    vi.stubGlobal('AudioContext', class extends FakeCtx {
+      state = 'running';
+      async setSinkId(id: string) { tries.push(id); if (fail) throw new Error('not allowed'); }
+    });
+    const { playBell } = await import('./bell');
+    expect(await playBell('spk-2')).toBe(true);
+    fail = false;
+    await playBell('spk-2');
+    await playBell('spk-2');
+    expect(tries).toEqual(['spk-2', 'spk-2']);
   });
 });

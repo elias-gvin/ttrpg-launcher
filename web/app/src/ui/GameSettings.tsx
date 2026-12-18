@@ -1,7 +1,7 @@
 // Game settings: one page per game with its password, players, links and guest links
 // (mockup V1Players.dc.html; reasons in V1-SCOPE.md items 8 and 9, PRD §5.10).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { isQuality, QUALITIES } from '../rtc/quality';
@@ -137,7 +137,8 @@ export function GameSettings(p: Props) {
             <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
             <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
-            <Look game={game} readOnly={readOnly} onSave={p.onSave} />
+            {/* Keyed by game: a colour pick still waiting to be saved goes to its own game when another is opened. */}
+            <Look key={game.id} game={game} readOnly={readOnly} onSave={p.onSave} />
             <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
           </>
@@ -565,13 +566,54 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
   // A colour picker reports every step of a drag: show each at once, write the game file
   // only once the picking pauses.
   const [draft, setDraft] = useState(custom);
-  useEffect(() => setDraft(custom), [custom?.accent, custom?.tint]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Review of N5/N7: the save works on the latest game (not the one of the render that
+  // started the drag, which would undo other saves made in between); a pick still waiting
+  // when Game settings closes is saved then, not dropped; and the draft is not reset from
+  // the game while a pick waits or a save is on its way (a save landing mid-drag would make
+  // the picker jump back).
+  const gameRef = useRef(p.game);
+  gameRef.current = p.game;
+  const saveRef = useRef(p.onSave);
+  saveRef.current = p.onSave;
+  const draftRef = useRef(draft);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlight = useRef(0);
+  /** Goes up when a save is done, so the draft is brought in line with the game again. */
+  const [settled, setSettled] = useState(0);
   useEffect(() => {
-    if (!draft || !custom || (draft.accent === custom.accent && draft.tint === custom.tint)) return;
-    const t = setTimeout(() => void p.onSave({ ...p.game, themeCustom: draft }), 400);
-    return () => clearTimeout(t);
-  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (timer.current || inFlight.current > 0) return;
+    draftRef.current = custom;
+    setDraft(custom);
+  }, [custom?.accent, custom?.tint, settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = () => {
+    timer.current = null;
+    const g = gameRef.current;
+    const d = draftRef.current;
+    // Custom was switched off meanwhile: nothing to save.
+    if (!d || !g.theme || !g.themeCustom) return;
+    if (d.accent === g.themeCustom.accent && d.tint === g.themeCustom.tint) return;
+    inFlight.current++;
+    void saveRef.current({ ...g, themeCustom: d }).finally(() => {
+      inFlight.current--;
+      setSettled((n) => n + 1);
+    });
+  };
+  const change = (d: { accent: string; tint: string }) => {
+    draftRef.current = d;
+    setDraft(d);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(send, 400);
+  };
+  // Closing Game settings (or opening another game) saves a pick that is still waiting.
+  useEffect(() => () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    send();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (v: string) => {
+    // A pick still waiting would undo this choice when it lands.
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     if (v === 'custom') {
       const base = p.game.theme ?? 'dark';
       void p.onSave({ ...p.game, theme: base, themeCustom: p.game.themeCustom ?? DEFAULT_CUSTOM[base] });
@@ -606,10 +648,10 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
             </select>
           </label>
           <label className="inline small">Accent
-            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, accent: e.target.value.toLowerCase() })} />
+            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => change({ ...draft, accent: e.target.value.toLowerCase() })} />
           </label>
           <label className="inline small">Background tint
-            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, tint: e.target.value.toLowerCase() })} />
+            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => change({ ...draft, tint: e.target.value.toLowerCase() })} />
           </label>
         </span>
       )}
@@ -620,7 +662,7 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
 /** Where "Custom" starts: a blue accent and a faint blue-grey tint over the base. */
 const DEFAULT_CUSTOM = {
   dark: { accent: '#6aa3ff', tint: '#2d4a70' },
-  light: { accent: '#1d5fcc', tint: '#b4c6e0' },
+  light: { accent: '#1955bb', tint: '#b4c6e0' },
 } as const;
 
 /**

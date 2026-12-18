@@ -49,17 +49,23 @@ export const MIN_TEXT_CONTRAST = 4.5;
 export interface Palette {
   bg: string; panel: string; raised: string; tile: string; hover: string; line: string; lineStrong: string;
   text: string; dim: string; faint: string; accent: string; onAccent: string;
+  /** Banner backgrounds (warning, error): not tinted, but accent words (quiet buttons) sit on them. */
+  warnBg: string; badBg: string;
 }
 
 export const BASES: Record<'dark' | 'light', Palette> = {
   dark: {
     bg: '#15161a', panel: '#1b1c21', raised: '#24262d', tile: '#2b2e36', hover: '#2f323b', line: '#2e313a', lineStrong: '#3a3d46',
-    text: '#e8e6e3', dim: '#a3a7b0', faint: '#6f737c', accent: '#e0a64a', onAccent: '#15161a',
+    // faint was #6f737c until the review of N7: under 3:1 on tiles and hover.
+    text: '#e8e6e3', dim: '#a3a7b0', faint: '#80848d', accent: '#e0a64a', onAccent: '#15161a',
+    warnBg: '#3a2f1c', badBg: '#3a1f21',
   },
   // Redone in N7: neutral greys instead of warm paper, darker text, a blue accent.
   light: {
     bg: '#eceef2', panel: '#f7f8fa', raised: '#ffffff', tile: '#d4d8df', hover: '#e3e6eb', line: '#d2d6de', lineStrong: '#a9b0bc',
-    text: '#14161b', dim: '#454a54', faint: '#5f6570', accent: '#1d5fcc', onAccent: '#ffffff',
+    // accent was #1d5fcc until the review of N7: 4.1:1 on tiles.
+    text: '#14161b', dim: '#454a54', faint: '#5f6570', accent: '#1955bb', onAccent: '#ffffff',
+    warnBg: '#fdf0d2', badBg: '#fce3e4',
   },
 };
 
@@ -68,8 +74,8 @@ const SURFACES = { bg: 0.3, panel: 0.24, raised: 0.16, tile: 0.3, hover: 0.26, l
 type Surface = keyof typeof SURFACES;
 /** Surfaces that words are written on. */
 const READ_ON: Surface[] = ['bg', 'panel', 'raised', 'tile', 'hover'];
-/** Surfaces that faint words (hints, times) are written on: the page and the panels. */
-const FAINT_ON: Surface[] = ['bg', 'panel'];
+/** Surfaces that faint words (hints, times, group titles) are written on: all of them (review of N7). */
+const FAINT_ON: Surface[] = READ_ON;
 
 function surfaces(base: Palette, tint: string, strength: number): Record<Surface, string> {
   const out = {} as Record<Surface, string>;
@@ -82,7 +88,7 @@ export const MIN_FAINT_CONTRAST = 3;
 
 /**
  * Whether the base's text colours stay readable on these surfaces: text and dim text at
- * least 4.5:1 everywhere, faint text at least 3:1 on the page and the panels.
+ * least 4.5:1, faint text at least 3:1, on every surface with words.
  */
 function readable(base: Palette, s: Record<Surface, string>): boolean {
   for (const k of READ_ON) {
@@ -106,6 +112,15 @@ export function tintStrength(base: Palette, tint: string): number {
     else hi = m;
   }
   return lo;
+}
+
+/**
+ * Every surface the accent is written on as words: links and quiet buttons on the page,
+ * panels, raised parts, tiles and hover, and quiet buttons in warning and error banners
+ * (and the spectator note) (review of N7).
+ */
+function accentOn(base: Palette, s: Record<Surface, string>): string[] {
+  return [s.bg, s.panel, s.raised, s.tile, s.hover, base.warnBg, base.badBg];
 }
 
 /**
@@ -144,7 +159,7 @@ export const VAR_NAMES = [...Object.values(CSS_NAME), '--accent', '--on-accent']
 
 /** Only an accent colour (a person's own, N7) over a base theme. */
 export function accentVars(base: Palette, accent: string): ThemeVars {
-  const a = readableAccent(accent, [base.bg, base.panel, base.raised], base.text);
+  const a = readableAccent(accent, accentOn(base, base), base.text);
   return { '--accent': a, '--on-accent': onAccent(a) };
 }
 
@@ -153,7 +168,7 @@ export function customVars(base: Palette, accent: string, tint: string): ThemeVa
   const s = surfaces(base, tint, tintStrength(base, tint));
   const out: ThemeVars = {};
   for (const k of Object.keys(CSS_NAME) as Surface[]) out[CSS_NAME[k]] = s[k];
-  const a = readableAccent(accent, [s.bg, s.panel, s.raised], base.text);
+  const a = readableAccent(accent, accentOn(base, s), base.text);
   out['--accent'] = a;
   out['--on-accent'] = onAccent(a);
   return out;

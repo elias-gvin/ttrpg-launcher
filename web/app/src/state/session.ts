@@ -871,6 +871,8 @@ export class Session {
    * up; a number rather than an event, so a test can count it and a render cannot lose it.
    */
   rang = 0;
+  /** Whether the last ring was for everyone (true) or for this page only (false). */
+  rangAll = false;
   /** How many times the GM turned this page's microphone off; the table acts when it goes up. */
   mutedByGm = 0;
 
@@ -880,7 +882,7 @@ export class Session {
    */
   ring(id?: string): void {
     if (!this.opts.gm) return;
-    const msg = make<RingMsg>(this.opts.id, { t: 'ring' });
+    const msg = make<RingMsg>(this.opts.id, id ? { t: 'ring' } : { t: 'ring', all: true });
     if (id) {
       const uuid = this.roster.has(id) ? this.room.peers.get(id)?.uuid : undefined;
       if (!uuid) return;
@@ -888,6 +890,7 @@ export class Session {
     } else {
       this.room.send(msg);
     }
+    this.rangAll = !id;
     this.rang++;
     this.emit();
   }
@@ -1114,8 +1117,10 @@ export class Session {
       // Only the GM page that let this page in may ring it or mute it: the connection the
       // roster came over (the room already checks that "from" matches the connection).
       if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
-      if (msg.t === 'ring') this.rang++;
-      else if (!this.opts.watch) this.mutedByGm++;
+      if (msg.t === 'ring') {
+        this.rangAll = msg.all === true;
+        this.rang++;
+      } else if (!this.opts.watch) this.mutedByGm++;
       this.emit();
     } else if (msg.t === 'denied') {
       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';

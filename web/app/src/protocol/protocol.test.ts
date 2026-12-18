@@ -87,6 +87,11 @@ describe('messages', () => {
     const r = parse({ ...m, away: 'yes' });
     expect(r.ok && (r.msg as MediaMsg).away).toBeUndefined();
     expect(parse(make<RingMsg>('gm', { t: 'ring' })).ok).toBe(true);
+    // "For everyone" is kept only as exactly true.
+    const all = parse(make<RingMsg>('gm', { t: 'ring', all: true }));
+    expect(all.ok && all.msg.t === 'ring' && all.msg.all).toBe(true);
+    const odd = parse({ ...make<RingMsg>('gm', { t: 'ring' }), all: 'yes' });
+    expect(odd.ok && odd.msg.t === 'ring' && 'all' in odd.msg).toBe(false);
     expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
   });
   it('a custom theme in the roster: two strict "#rrggbb" colours over a base, or nothing (N7)', () => {

@@ -938,6 +938,8 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
     t.gm.ring();
     await settle();
     expect([t.gm.rang, t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 1, 1, 1]);
+    // Each page knows it was for everyone (its banner says "calling everyone back").
+    expect([t.gm.rangAll, t.a.rangAll, t.b.rangAll, t.w.rangAll]).toEqual([true, true, true, true]);
   });
 
   it('the GM rings one person: only that page rings', async () => {
@@ -945,6 +947,7 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
     t.gm.ring(t.ann.id);
     await settle();
     expect([t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 0, 0]);
+    expect(t.a.rangAll).toBe(false);
   });
 
   it('"call everyone back" is a chat line from the GM and a ring for everyone', async () => {

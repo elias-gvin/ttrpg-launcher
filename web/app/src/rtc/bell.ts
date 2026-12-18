@@ -16,22 +16,58 @@ type Ctx = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 let ctx: Ctx | null = null;
 let sink: string | undefined;
 
+/** How long a ring waits for a suspended sound engine to start before it gives up on the sound. */
+export const RESUME_WAIT_MS = 300;
+
+/**
+ * Start the sound engine if the browser lets it. `resume()` on a page that has not been
+ * clicked since it was loaded (a reload) may never settle, so it is raced with a short wait;
+ * a ring must not hang, and rings must not pile up behind it.
+ */
+async function running(c: Ctx): Promise<boolean> {
+  if (c.state === 'suspended') {
+    await Promise.race([
+      c.resume().catch(() => undefined),
+      new Promise((r) => setTimeout(r, RESUME_WAIT_MS)),
+    ]);
+  }
+  return c.state === 'running';
+}
+
 /**
  * Play the bell once. `speakerId` is the output chosen in Settings, if any. Never throws:
- * a page that cannot make sound just stays quiet.
+ * a page that cannot make sound just stays quiet. Resolves true when the sound was played;
+ * false when the page could not make sound (e.g. not clicked since a reload: the table then
+ * shows the bell banner, and a click on it starts the sound engine for the next ring).
  */
-export async function playBell(speakerId?: string): Promise<void> {
+export async function playBell(speakerId?: string): Promise<boolean> {
   try {
     ctx ??= new AudioContext() as Ctx;
     const c = ctx;
     if (speakerId && speakerId !== sink && c.setSinkId) {
-      await c.setSinkId(speakerId).catch(() => undefined);
-      sink = speakerId;
+      // Remembered only when it worked, so a failed choice is tried again next time.
+      try {
+        await c.setSinkId(speakerId);
+        sink = speakerId;
+      } catch {
+        /* stays on the speakers it had */
+      }
     }
-    // Suspended when the page has not been clicked since it was made; it was (Join).
-    if (c.state === 'suspended') await c.resume().catch(() => undefined);
+    if (!(await running(c))) return false;
     const start = c.currentTime + 0.02;
     for (const n of BELL_NOTES) note(c, n.hz, start + n.at, n.length);
+    return true;
+  } catch {
+    /* no sound engine here */
+    return false;
+  }
+}
+
+/** Call from a click: lets the sound engine start, so the next ring is heard. Never throws. */
+export function wakeBell(): void {
+  try {
+    ctx ??= new AudioContext() as Ctx;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
   } catch {
     /* no sound engine here */
   }

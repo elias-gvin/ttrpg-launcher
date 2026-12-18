@@ -593,10 +593,18 @@ try {
     await gm.evaluate((peer) => document.querySelector(`.tile[data-peer="${peer}"] [data-act=ring]`).click(), (await tileBy(gm, 'Ann')).peer);
     await until('Ann\'s page rings', async () => (await rang(ann)) === a0 + 1, 5000);
     if ((await rang(bob)) !== b0) throw new Error('Bob rang too');
+    // Every ring also shows a banner (review of N5): the sound may not play on a page not clicked since a reload.
+    const bellBanner = (page) => page.evaluate(() => document.querySelector('[data-bell-banner]')?.dataset.bellBanner ?? null);
+    await until('Ann\'s bell banner', async () => (await bellBanner(ann)) === 'you', 5000);
+    if ((await bellBanner(bob)) !== null) throw new Error('Bob has a bell banner');
     // "Break's over": a chat line and a ring for everyone, Ann included while away.
     await click(gm, '[data-act=away-menu]');
     await click(gm, '[data-act=call-back]');
     await until('everyone rings', async () => (await rang(ann)) === a0 + 2 && (await rang(bob)) === b0 + 1, 5000);
+    for (const p of [ann, bob]) await until('the "everyone" bell banner', async () => (await bellBanner(p)) === 'all', 5000);
+    if ((await bellBanner(gm)) !== null) throw new Error('the GM\'s own page shows the bell banner');
+    await click(bob, '[data-act=bell-ok]');
+    await until('Bob\'s banner goes on a click', async () => (await bellBanner(bob)) === null, 5000);
     await until('the chat line reaches Ann', () => ann.evaluate(() => {
       if (!document.querySelector('.chat')) document.querySelector('[data-act=chat-toggle]').click();
       return document.querySelector('.chat')?.textContent.includes("Break's over");
@@ -604,6 +612,7 @@ try {
     // I'm back: mic and camera as before, sound back.
     await click(ann, '[data-act=back]');
     await until('Ann is back', async () => !(await has(ann, '[data-away-veil]')) && !(await tileBy(ann, 'Bob')).muted, 5000);
+    if ((await bellBanner(ann)) !== null) throw new Error('the bell banner stays after "I\'m back"');
     const after = await own(ann);
     if (after.mic !== before.mic || after.cam !== before.cam) throw new Error(`not restored: ${JSON.stringify({ before, after })}`);
     await until('the GM sees Ann back', async () => !(await tileBy(gm, 'Ann')).away, 5000);
@@ -614,6 +623,8 @@ try {
     await click(gm, `.tile[data-peer="${bobPeer}"] [data-act=mute]`);
     await until('Bob is muted and told', async () => (await own(bob)).mic === '0' && (await has(bob, '[data-gm-muted]')), 5000);
     await until('the GM sees Bob muted', async () => (await tileBy(gm, 'Bob')).mic === '0', 5000);
+    // A GM mute is not Bob's own device choice (review of N5): a reload brings his mic back as he set it.
+    if ((await bob.evaluate(() => JSON.parse(localStorage.getItem('table.prefs.v1') ?? '{}').micOn)) === false) throw new Error('the GM mute was saved as Bob\'s choice');
     await click(bob, '.split[data-kind=mic] .split-main');
     await until('Bob can unmute', async () => (await own(bob)).mic === '1' && !(await has(bob, '[data-gm-muted]')), 5000);
     // The GM comes back from Away: one click calls everyone back.

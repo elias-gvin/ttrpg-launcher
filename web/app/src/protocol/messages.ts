@@ -74,8 +74,10 @@ export interface EndMsg extends Base { t: 'end' }
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
  * over the connection of the GM page that let them in. An older page ignores it as unknown.
+ * `all` (optional, review of N5): the ring is for everyone, so the page's banner can say
+ * "calling everyone back" rather than "calling you". Older pages ignore it.
  */
-export interface RingMsg extends Base { t: 'ring' }
+export interface RingMsg extends Base { t: 'ring'; all?: true }
 /** GM to one page (N5): "turn your microphone off". The person can turn it on again. */
 export interface MuteMsg extends Base { t: 'mute' }
 
@@ -149,10 +151,12 @@ export function parse(data: unknown): Parsed {
       if (d.avatar !== undefined && !validAvatar(d.avatar)) delete d.avatar;
       if (d.away !== true) delete d.away;
       return { ok: true, msg: d as unknown as MediaMsg };
+    case 'ring':
+      if (d.all !== true) delete d.all;
+      return { ok: true, msg: d as unknown as RingMsg };
     case 'bye':
     case 'ping':
     case 'end':
-    case 'ring':
     case 'mute':
     case 'bget':
       return { ok: true, msg: d as unknown as Msg };
