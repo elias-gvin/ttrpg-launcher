@@ -591,6 +591,10 @@ Not built in this pass: dropping files onto the sheet, an "Open folder" button (
 
 Checks changed with it: in `test/share.mjs` the theme checks tick the new checkbox and click the theme cards, and the quality check clicks the quality buttons.
 
+#### Pictures go through Git LFS (GM, 2026-12-18 11:52)
+
+The GM asked: "are you pushing plain png's? At least using git large files?" and chose LFS. Until now the screenshots of the mockups were committed as plain PNG files, which was Claude's choice and nobody asked for it. From this commit on, png, jpg, jpeg, gif and webp files are stored through Git LFS (rule in .gitattributes at the repo root). Why: a picture cannot be diffed, and every changed version stays in history at full size, so plain pictures make every clone heavier for ever; with LFS a clone holds small pointers and fetches only the pictures of the commit it checks out. The pictures already in history stay there as they are: taking them out would mean rewriting history and a force push, which the GM's git rule forbids, and at this size it is not worth it. Each machine needs git-lfs installed and "git lfs install" run once.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
