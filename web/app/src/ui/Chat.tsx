@@ -289,7 +289,7 @@ export function Chat({ session, me, watch }: Props) {
             <span className="dim small">To</span>
             <select data-chat-to value={to} onChange={(e) => setTo(e.target.value)} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
-              {people.map((p) => <option key={p.id} value={p.id}>🔒 {p.name}</option>)}
+              {people.map((p) => <option key={p.id} value={p.id}>🔒 {p.name}{p.away ? " · ☕ Away" : ""}</option>)}
             </select>
           </label>
           <div className="chat-row">

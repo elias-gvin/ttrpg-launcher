@@ -153,6 +153,7 @@ function RecorderTable(p: {
       mic={x.mic}
       cam={x.cam}
       link={x.link}
+      away={x.away}
       big={session.bigAvatars}
       speaking={voices.speaking.has(x.id)}
       volume={rec.sound ? 1 : 0}

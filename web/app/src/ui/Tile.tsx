@@ -34,6 +34,12 @@ export interface TileProps {
   speakerId?: string;
   /** GM only: remove this person from the session. */
   onRemove?: () => void;
+  /** GM only: turn this person's microphone off; they can turn it on again (N5). */
+  onMute?: () => void;
+  /** ☕ Away (N5): the person stepped away. */
+  away?: boolean;
+  /** GM only, on an away person's tile: ring the bell for them (N5). */
+  onRing?: () => void;
   /** Talking right now: the tile gets a blue outline (GM, 2026-12-17). */
   speaking?: boolean;
   /** The GM's switch: with the camera off the picture fills most of the tile. */
@@ -100,12 +106,19 @@ export function Tile(p: TileProps) {
       data-mic={p.mic ? '1' : '0'}
       data-cam={p.cam ? '1' : '0'}
       data-link={p.link ?? 'ok'}
+      data-away={p.away ? '1' : undefined}
     >
       {/* The element stays mounted with the camera off, because it also plays the sound. */}
       <video ref={video} autoPlay playsInline muted={p.me || p.muted} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
       {!showVideo && p.big && p.avatar && <img className="avatar-back" src={p.avatar} alt="" aria-hidden />}
       {!showVideo && <Avatar name={p.name} image={p.avatar} />}
       {p.link === 'recovering' && <div className="veil">reconnecting…</div>}
+      {p.away && (
+        <span className="away-badge" title={p.me ? 'You are away' : `${p.name} stepped away`}>
+          ☕ Away
+          {p.onRing && <button className="ring" data-act="ring" title={`Ring the bell for ${p.name}`} onClick={(e) => { e.stopPropagation(); p.onRing!(); }}>🔔 Ring</button>}
+        </span>
+      )}
       <span className="nameplate">
         {!p.mic && <span className="muted" title="Microphone off">🔇</span>}
         {p.name || '…'}{p.me ? ' (you)' : ''}
@@ -118,6 +131,9 @@ export function Tile(p: TileProps) {
               <label className="small">Volume, just for you
                 <input type="range" min={0} max={100} value={Math.round((p.volume ?? 1) * 100)} onChange={(e) => p.onVolume!(Number(e.target.value) / 100)} />
               </label>
+              {p.onMute && p.mic && !confirming && (
+                <button className="item" data-act="mute" onClick={() => { p.onMute!(); setMenu(false); }}>🔇 Mute (they can unmute)</button>
+              )}
               {p.onRemove && !confirming && (
                 <button className="item danger" onClick={() => setConfirming(true)}>Remove from session…</button>
               )}

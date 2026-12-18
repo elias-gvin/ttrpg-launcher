@@ -168,6 +168,26 @@ Microphone sensitivity "set by hand" runs the microphone through a small audio w
 (`src/rtc/gate-worklet.js`) that passes sound only above the threshold; on "Auto" the
 plain microphone track is sent and nothing is in between.
 
+## Away, the bell, the GM's Mute (N5)
+
+**☕ Away** (the ☕ in the bottom bar; the GM's is ☕ ▾): mic and camera off, the faces dimmed
+under a card, every incoming sound muted (tiles and the shared screen) except the bell, the
+chat as usual. "I'm back" turns the mic and camera back to what they were. The state travels
+as `away: true` on the `media` message, so every page shows "☕ Away" on that tile and in the
+chat's "To" list. Players and the GM have it; spectators and free rooms do not.
+
+**The bell** (`src/rtc/bell.ts`): two sine notes made with WebAudio, no sound file, in its
+own `AudioContext` (so the muted tiles do not silence it), on the speakers chosen in Settings
+where the browser allows (`AudioContext.setSinkId`). Only the GM's page rings: a `ring`
+message to everyone or to one page. The GM's ☕ ▾ has "🔔 Break's over: call everyone back"
+(a chat line from the GM through the chat as usual, plus a ring for everyone); an away
+person's tile shows "🔔 Ring" on the GM's page; coming back from Away the GM gets the offer
+"Call everyone back?". **Mute** in the GM's tile menu sends `mute` to that page only; it
+turns its own mic off and says "The GM muted you"; the person can turn it on again. A page
+acts on `ring` and `mute` only when they come over the connection the GM's roster came
+over (`Session.rosterUuid`), and only once let in. The session counts them (`rang`,
+`mutedByGm`); the table plays or acts when the count goes up.
+
 ## Checks
 
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps)
@@ -175,7 +195,7 @@ plain microphone track is sent and nothing is in between.
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute
 
 ## Layout
 

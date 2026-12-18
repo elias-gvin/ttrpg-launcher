@@ -23,6 +23,8 @@ export interface Peer {
   stream: MediaStream;
   mic: boolean;
   cam: boolean;
+  /** ☕ Away (N5), as the person's own page says. */
+  away: boolean;
   /** 'recovering' while nothing has been heard from the peer for a few seconds. */
   link: 'ok' | 'recovering';
   lastHeard: number;
@@ -71,7 +73,7 @@ export class Room {
   private screenUuid: string | null = null;
   private screenTried = 0;
   private local: MediaStream | null = null;
-  private media = { mic: true, cam: true };
+  private media: { mic: boolean; cam: boolean; away?: boolean } = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly onPageHide = () => this.sayBye();
   /** Room video quality, as the GM set it (N1). */
@@ -102,8 +104,8 @@ export class Room {
     this.onChange();
   }
 
-  /** Tell everyone the new microphone and camera state. The tracks are the caller's. */
-  setMedia(media: { mic: boolean; cam: boolean }): void {
+  /** Tell everyone the new microphone, camera and away state. The tracks are the caller's. */
+  setMedia(media: { mic: boolean; cam: boolean; away?: boolean }): void {
     this.media = { ...media };
     this.send(this.mediaMsg());
   }
@@ -251,7 +253,8 @@ export class Room {
   // -------------------------------------------------------------------------
 
   private mediaMsg(): MediaMsg {
-    return make<MediaMsg>(this.opts.id, { t: 'media', ...this.media, name: this.opts.name, avatar: this.opts.avatar });
+    const { mic, cam, away } = this.media;
+    return make<MediaMsg>(this.opts.id, { t: 'media', mic, cam, name: this.opts.name, avatar: this.opts.avatar, ...(away ? { away: true as const } : {}) });
   }
 
   /** This page's name or picture changed during the call: tell everyone at once. */
@@ -294,7 +297,7 @@ export class Room {
   private peer(id: string): Peer {
     let p = this.peers.get(id);
     if (!p) {
-      p = { id, uuid: null, name: '', stream: new MediaStream(), mic: true, cam: true, link: 'ok', lastHeard: Date.now() };
+      p = { id, uuid: null, name: '', stream: new MediaStream(), mic: true, cam: true, away: false, link: 'ok', lastHeard: Date.now() };
       this.peers.set(id, p);
     }
     return p;
@@ -424,7 +427,9 @@ export class Room {
       let changed = p.link !== 'ok';
       p.link = 'ok';
       if (msg.t === 'media') {
-        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name || p.avatar !== msg.avatar;
+        const away = msg.away === true;
+        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name || p.avatar !== msg.avatar || p.away !== away;
+        p.away = away;
         p.avatar = msg.avatar;
         p.mic = msg.mic;
         p.cam = msg.cam;

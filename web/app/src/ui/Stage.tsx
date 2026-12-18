@@ -108,6 +108,11 @@ function ShareView(p: { stream: MediaStream; name: string; muted: boolean; speak
     void el.play().catch(() => undefined);
   }, [p.stream]);
 
+  // React sets "muted" only when the element is made; ☕ Away (N5) changes it later.
+  useEffect(() => {
+    if (video.current) video.current.muted = p.muted;
+  }, [p.muted]);
+
   useEffect(() => {
     const el = video.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null;
     if (el && canPickSpeakers && p.speakerId && !p.muted) void el.setSinkId?.(p.speakerId).catch(() => undefined);

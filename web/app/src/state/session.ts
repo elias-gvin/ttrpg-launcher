@@ -10,7 +10,7 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -19,6 +19,8 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 
+/** The chat line of "Break's over: call everyone back" (N5). */
+export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
 /** An error in words, also when it is not an Error object. */
 /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
 export const MEDIA_TIMEOUT_MS = 20_000;
@@ -280,11 +282,13 @@ export class Session {
   private rosterUuid: string | undefined;
 
   /** The people a private message can go to: the GM and the players, without this page. */
-  chatPeople(): { id: string; name: string }[] {
-    const out: { id: string; name: string }[] = [];
+  chatPeople(): { id: string; name: string; away?: boolean }[] {
+    const out: { id: string; name: string; away?: boolean }[] = [];
     const gmId = this.gmId;
-    if (gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName });
-    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id) out.push({ id: e.id, name: e.name });
+    // Away (N5) as each person's own page says it; shown next to the name.
+    const away = (id: string) => (this.room.peers.get(id)?.away ? { away: true } : {});
+    if (gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName, ...away(gmId) });
+    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id) out.push({ id: e.id, name: e.name, ...away(e.id) });
     return out;
   }
 
@@ -764,6 +768,48 @@ export class Session {
     }), gm.uuid);
   }
 
+  // --- ☕ Away, the bell, GM mutes (N5) ---
+
+  /**
+   * How many times the GM's bell rang on this page. The table plays the sound when it goes
+   * up; a number rather than an event, so a test can count it and a render cannot lose it.
+   */
+  rang = 0;
+  /** How many times the GM turned this page's microphone off; the table acts when it goes up. */
+  mutedByGm = 0;
+
+  /**
+   * GM: ring the bell for one person (by stream ID), or for everyone. The GM's own page
+   * rings too, so the GM hears what was sent.
+   */
+  ring(id?: string): void {
+    if (!this.opts.gm) return;
+    const msg = make<RingMsg>(this.opts.id, { t: 'ring' });
+    if (id) {
+      const uuid = this.roster.has(id) ? this.room.peers.get(id)?.uuid : undefined;
+      if (!uuid) return;
+      this.room.send(msg, uuid);
+    } else {
+      this.room.send(msg);
+    }
+    this.rang++;
+    this.emit();
+  }
+
+  /** GM: "Break's over": a chat line from the GM, through the chat like any other, and the bell for everyone. */
+  callEveryoneBack(): void {
+    if (!this.opts.gm) return;
+    this.say({ kind: 'text', text: BELL_TEXT });
+    this.ring();
+  }
+
+  /** GM: turn one person's microphone off. Their page does it, and they can turn it on again. */
+  mute(id: string): void {
+    if (!this.opts.gm || this.roster.get(id)?.role !== 'player') return;
+    const uuid = this.room.peers.get(id)?.uuid;
+    if (uuid) this.room.send(make<MuteMsg>(this.opts.id, { t: 'mute' }), uuid);
+  }
+
   // --- GM actions ---
 
   /** Remove someone for the rest of this session. */
@@ -943,6 +989,13 @@ export class Session {
       this.takePart(msg);
     } else if (msg.t === 'gone') {
       if (this.media.get(msg.id)?.state === 'loading') this.failMedia(msg.id, 'gone');
+    } else if (msg.t === 'ring' || msg.t === 'mute') {
+      // Only the GM page that let this page in may ring it or mute it: the connection the
+      // roster came over (the room already checks that "from" matches the connection).
+      if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
+      if (msg.t === 'ring') this.rang++;
+      else if (!this.opts.watch) this.mutedByGm++;
+      this.emit();
     } else if (msg.t === 'denied') {
       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';
       void this.room.leave();

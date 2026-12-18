@@ -529,6 +529,59 @@ try {
     }
   });
 
+  await check('☕ Away, the bell and the GM\'s Mute (N5)', async () => {
+    const rang = (page) => attr(page, '.table', 'data-rang').then(Number);
+    const tileBy = (page, name) => page.evaluate((n) => {
+      const t = [...document.querySelectorAll('.tile:not([data-me])')].find((x) => x.querySelector('.nameplate')?.textContent.includes(n));
+      return t && { peer: t.dataset.peer, away: t.dataset.away === '1', mic: t.dataset.mic, cam: t.dataset.cam, muted: !!t.querySelector('video')?.muted, ring: !!t.querySelector('[data-act=ring]') };
+    }, name);
+    const own = (page) => page.evaluate(() => ({ mic: document.querySelector('.tile[data-me]')?.dataset.mic, cam: document.querySelector('.tile[data-me]')?.dataset.cam }));
+    const before = await own(ann);
+    // Ann steps away: dimmed, mic and camera off, every tile silent; the others see ☕.
+    await click(ann, '[data-act=away]');
+    await until('Ann\'s page is away', () => has(ann, '[data-away-veil]'), 5000);
+    const o = await own(ann);
+    if (o.mic !== '0' || o.cam !== '0') throw new Error('mic or camera still on while away: ' + JSON.stringify(o));
+    await until('Ann hears nobody', () => ann.evaluate(() => [...document.querySelectorAll('.tile:not([data-me]) video, [data-share-view] video')].every((v) => v.muted)), 5000);
+    for (const p of [gm, bob]) await until('Ann shows as away', async () => (await tileBy(p, 'Ann'))?.away, 5000);
+    if ((await tileBy(bob, 'Ann')).ring) throw new Error('a player can ring');
+    // The GM rings Ann only.
+    const [a0, b0] = [await rang(ann), await rang(bob)];
+    await until('the Ring button on the GM\'s tile of Ann', async () => (await tileBy(gm, 'Ann'))?.ring, 5000);
+    await gm.evaluate((peer) => document.querySelector(`.tile[data-peer="${peer}"] [data-act=ring]`).click(), (await tileBy(gm, 'Ann')).peer);
+    await until('Ann\'s page rings', async () => (await rang(ann)) === a0 + 1, 5000);
+    if ((await rang(bob)) !== b0) throw new Error('Bob rang too');
+    // "Break's over": a chat line and a ring for everyone, Ann included while away.
+    await click(gm, '[data-act=away-menu]');
+    await click(gm, '[data-act=call-back]');
+    await until('everyone rings', async () => (await rang(ann)) === a0 + 2 && (await rang(bob)) === b0 + 1, 5000);
+    await until('the chat line reaches Ann', () => ann.evaluate(() => {
+      if (!document.querySelector('.chat')) document.querySelector('[data-act=chat-toggle]').click();
+      return document.querySelector('.chat')?.textContent.includes("Break's over");
+    }), 5000);
+    // I'm back: mic and camera as before, sound back.
+    await click(ann, '[data-act=back]');
+    await until('Ann is back', async () => !(await has(ann, '[data-away-veil]')) && !(await tileBy(ann, 'Bob')).muted, 5000);
+    const after = await own(ann);
+    if (after.mic !== before.mic || after.cam !== before.cam) throw new Error(`not restored: ${JSON.stringify({ before, after })}`);
+    await until('the GM sees Ann back', async () => !(await tileBy(gm, 'Ann')).away, 5000);
+    // The GM mutes Bob: his page turns its mic off and says so; he can turn it on again.
+    if ((await own(bob)).mic !== '1') await click(bob, '.split[data-kind=mic] .split-main');
+    const bobPeer = (await tileBy(gm, 'Bob')).peer;
+    await gm.evaluate((peer) => document.querySelector(`.tile[data-peer="${peer}"] .tile-menu`).click(), bobPeer);
+    await click(gm, `.tile[data-peer="${bobPeer}"] [data-act=mute]`);
+    await until('Bob is muted and told', async () => (await own(bob)).mic === '0' && (await has(bob, '[data-gm-muted]')), 5000);
+    await until('the GM sees Bob muted', async () => (await tileBy(gm, 'Bob')).mic === '0', 5000);
+    await click(bob, '.split[data-kind=mic] .split-main');
+    await until('Bob can unmute', async () => (await own(bob)).mic === '1' && !(await has(bob, '[data-gm-muted]')), 5000);
+    // The GM comes back from Away: one click calls everyone back.
+    await click(gm, '[data-act=away]');
+    await click(gm, '[data-act=away]');
+    await until('the offer', () => has(gm, '[data-call-back-offer]'), 5000);
+    await click(gm, '[data-act=call-back-yes]');
+    await until('everyone rings again', async () => (await rang(ann)) === a0 + 3 && (await rang(bob)) === b0 + 2, 5000);
+  });
+
   await check('ending the session during a share ends it cleanly', async () => {
     await click(gm, '[data-act=share]');
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
@@ -548,6 +601,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 18;
+const TOTAL = 19;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

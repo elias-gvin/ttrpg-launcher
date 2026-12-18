@@ -389,7 +389,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .recorder .stage-inner { inset: 8px; }
 .recorder[data-rec=person] .stage-inner, .recorder[data-rec=screen] .stage-inner { inset: 0; }
 .recorder[data-rec=person] .tile, .recorder[data-rec=screen] .share { border-radius: 0; }
-.recorder[data-names="0"] .nameplate { display: none; }
+.recorder[data-names="0"] .nameplate, .recorder[data-names="0"] .away-badge { display: none; }
 .recorder .tile-menu { display: none; }
 [data-section=recording] .inline { white-space: nowrap; }
 .rec-note { margin: auto; color: var(--faint); font-size: 13px; }
@@ -399,3 +399,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 .report button.quiet { padding: 0 2px; font-size: inherit; }
 .report-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); }
 .report-box textarea { width: 100%; resize: vertical; font: 12px/1.4 ui-monospace, monospace; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+
+/* ☕ Away (N5): the table dimmed under a card; the chat beside it stays as it is. */
+.stage { position: relative; }
+.away-veil { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(10, 11, 14, .72); backdrop-filter: grayscale(.6); }
+.away-card { max-width: 420px; margin: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 22px 28px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line-strong); color: var(--text); box-shadow: 0 8px 24px var(--shadow); }
+.away-card b { font-size: 20px; }
+.away-badge { position: absolute; left: 8px; top: 6px; z-index: 3; display: flex; align-items: center; gap: 6px; color: #fff; background: rgba(0, 0, 0, .6); font-size: 12px; padding: 2px 6px; border-radius: 4px; }
+.away-badge .ring { padding: 2px 8px; border-radius: 4px; font-size: 12px; background: var(--accent); color: var(--on-accent); border: 0; }
+.tile[data-away] video, .tile[data-away] .avatar { opacity: .55; }
+.away-btn { border-radius: 8px; padding: 10px 14px; }
+.away-btn.on, .split.on .split-main, .split.on .split-arrow { color: var(--accent); border-color: var(--accent); }
+.away-menu { min-width: 280px; }
+.away-menu .small { white-space: normal; padding: 2px 8px 6px 34px; }

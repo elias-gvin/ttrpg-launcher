@@ -22,7 +22,12 @@ interface Base {
 }
 
 /** Microphone and camera state, so others can show the avatar and the muted badge. */
-export interface MediaMsg extends Base { t: 'media'; mic: boolean; cam: boolean; name: string; /** Small picture as a data URL, shown when the camera is off. */ avatar?: string }
+export interface MediaMsg extends Base {
+  t: 'media'; mic: boolean; cam: boolean; name: string;
+  /** Small picture as a data URL, shown when the camera is off. */ avatar?: string;
+  /** ☕ Away (N5): the person stepped away; every page shows it on their tile. */
+  away?: true;
+}
 /** "I am leaving": lets others drop the tile at once instead of after a timeout. */
 export interface ByeMsg extends Base { t: 'bye' }
 /** Heartbeat, so a vanished peer is noticed in seconds. */
@@ -55,6 +60,13 @@ export interface RosterMsg extends Base {
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
 /** GM to everyone: the session is over. */
 export interface EndMsg extends Base { t: 'end' }
+/**
+ * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
+ * over the connection of the GM page that let them in. An older page ignores it as unknown.
+ */
+export interface RingMsg extends Base { t: 'ring' }
+/** GM to one page (N5): "turn your microphone off". The person can turn it on again. */
+export interface MuteMsg extends Base { t: 'mute' }
 
 /**
  * To the GM only: a chat message, or a roll to make. "id" is the sender's own number for
@@ -89,7 +101,7 @@ export interface GoneMsg extends Base { t: 'gone'; id: string }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -115,10 +127,13 @@ export function parse(data: unknown): Parsed {
       }
       // A picture that is too big or not an image is dropped; the rest still counts.
       if (d.avatar !== undefined && !validAvatar(d.avatar)) delete d.avatar;
+      if (d.away !== true) delete d.away;
       return { ok: true, msg: d as unknown as MediaMsg };
     case 'bye':
     case 'ping':
     case 'end':
+    case 'ring':
+    case 'mute':
       return { ok: true, msg: d as unknown as Msg };
     case 'hello':
       if (typeof d.key !== 'string' || typeof d.name !== 'string' || (d.guest !== undefined && typeof d.guest !== 'string')) {

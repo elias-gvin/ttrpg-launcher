@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { buildLink, type JoinLink } from '../protocol/link';
+import { playBell } from '../rtc/bell';
 import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
 import { Voices } from '../rtc/voices';
 import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
@@ -77,7 +78,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [error, setError] = useState<string>();
   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
-  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | null>(null);
+  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   const [panel, setPanel] = useState<PanelName | null>(savedPanel);
@@ -89,6 +90,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
   const [gate, setGate] = useState(() => loadPrefs().gate);
   const stream = joined.stream;
+  // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
+  // `beforeAway` is what "I'm back" gives back.
+  const [away, setAwayState] = useState(false);
+  const beforeAway = useRef({ mic: joined.micOn, cam: joined.camOn });
+  /** The GM turned this page's microphone off (N5): a short note until dismissed or the mic is on again. */
+  const [gmMuted, setGmMuted] = useState(false);
+  /** GM: just back from Away, so the app offers to call everyone back (N5). */
+  const [offerCallBack, setOfferCallBack] = useState(false);
 
   // The microphone as the device gives it: what the level bar and the speaking outline
   // listen to. Without a sensitivity threshold this is also the track that is sent. With
@@ -211,17 +220,61 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const hasMic = stream.getAudioTracks().length > 0;
   const hasCam = stream.getVideoTracks().length > 0;
 
-  const toggle = (kind: 'mic' | 'cam') => {
-    const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
+  /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
+  const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean, save: boolean) => {
     stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
     stream.getVideoTracks().forEach((t) => (t.enabled = next.cam));
     if (rawMic.current) rawMic.current.enabled = next.mic;
     micOnRef.current = next.mic;
     setMicOn(next.mic);
     setCamOn(next.cam);
-    savePrefs({ micOn: next.mic, camOn: next.cam });
-    room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam });
+    // Going away and coming back is not a choice of devices: a reload while away comes back
+    // with the mic and camera as they were before.
+    if (save) savePrefs({ micOn: next.mic, camOn: next.cam });
+    room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam, away: isAway });
   };
+
+  const toggle = (kind: 'mic' | 'cam') => {
+    const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
+    if (next.mic) setGmMuted(false);
+    applyMedia(next, false, true);
+  };
+
+  const goAway = (on: boolean) => {
+    setOpen(null);
+    if (on === away) return;
+    if (on) {
+      beforeAway.current = { mic: micOn, cam: camOn };
+      applyMedia({ mic: false, cam: false }, true, false);
+      setOfferCallBack(false);
+    } else {
+      applyMedia(beforeAway.current, false, false);
+      if (beforeAway.current.mic) setGmMuted(false);
+      // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
+      if (session.isGm) setOfferCallBack(true);
+    }
+    setAwayState(on);
+  };
+
+  // The GM's bell rang for this page (N5): play it, also while away. Every ring after this
+  // screen was made counts once.
+  const rang = useRef(session.rang);
+  useEffect(() => {
+    if (session.rang === rang.current) return;
+    rang.current = session.rang;
+    void playBell(speakerId);
+  });
+
+  // The GM turned this page's microphone off (N5). While away it is off already; it then
+  // stays off after "I'm back".
+  const mutes = useRef(session.mutedByGm);
+  useEffect(() => {
+    if (session.mutedByGm === mutes.current) return;
+    mutes.current = session.mutedByGm;
+    setGmMuted(true);
+    if (away) beforeAway.current = { ...beforeAway.current, mic: false };
+    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, true);
+  });
 
   /** Open a microphone and put it where the old one was. */
   const useMic = async (deviceId: string | undefined, clean: boolean) => {
@@ -352,7 +405,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (
-    <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length}>
+    <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
         {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
@@ -368,6 +421,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
       {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
+      {gmMuted && !micOn && (
+        <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
+      )}
+      {offerCallBack && !away && (
+        <div className="banner" data-call-back-offer>
+          Welcome back. Call everyone back?{' '}
+          <button className="quiet" data-act="call-back-yes" onClick={() => { session.callEveryoneBack(); setOfferCallBack(false); }}>🔔 Call everyone back</button>{' '}
+          <button className="quiet" onClick={() => setOfferCallBack(false)}>Not now</button>
+        </div>
+      )}
 
       <div className="middle">
       <div className="stage">
@@ -380,16 +443,26 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         </div>
       )}
 
+      {away && (
+        <div className="away-veil" data-away-veil>
+          <div className="away-card">
+            <b>☕ You're away</b>
+            <span>Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat.</span>
+            <button className="primary" data-act="back" onClick={() => goAway(false)}>I'm back</button>
+            <span className="small dim">Mic and camera return to how they were.</span>
+          </div>
+        </div>
+      )}
       <Stage
         share={share}
         shareName={session.gmName}
-        shareMuted={session.isGm}
+        shareMuted={session.isGm || away}
         speakerId={speakerId}
         layout={layout}
         big={bigId}
         hint={hint && <div className="hint">{hint}</div>}
         tiles={[
-          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} me />]),
+          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
           ...peers.map((p) => (
             <Tile
               key={p.id}
@@ -398,6 +471,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
               avatar={p.avatar}
               stream={p.stream}
               mic={p.mic}
+              away={p.away}
+              muted={away}
               big={session.bigAvatars}
               cam={p.cam}
               link={p.link}
@@ -406,6 +481,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
               onVolume={(v) => setVolume(p.id, v)}
               speakerId={speakerId}
               onRemove={session.isGm ? () => session.remove(p.id) : undefined}
+              onMute={session.isGm ? () => session.mute(p.id) : undefined}
+              onRing={session.isGm && p.away ? () => session.ring(p.id) : undefined}
             />
           )),
         ]}
@@ -462,7 +539,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <DeviceButton
             label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}
             on={micOn && hasMic}
-            disabled={!hasMic}
+            disabled={!hasMic || away}
             onToggle={() => toggle('mic')}
             open={open === 'mic'}
             onOpen={() => setOpen(open === 'mic' ? null : 'mic')}
@@ -476,7 +553,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <DeviceButton
             label={hasCam ? (camOn ? '📷 Camera' : '📷 Camera off') : '📷 No camera'}
             on={camOn && hasCam}
-            disabled={!hasCam}
+            disabled={!hasCam || away}
             onToggle={() => toggle('cam')}
             open={open === 'cam'}
             onOpen={() => setOpen(open === 'cam' ? null : 'cam')}
@@ -486,6 +563,21 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
             kind="cam"
           />
         )}
+        {!watch && phase !== 'free' && (session.isGm ? (
+          <div className={'split' + (away ? ' on' : '')} data-kind="away" onClick={(e) => e.stopPropagation()}>
+            <button className="split-main" data-act="away" aria-pressed={away} title={away ? "I'm back" : 'Step away for a moment'} onClick={() => goAway(!away)}>☕</button>
+            <button className="split-arrow" data-act="away-menu" aria-label="Break options" onClick={() => setOpen(open === 'away' ? null : 'away')}>▾</button>
+            {open === 'away' && (
+              <div className="popover up away-menu">
+                <button className="item" data-act="step-away" onClick={() => goAway(!away)}>{away ? "☕ I'm back" : '☕ Step away'}</button>
+                <button className="item" data-act="call-back" onClick={() => { setOpen(null); setOfferCallBack(false); session.callEveryoneBack(); }}>🔔 Break's over: call everyone back</button>
+                <span className="small dim">Posts in the chat and plays a sound for everyone, even people who are away.</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button className={'away-btn' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? "I'm back" : 'Step away for a moment'} onClick={() => goAway(!away)}>☕</button>
+        ))}
         {session.isGm && (
           <button
             className={'share-btn' + (session.screenOn ? ' on' : '')}

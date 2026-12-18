@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, cleanId, parseLink, recWant } from './link';
-import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type SayMsg } from './messages';
+import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type SayMsg } from './messages';
 
 describe('join link', () => {
   it('reads room, password, game and name from the fragment', () => {
@@ -80,5 +80,13 @@ describe('messages', () => {
     expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });
     const r = parse({ ...m, gmReads: 'yes' });
     expect(r.ok && (r.msg as SayMsg).gmReads).toBeUndefined();
+  });
+  it('away rides on the media message, only as true; ring and mute are well formed (N5)', () => {
+    const m = make<MediaMsg>('u1', { t: 'media', mic: false, cam: false, name: 'Ivan', away: true });
+    expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });
+    const r = parse({ ...m, away: 'yes' });
+    expect(r.ok && (r.msg as MediaMsg).away).toBeUndefined();
+    expect(parse(make<RingMsg>('gm', { t: 'ring' })).ok).toBe(true);
+    expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
   });
 });

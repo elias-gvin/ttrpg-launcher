@@ -66,10 +66,11 @@ vi.mock('../rtc/room', () => {
   return { Room: FakeRoom, __reset: () => rooms.clear() };
 });
 
+import { PROTOCOL } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { newGame, newPlayer, type Game } from './game';
-import { MEDIA_TIMEOUT_MS, Session } from './session';
+import { BELL_TEXT, MEDIA_TIMEOUT_MS, Session } from './session';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
@@ -905,5 +906,76 @@ describe('"Show me private messages" (N9)', () => {
     t.a.say({ kind: 'text', text: 'to the GM' }, game.gmId);
     await settle();
     expect(t.gm.chatView()[0].gmSees).toBeUndefined();
+  });
+});
+
+describe('☕ Away, the bell and GM mutes (N5)', () => {
+  /** Sends a message as if from `from`'s page, over that page's own connection. */
+  const forge = (from: Session, body: object) => (from.room as unknown as { send(m: unknown): void }).send({ app: 'table', v: PROTOCOL, ...body });
+
+  it('the GM rings everyone: every page counts one ring, spectators and the GM\'s own page too', async () => {
+    const t = await table();
+    t.gm.ring();
+    await settle();
+    expect([t.gm.rang, t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 1, 1, 1]);
+  });
+
+  it('the GM rings one person: only that page rings', async () => {
+    const t = await table();
+    t.gm.ring(t.ann.id);
+    await settle();
+    expect([t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 0, 0]);
+  });
+
+  it('"call everyone back" is a chat line from the GM and a ring for everyone', async () => {
+    const t = await table();
+    t.gm.callEveryoneBack();
+    await settle();
+    for (const s of [t.gm, t.a, t.b, t.w]) expect(texts(s)).toEqual([BELL_TEXT]);
+    expect(t.b.chatView()[0].name).toBe('Greg');
+    expect([t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 1, 1]);
+  });
+
+  it('a ring or a mute that does not come from the GM\'s connection is ignored', async () => {
+    const t = await table();
+    // Ann's page claims to be the GM; the connection it comes over is Ann's.
+    forge(t.a, { from: t.gm.gmId, t: 'ring' });
+    forge(t.a, { from: t.gm.gmId, t: 'mute' });
+    forge(t.a, { from: t.ann.id, t: 'ring' });
+    await settle();
+    expect([t.b.rang, t.w.rang, t.gm.rang]).toEqual([0, 0, 0]);
+    expect(t.b.mutedByGm).toBe(0);
+    // Players cannot ring through the session either.
+    t.a.ring();
+    t.a.mute(t.bob.id);
+    await settle();
+    expect([t.b.rang, t.b.mutedByGm]).toEqual([0, 0]);
+  });
+
+  it('the GM mutes one player: only that page is told; spectators cannot be muted', async () => {
+    const t = await table();
+    t.gm.mute(t.bob.id);
+    t.gm.mute('w1');
+    await settle();
+    expect([t.a.mutedByGm, t.b.mutedByGm, t.w.mutedByGm]).toEqual([0, 1, 0]);
+  });
+
+  it('a page that is not let in yet does not ring', async () => {
+    const t = await table();
+    const late = new Session({ room: game.room, password: game.password, id: 'p_late', name: 'Late', gmId: game.gmId, key: 'wrong' });
+    await (late.room as unknown as { join(): Promise<void> }).join();
+    tick(late, t.gm);
+    await settle();
+    t.gm.ring();
+    await settle();
+    expect(late.rang).toBe(0);
+  });
+
+  it('who is away shows next to their name in "To"', async () => {
+    const t = await table();
+    const peer = (t.a.room.peers as Map<string, { away?: boolean }>).get(t.bob.id)!;
+    peer.away = true;
+    expect(t.a.chatPeople().find((p) => p.id === t.bob.id)?.away).toBe(true);
+    expect(t.a.chatPeople().find((p) => p.id === t.gm.gmId)?.away).toBeUndefined();
   });
 });
