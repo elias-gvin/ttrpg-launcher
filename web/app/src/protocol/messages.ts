@@ -44,6 +44,8 @@ export interface RosterMsg extends Base {
   big?: boolean;
   /** Room video quality the GM set; absent: auto. */
   quality?: Exclude<Quality, 'auto'>;
+  /** The GM reads private messages between players (N9): every chat says so. */
+  showPrivate?: true;
 }
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
@@ -117,6 +119,7 @@ export function parse(data: unknown): Parsed {
       if (typeof d.screen !== 'boolean') delete d.screen;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       if (d.big !== true) delete d.big;
+      if (d.showPrivate !== true) delete d.showPrivate;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
       return { ok: true, msg: d as unknown as RosterMsg };

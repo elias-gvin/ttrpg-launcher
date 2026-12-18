@@ -82,7 +82,11 @@ while the GM's page is away.
   preview; the full picture is kept by the GM's page as a file in `games/<id>/media/` and
   is fetched in pieces when someone opens it.
 - "To" sends a message or a picture to one person. The GM is not shown private messages
-  between players, but they are in the log.
+  between players, but they are in the log. With "Show me private messages" on in Game
+  settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can
+  read private messages at this table", and messages between players sent from then on
+  carry `gmSees: true`: the GM's chat shows them marked "private: Ann → Bob", and the two
+  people see "the GM can read it" on them. Older ones stay private.
 - Spectators read the chat and cannot write.
 
 The log is JSON Lines, one object per line with `at` and `type`: `start`, `resume`, `end`,

@@ -200,6 +200,12 @@ export function Chat({ session, me, watch }: Props) {
         <b>Chat</b>
         <span className="dim small" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
       </div>
+      {/* Private must not silently stop being private (N9): everyone at the table is told. */}
+      {session.showPrivate && (
+        <div className="chat-notice small" data-chat-gm-reads>
+          👁 The GM can read private messages at this table{isGm ? ' (Game settings, “Show me private messages”)' : ''}.
+        </div>
+      )}
       <div
         className="chat-list"
         ref={list}
@@ -300,9 +306,15 @@ function Item({ it, me, gmId, onReveal, onView }: { it: ChatItem; me: string; gm
   if (it.error) return <div className="chat-item error" data-chat-item="error">{it.text}</div>;
   const mine = it.from === me;
   const who = mine ? 'You' : it.name;
+  // Neither sender nor addressee: the GM reading a message between two players (N9).
+  const overheard = !!it.to && !mine && it.to !== me;
   const lock = it.to ? (
-    <span className="chat-private" title="Only the two of you see this">
-      🔒 {mine ? `to ${it.toName ?? '?'}` : it.to === me ? 'to you' : `to ${it.toName ?? '?'}`}
+    <span
+      className="chat-private"
+      data-private={overheard ? 'overheard' : undefined}
+      title={overheard ? 'A private message between two players. You see it because “Show me private messages” was on when it was sent.' : it.gmSees ? 'Only the two of you and the GM see this' : 'Only the two of you see this'}
+    >
+      🔒 {overheard ? `private: ${it.name} → ${it.toName ?? '?'}` : mine ? `to ${it.toName ?? '?'}` : 'to you'}{!overheard && it.gmSees ? ' · the GM can read it' : ''}
     </span>
   ) : null;
   const head = (

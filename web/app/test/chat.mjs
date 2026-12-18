@@ -339,6 +339,38 @@ try {
     return `full picture in ${ms} ms`;
   });
 
+  await check('"Show me private messages": everyone is told; the GM sees new messages between players, marked, and not older ones (N9)', async () => {
+    const notice = (p) => has(p, '[data-chat-gm-reads]');
+    for (const p of [gm, ann, bob, eye]) if (await notice(p)) throw new Error('a notice before the switch is on');
+    await showSettings();
+    await until('the switch', () => has(gm, '[data-game-show-private]'), 10000);
+    if (await gm.evaluate(() => document.querySelector('[data-game-show-private]').checked)) throw new Error('on by default');
+    await click(gm, '[data-game-show-private]');
+    await click(gm, '[data-act=open-table]');
+    for (const p of [gm, ann, bob, eye]) {
+      if ((await attr(p, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(p, '[data-act=chat-toggle]');
+      await until('the notice in every chat', () => notice(p), 10000);
+    }
+    if (!(await text(ann, '[data-chat-gm-reads]')).includes('The GM can read private messages at this table')) throw new Error('notice: ' + await text(ann, '[data-chat-gm-reads]'));
+    await say(ann, 'the GM may read this', 'Bob');
+    await until('the GM sees it', () => shows(gm, 'the GM may read this'), 10000);
+    const mark = await text(gm, '[data-private=overheard]');
+    if (!mark.includes('private: Ann') || !mark.includes('Bob')) throw new Error('mark: ' + mark);
+    if (await shows(gm, 'psst bob')) throw new Error('an older private message appeared on the GM page');
+    await sleep(1000);
+    if (await shows(eye, 'the GM may read this')) throw new Error('the spectator got a private message');
+    // Off again: the notice goes, and new private messages are private again.
+    await showSettings();
+    await until('the switch again', () => has(gm, '[data-game-show-private]'), 10000);
+    await click(gm, '[data-game-show-private]');
+    await click(gm, '[data-act=open-table]');
+    for (const p of [gm, ann, bob]) await until('the notice gone', async () => !(await notice(p)), 10000);
+    await say(ann, 'private again', 'Bob');
+    await until('Bob gets it', () => shows(bob, 'private again'), 10000);
+    await sleep(1000);
+    if (await shows(gm, 'private again')) throw new Error('the GM saw a private message with the switch off');
+  });
+
   await check('reloading the GM page keeps the chat, for the GM and for the players', async () => {
     const before = (await chat(gm)).length;
     await gm.reload();
@@ -383,6 +415,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 15;
+const TOTAL = 16;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

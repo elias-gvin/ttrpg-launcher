@@ -543,3 +543,54 @@ describe('"Save full game log" (N3)', () => {
     expect(log.map((e) => e.type)).toEqual(['start']);
   });
 });
+
+describe('"Show me private messages" (N9)', () => {
+  it('off (the default): the GM does not see messages between players, and nobody is told anything', async () => {
+    const t = await table();
+    expect([t.gm, t.a, t.b, t.w].map((s) => s.showPrivate)).toEqual([false, false, false, false]);
+    t.a.say({ kind: 'text', text: 'psst' }, t.bob.id);
+    await settle();
+    expect(texts(t.gm)).toEqual([]);
+    expect(t.b.chatView()[0].gmSees).toBeUndefined();
+  });
+
+  it('on: every page is told, and the GM sees messages between players sent from then on', async () => {
+    const t = await table();
+    t.a.say({ kind: 'text', text: 'before' }, t.bob.id);
+    await settle();
+    game = { ...game, showPrivate: true };
+    t.gm.recheck();
+    await settle();
+    expect([t.gm, t.a, t.b, t.w].map((s) => s.showPrivate)).toEqual([true, true, true, true]);
+    t.a.say({ kind: 'text', text: 'after' }, t.bob.id);
+    await settle();
+    // What was written under the promise of privacy stays private.
+    expect(texts(t.gm)).toEqual(['after']);
+    expect(t.gm.chatView()[0]).toMatchObject({ from: t.ann.id, to: t.bob.id, toName: 'Bob', gmSees: true });
+    // The two people see that the GM can read it; nobody else gets it.
+    expect(t.b.chatView().map((i) => [i.text, i.gmSees])).toEqual([['before', undefined], ['after', true]]);
+    expect(texts(t.w)).toEqual([]);
+    // Logged once, with the mark, so a reload of the GM's page shows it again.
+    const logged = log.filter((e) => e.type === 'chat').map((e) => (e as { item: ChatItem }).item);
+    expect(logged.map((i) => [i.text, i.gmSees])).toEqual([['before', undefined], ['after', true]]);
+  });
+
+  it('off again: the notice goes away and new private messages are private again', async () => {
+    const t = await table({ showPrivate: true });
+    expect(t.a.showPrivate).toBe(true);
+    game = { ...game, showPrivate: undefined };
+    t.gm.recheck();
+    await settle();
+    expect([t.gm, t.a, t.b].map((s) => s.showPrivate)).toEqual([false, false, false]);
+    t.a.say({ kind: 'text', text: 'now private' }, t.bob.id);
+    await settle();
+    expect(texts(t.gm)).toEqual([]);
+  });
+
+  it('a message to or from the GM is not marked', async () => {
+    const t = await table({ showPrivate: true });
+    t.a.say({ kind: 'text', text: 'to the GM' }, game.gmId);
+    await settle();
+    expect(t.gm.chatView()[0].gmSees).toBeUndefined();
+  });
+});

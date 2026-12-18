@@ -113,6 +113,7 @@ export class Session {
       this.enforcedTheme = opts.gm.game()?.theme;
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
+      this.showPrivate = !!opts.gm.game()?.showPrivate;
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
@@ -180,6 +181,11 @@ export class Session {
   enforcedTheme: 'dark' | 'light' | undefined;
   /** The GM's switch for this game: big pictures in tiles whose camera is off. */
   bigAvatars = false;
+  /**
+   * The GM reads private messages between players (N9). On the GM's page it follows
+   * Game settings at once; elsewhere the roster says it, so every chat can say so.
+   */
+  showPrivate = false;
 
   /** The shared screen to show in the middle, when there is one. */
   get screenStream(): MediaStream | null {
@@ -485,6 +491,10 @@ export class Session {
     if (to !== undefined) {
       item.to = to;
       item.toName = nameOf(to);
+      // Between two players while the GM reads along (N9): the GM's chat shows it too.
+      // Read from the game now, not from the last roster, so it matches what was just
+      // announced to everyone.
+      if (msg.from !== me && to !== me && gm.game()?.showPrivate) item.gmSees = true;
     }
     this.chat = upsert(this.chat, [item]);
     this.log({ type: 'chat', item });
@@ -614,7 +624,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality) {
+    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -641,6 +651,8 @@ export class Session {
     const theme = this.opts.gm.game()?.theme;
     const big = !!this.opts.gm.game()?.bigAvatars;
     const quality = this.opts.gm.game()?.quality;
+    const showPrivate = !!this.opts.gm.game()?.showPrivate;
+    this.showPrivate = showPrivate;
     this.enforcedTheme = theme;
     this.bigAvatars = big;
     this.quality = quality ?? 'auto';
@@ -651,6 +663,7 @@ export class Session {
       ...(theme ? { theme } : {}),
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
+      ...(showPrivate ? { showPrivate: true as const } : {}),
     }), uuid);
   }
 
@@ -724,6 +737,7 @@ export class Session {
       this.enforcedTheme = msg.theme;
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
+      this.showPrivate = !!msg.showPrivate;
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
       this.applyCaps();

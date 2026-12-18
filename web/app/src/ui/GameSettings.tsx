@@ -135,6 +135,7 @@ export function GameSettings(p: Props) {
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
             <Recording game={game} readOnly={readOnly} onSave={p.onSave} />
             <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
+            <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
             <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
             <Look game={game} readOnly={readOnly} onSave={p.onSave} />
             <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
@@ -487,6 +488,32 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
               </span>
             </>
           )}
+        </span>
+      </label>
+    </section>
+  );
+}
+
+/**
+ * "Show me private messages" (N9, left open in M3): off by default. When on, everyone's
+ * chat says so, because private must not silently stop being private. Only messages sent
+ * while it is on are shown, so switching it on does not open up older ones.
+ */
+function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  return (
+    <section className="rowbox" data-section="private">
+      <span className="label">🔒 PRIVATE MESSAGES</span>
+      <label className="inline small grow">
+        <input
+          type="checkbox"
+          data-game-show-private
+          checked={!!p.game.showPrivate}
+          disabled={p.readOnly}
+          onChange={(e) => void p.onSave({ ...p.game, showPrivate: e.target.checked || undefined })}
+        />
+        <span>
+          Show me private messages
+          <span className="faint"> · messages between players appear in your chat, marked “private: Ann → Bob”. Everyone's chat then says “The GM can read private messages at this table”. Only messages sent while this is on are shown.</span>
         </span>
       </label>
     </section>

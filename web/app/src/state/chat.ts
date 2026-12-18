@@ -87,6 +87,12 @@ export interface ChatItem {
   image?: ChatImage;
   /** A note from the GM's page to the sender only, for example an unreadable roll. */
   error?: boolean;
+  /**
+   * A private message between two players sent while the GM had "Show me private
+   * messages" on (N9): the GM's chat shows it. Fixed when it is sent, so switching the
+   * setting on later does not open up what was written under the promise of privacy.
+   */
+  gmSees?: true;
 }
 
 export type Draft =
@@ -114,10 +120,11 @@ export function parseInput(raw: string): Draft {
  * The message as one person may see it, or null when it is not for them.
  * The GM's page keeps everything (for the log) but is shown private messages only when
  * the GM is one of the two people: players can talk privately as at a real table
- * (PRD §7.6).
+ * (PRD §7.6). The exception is a message sent while the GM said, for everyone to see,
+ * that the GM reads private messages (N9).
  */
 export function viewFor(item: ChatItem, viewer: string, gmId: string): ChatItem | null {
-  if (item.to && viewer !== item.to && viewer !== item.from) return null;
+  if (item.to && viewer !== item.to && viewer !== item.from && !(viewer === gmId && item.gmSees)) return null;
   const roll = item.roll;
   if (roll?.blind && !roll.revealed && viewer !== gmId) {
     // The numbers are not sent at all, so they cannot be read out of the page.
@@ -152,6 +159,7 @@ export function validItem(v: unknown): v is ChatItem {
   if (!str(it.id, 120) || typeof it.at !== 'number' || !str(it.from, 120) || !str(it.name, 120)) return false;
   if (!opt(it.to, 120) || !opt(it.toName, 120) || !opt(it.text, MAX_TEXT + 200)) return false;
   if (it.error !== undefined && typeof it.error !== 'boolean') return false;
+  if (it.gmSees !== undefined && it.gmSees !== true) return false;
   if (it.roll !== undefined) {
     const r = it.roll as Record<string, unknown>;
     if (!r || typeof r !== 'object') return false;
