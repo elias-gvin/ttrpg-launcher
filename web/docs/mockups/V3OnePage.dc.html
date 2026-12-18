@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game settings on one page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer;color:inherit}
+input{font:inherit}
+a{color:#c9c7c3;text-decoration:none}a:hover{color:#e8e6e3}
+</style>
+</helmet>
+<div style="width: 1440px; height: 2060px; box-sizing: border-box; background: #15161a; color: #e8e6e3; font-family: Inter, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+
+  <div style="height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #101114; border-bottom: 1px solid #2e313a">
+    <span style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600; margin-right: 6px">GAMES</span>
+    <button style="height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: #2f323b; font-weight: 600; box-shadow: inset 0 -2px 0 #e0a64a">SAMOSBOR 2</button>
+    <button style="height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: #c9c7c3">Mothership one-shot</button>
+    <button style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px dashed #6f737c; background: transparent; color: #c9c7c3">+ New game</button>
+    <span style="flex: 1"></span>
+    <span style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600">FOLDER FOR ALL GAMES</span>
+    <span style="font-family: monospace; font-size: 12px; color: #c9c7c3">~/Documents/ttrpg-table/</span>
+    <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px">Change…</button>
+    <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Open folder</button>
+  </div>
+
+  <header style="height: 72px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600">SAMOSBOR 2</div>
+    <button aria-label="You in this game: change name or picture" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px 0 6px; border-radius: 22px; border: 1px solid #3a3d46; background: #24262d">
+      <span style="width: 32px; height: 32px; border-radius: 50%; background: #6b4a3a; display: flex; align-items: center; justify-content: center; font-weight: 600">G</span>
+      <span style="font-weight: 600">Game Master</span>
+      <span style="font-size: 12px; color: #a3a7b0">you · change</span>
+    </button>
+    <div style="flex: 1"></div>
+    <sc-if value="{{ notStarted }}" hint-placeholder-val="{{ true }}">
+      <span style="color: #a3a7b0; font-size: 13px">Not started</span>
+      <button onClick="{{ start }}" style="background: #e0a64a; color: #15161a; border: 0; border-radius: 8px; padding: 0 20px; height: 44px; font-weight: 600">Start session</button>
+    </sc-if>
+    <sc-if value="{{ started }}" hint-placeholder-val="{{ false }}">
+      <span style="color: #5bd17a; font-size: 13px; font-weight: 600">● Session is on · 1:12:04</span>
+      <button onClick="{{ end }}" style="background: transparent; color: #ff8a8e; border: 1px solid #5a2a2d; border-radius: 8px; padding: 0 16px; height: 44px; font-weight: 600">End session</button>
+      <button style="background: #e0a64a; color: #15161a; border: 0; border-radius: 8px; padding: 0 20px; height: 44px; font-weight: 600">Go to the table →</button>
+    </sc-if>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0; gap: 12px; padding: 0 12px 12px">
+    <nav style="width: 190px; flex: none; padding: 20px 8px; display: flex; flex-direction: column; gap: 2px; font-size: 13px">
+      <div style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600; padding: 0 10px 8px">ON THIS PAGE</div>
+      <a href="#players" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Players</a>
+      <a href="#shared" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Guests, spectators, recording</a>
+      <a href="#files" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Your files</a>
+      <a href="#table" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Table</a>
+      <a href="#chat" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Chat and log</a>
+      <a href="#danger" style="padding: 0 10px; height: 44px; display: flex; align-items: center">Reset and remove</a>
+      <div style="height: 20px"></div>
+      <button style="text-align: left; background: transparent; border: 0; padding: 0 10px; height: 44px; color: #a3a7b0">Report a problem…</button>
+    </nav>
+
+    <main style="flex: 1; min-width: 0; background: #1b1c21; border-radius: 12px; padding: 28px 40px; display: flex; flex-direction: column; gap: 12px">
+
+      <h2 id="players" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Players</h2>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <sc-for list="{{ players }}" as="p" hint-placeholder-count="4">
+          <div style="border-radius: 8px; background: #24262d">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 0 8px 0 4px; height: 52px">
+              <button onClick="{{ p.flip }}" aria-label="Show or hide everything about this player" style="background: transparent; border: 0; width: 44px; height: 44px; color: #c9c7c3; font-size: 14px">{{ p.mark }}</button>
+              <div style="width: 30px; height: 30px; border-radius: 50%; background: #46503f; display: flex; align-items: center; justify-content: center; font-weight: 600">{{ p.initial }}</div>
+              <span style="width: 150px; font-weight: 600">{{ p.name }}</span>
+              <span style="flex: 1; font-size: 13px; color: #a3a7b0">{{ p.status }}</span>
+              <span style="font-size: 12px; color: #a3a7b0">{{ p.count }}</span>
+              <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy link</button>
+            </div>
+            <sc-if value="{{ p.open }}" hint-placeholder-val="{{ false }}">
+              <div style="border-top: 1px solid #3a3d46; padding: 16px 16px 18px 60px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px">
+                <div style="display: flex; flex-direction: column; gap: 10px">
+                  <div style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600">LINKS</div>
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <span style="width: 96px; flex: none; font-size: 12px; color: #a3a7b0">To join</span>
+                    <span style="flex: 1; min-width: 0; font-family: monospace; font-size: 12px; color: #c9c7c3; background: #15161a; border-radius: 6px; padding: 0 10px; height: 36px; display: flex; align-items: center; overflow: hidden; white-space: nowrap">…#id=p_kzbs…</span>
+                    <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy</button>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <span style="width: 96px; flex: none; font-size: 12px; color: #a3a7b0">To record</span>
+                    <span style="flex: 1; min-width: 0; font-family: monospace; font-size: 12px; color: #c9c7c3; background: #15161a; border-radius: 6px; padding: 0 10px; height: 36px; display: flex; align-items: center; overflow: hidden; white-space: nowrap">…#rec=p_kzbs…</span>
+                    <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy</button>
+                  </div>
+                  <div style="font-size: 12px; color: #a3a7b0">"To record" is this player's camera and voice alone, for OBS.</div>
+                  <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; align-self: flex-start">Make a new join link</button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 10px">
+                  <div style="display: flex; align-items: center"><span style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600; flex: 1">FILES</span><button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Open folder</button></div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px">
+                    <sc-for list="{{ p.files }}" as="f" hint-placeholder-count="2">
+                      <button style="height: 36px; background: #15161a; border: 0; border-radius: 6px; padding: 0 10px; font-size: 12px">{{ f }}</button>
+                    </sc-for>
+                  </div>
+                  <button style="height: 56px; background: transparent; border: 1px dashed #6f737c; border-radius: 8px; color: #c9c7c3; font-size: 12px">Drop a file for {{ p.name }}</button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 10px">
+                  <div style="font-size: 11px; color: #8b8f98; letter-spacing: .08em; font-weight: 600">SETTINGS</div>
+                  <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a3a7b0"><span style="width: 50px">Name</span>
+                    <input value="{{ p.name }}" readOnly="{{ yes }}" style="flex: 1; min-width: 0; height: 36px; box-sizing: border-box; background: #15161a; border: 1px solid #3a3d46; border-radius: 8px; padding: 0 10px; color: #e8e6e3">
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 13px"><input type="checkbox" checked="{{ yes }}" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">Keep their messages in the log</label>
+                  <button style="background: transparent; color: #ff8a8e; border: 1px solid #5a2a2d; border-radius: 8px; padding: 0 14px; height: 36px; font-weight: 600; font-size: 13px; align-self: flex-start">Remove player…</button>
+                </div>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+        <div style="display: flex; gap: 8px; margin-top: 2px">
+          <input aria-label="New player's name" placeholder="New player's name" style="width: 300px; height: 44px; box-sizing: border-box; background: #15161a; border: 1px solid #3a3d46; border-radius: 8px; padding: 0 12px; color: #e8e6e3">
+          <button style="background: #24262d; border: 1px solid #3a3d46; border-radius: 8px; height: 44px; padding: 0 16px; font-weight: 600">Add player</button>
+        </div>
+      </div>
+
+      <h2 id="shared" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; margin-top: 20px">Guests, spectators, recording</h2>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+
+          <div style="border-radius: 8px; background: #24262d">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 0 8px 0 4px; height: 52px">
+              <button onClick="{{ guest.flip }}" aria-label="Settings of: Guest player" style="background: transparent; border: 0; width: 44px; height: 44px; color: #c9c7c3; font-size: 14px">{{ guest.mark }}</button>
+              <span style="width: 170px; font-weight: 600">Guest player</span>
+              <span style="flex: 1; font-size: 13px; color: #a3a7b0">Types a name, talks and rolls. Shown as "Name (Guest)".</span>
+              <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy link</button>
+            </div>
+            <sc-if value="{{ guest.open }}" hint-placeholder-val="{{ false }}">
+              <div style="border-top: 1px solid #3a3d46; padding: 14px 16px 16px 60px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+                <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px"><input type="checkbox" checked="{{ yes }}" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">Let each guest in myself</label>
+                <span style="flex: 1"></span><button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px">Make a new link</button>
+              </div>
+            </sc-if>
+          </div>
+
+          <div style="border-radius: 8px; background: #24262d">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 0 8px 0 4px; height: 52px">
+              <button onClick="{{ spec.flip }}" aria-label="Settings of: Spectator" style="background: transparent; border: 0; width: 44px; height: 44px; color: #c9c7c3; font-size: 14px">{{ spec.mark }}</button>
+              <span style="width: 170px; font-weight: 600">Spectator</span>
+              <span style="flex: 1; font-size: 13px; color: #a3a7b0">Watches and listens only. Everyone sees how many are watching.</span>
+              <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy link</button>
+            </div>
+            <sc-if value="{{ spec.open }}" hint-placeholder-val="{{ false }}">
+              <div style="border-top: 1px solid #3a3d46; padding: 14px 16px 16px 60px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+                <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px"><input type="checkbox" checked="{{ yes }}" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">Spectators can read the open chat</label>
+                <span style="flex: 1"></span><button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px">Make a new link</button>
+              </div>
+            </sc-if>
+          </div>
+
+          <div style="border-radius: 8px; background: #24262d">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 0 8px 0 4px; height: 52px">
+              <button onClick="{{ rec.flip }}" aria-label="Settings of: Recording the table" style="background: transparent; border: 0; width: 44px; height: 44px; color: #c9c7c3; font-size: 14px">{{ rec.mark }}</button>
+              <span style="width: 170px; font-weight: 600">Recording the table</span>
+              <span style="flex: 1; font-size: 13px; color: #a3a7b0">For OBS, as a Browser Source. Always the best quality.</span>
+              <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Copy link</button>
+            </div>
+            <sc-if value="{{ rec.open }}" hint-placeholder-val="{{ false }}">
+              <div style="border-top: 1px solid #3a3d46; padding: 14px 16px 16px 60px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+                <span style="font-size: 13px; color: #a3a7b0">What to record</span>
+                <div style="display: flex; background: #15161a; border-radius: 8px; padding: 3px; gap: 2px">
+                  <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; background: #e0a64a; color: #15161a; font-weight: 600; font-size: 13px">The table as players see it</span>
+                  <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; color: #c9c7c3; font-size: 13px">Only what is shown</span>
+                  <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; color: #c9c7c3; font-size: 13px">Only the music</span>
+                </div>
+                <span style="font-size: 12px; color: #a3a7b0">One person alone: open that player above.</span>
+                <span style="flex: 1"></span><button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px">Make a new link</button>
+              </div>
+            </sc-if>
+          </div>
+      </div>
+
+      <h2 id="files" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; margin-top: 20px">Your files</h2>
+      <div style="display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; border-radius: 8px; background: #24262d">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <span style="flex: 1; font-family: monospace; font-size: 12px; color: #a3a7b0">ttrpg-table/games/samosbor-2/files/gm/</span>
+          <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px">New note</button>
+          <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Open folder</button>
+        </div>
+        <div style="display: flex; gap: 10px">
+          <sc-for list="{{ myFiles }}" as="f" hint-placeholder-count="6">
+            <button style="width: 132px; flex: none; background: transparent; border: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left">
+              <span style="display: flex; align-items: center; justify-content: center; width: 132px; height: 76px; border-radius: 8px; background: {{ f.bg }}; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #e8e6e3">{{ f.kind }}</span>
+              <span style="width: 132px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ f.name }}</span>
+            </button>
+          </sc-for>
+          <button style="flex: 1; min-width: 0; height: 76px; background: transparent; border: 1px dashed #6f737c; border-radius: 8px; color: #c9c7c3; font-size: 13px; padding: 0 12px">Drop files here, or click to pick</button>
+        </div>
+      </div>
+
+      <h2 id="table" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; margin-top: 20px">Table</h2>
+      <div style="display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 8px; background: #24262d">
+        <div style="flex: 1">
+          <div style="font-weight: 600">Video quality</div>
+          <div style="font-size: 13px; color: #a3a7b0; margin-top: 2px">Players have no setting of their own. Auto adapts to how many people are in.</div>
+        </div>
+        <div style="display: flex; background: #15161a; border-radius: 8px; padding: 3px; gap: 2px">
+          <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; background: #e0a64a; color: #15161a; font-weight: 600; font-size: 13px">Auto</span>
+          <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; color: #c9c7c3; font-size: 13px">Low</span>
+          <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; color: #c9c7c3; font-size: 13px">Balanced</span>
+          <span style="display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 6px; color: #c9c7c3; font-size: 13px">High</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 20px; padding: 14px 16px; border-radius: 8px; background: #24262d">
+        <label style="display: flex; align-items: center; gap: 12px; min-height: 44px; flex: 1">
+          <input type="checkbox" checked="{{ yes }}" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">
+          <span>
+            <span style="font-weight: 600; display: block">One theme for everyone</span>
+            <span style="font-size: 13px; color: #a3a7b0">On: the theme switch in players' settings is greyed out.</span>
+          </span>
+        </label>
+        <sc-for list="{{ themes }}" as="t" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="display: block; width: 120px; height: 64px; border-radius: 8px; box-shadow: {{ t.ring }}; background: {{ t.bg }}; padding: 10px; box-sizing: border-box">
+              <span style="display: block; width: 50px; height: 6px; border-radius: 3px; background: {{ t.fg }}"></span>
+              <span style="display: block; width: 34px; height: 14px; border-radius: 4px; background: {{ t.acc }}; margin-top: 18px"></span>
+            </span>
+            <span style="font-size: 12px">{{ t.label }}</span>
+          </div>
+        </sc-for>
+        <div style="display: flex; gap: 8px; align-items: center">
+          <span style="width: 24px; height: 24px; border-radius: 50%; background: #e0a64a; box-shadow: 0 0 0 2px #24262d, 0 0 0 4px #e8e6e3"></span>
+          <span style="width: 24px; height: 24px; border-radius: 50%; background: #5b8def"></span>
+          <span style="width: 24px; height: 24px; border-radius: 50%; background: #9a7bf0"></span>
+          <span style="width: 24px; height: 24px; border-radius: 50%; background: #e36aa5"></span>
+          <span style="width: 24px; height: 24px; border-radius: 50%; background: #4fbf8b"></span>
+        </div>
+      </div>
+      <label style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; min-height: 44px; border-radius: 8px; background: #24262d">
+        <input type="checkbox" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">
+        <span style="flex: 1">
+          <span style="font-weight: 600; display: block">Big pictures when the camera is off</span>
+          <span style="font-size: 13px; color: #a3a7b0">A person's picture fills their whole tile.</span>
+        </span>
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #f2c27a; background: #3a2f1c; border-radius: 4px; padding: 3px 8px">BEING TRIED</span>
+      </label>
+
+      <h2 id="chat" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; margin-top: 20px">Chat and log</h2>
+      <label style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; min-height: 44px; border-radius: 8px; background: #24262d">
+        <input type="checkbox" checked="{{ yes }}" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">
+        <span style="flex: 1">
+          <span style="font-weight: 600; display: block">Save the full game log</span>
+          <span style="font-size: 13px; color: #a3a7b0">Chat, rolls and who joined, one file per session. Off: the chat is lost when you reload.</span>
+        </span>
+        <button style="background: #2f323b; border: 1px solid #3a3d46; border-radius: 8px; height: 36px; padding: 0 14px; font-weight: 600; font-size: 13px; color: #e0a64a">Open logs folder</button>
+      </label>
+      <label style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; min-height: 44px; border-radius: 8px; background: #24262d">
+        <input type="checkbox" readOnly="{{ yes }}" style="width: 20px; height: 20px; accent-color: #e0a64a">
+        <span style="flex: 1">
+          <span style="font-weight: 600; display: block">Show me private messages between players</span>
+          <span style="font-size: 13px; color: #a3a7b0">While on, players see a note that the GM can read their private messages.</span>
+        </span>
+      </label>
+
+      <h2 id="danger" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; margin-top: 20px">Reset and remove</h2>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 8px; background: #24262d">
+        <span style="flex: 1; font-size: 13px; color: #a3a7b0">Replace every link of this game at once. All old links stop working.</span>
+        <button style="background: transparent; color: #ff8a8e; border: 1px solid #5a2a2d; border-radius: 8px; padding: 0 16px; height: 44px; font-weight: 600">Reset all links…</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 8px; background: #24262d">
+        <span style="flex: 1; font-size: 13px; color: #a3a7b0">Remove SAMOSBOR 2 with its players, links, logs and files. Asks "Are you sure?" first.</span>
+        <button style="background: transparent; color: #ff8a8e; border: 1px solid #5a2a2d; border-radius: 8px; padding: 0 16px; height: 44px; font-weight: 600">Remove this game…</button>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2060}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { started: false, openP: 'Ivan', guest: false, spec: false, rec: true };
+  }
+  renderVals() {
+    var s = this.state, self = this;
+    function fold(key) {
+      return { open: s[key], mark: s[key] ? '▾' : '▸', flip: function () { var o = {}; o[key] = !s[key]; self.setState(o); } };
+    }
+    var players = [
+      { initial: 'I', name: 'Ivan', status: 'In the game', files: ['sheet.md', 'Clues and names.md'] },
+      { initial: 'O', name: 'Oksana', status: 'Not joined', files: ['sheet.md', 'Vera portrait.png', 'Inventory.md', 'Map sketch.png'] },
+      { initial: 'P', name: 'Petro', status: 'Not joined', files: ['sheet.md'] },
+      { initial: 'M', name: 'Maria', status: 'Not joined', files: [] }
+    ].map(function (p) {
+      var open = s.openP === p.name;
+      return Object.assign({}, p, { open: open, mark: open ? '▾' : '▸', count: p.files.length + ' files',
+        flip: function () { self.setState({ openP: open ? '' : p.name }); } });
+    });
+    return {
+      yes: true,
+      started: s.started, notStarted: !s.started,
+      start: function () { self.setState({ started: true }); },
+      end: function () { self.setState({ started: false }); },
+      players: players,
+      guest: fold('guest'), spec: fold('spec'), rec: fold('rec'),
+      myFiles: [
+        { kind: 'NOTE', name: 'Prep: lift breakdown.md', bg: '#3a3d46' },
+        { kind: 'NOTE', name: 'Petrovych, the janitor.md', bg: '#3a3d46' },
+        { kind: 'BOARD', name: 'Seventh floor map.excalidraw', bg: '#4a4234' },
+        { kind: 'PICTURE', name: 'Elder letter.jpg', bg: '#5a4636' },
+        { kind: 'PICTURE', name: 'Corridor.png', bg: '#35464f' },
+        { kind: 'MUSIC', name: 'Dark ambient.ogg', bg: '#43395a' }
+      ],
+      themes: [
+        { label: 'Dark', bg: '#15161a', fg: '#e8e6e3', acc: '#e0a64a', ring: '0 0 0 2px #e0a64a' },
+        { label: 'Light', bg: '#f3f1ec', fg: '#24262d', acc: '#b9791c', ring: '0 0 0 1px #3a3d46' },
+        { label: 'Custom', bg: '#1d2420', fg: '#dfe8e1', acc: '#4fbf8b', ring: '0 0 0 1px #3a3d46' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

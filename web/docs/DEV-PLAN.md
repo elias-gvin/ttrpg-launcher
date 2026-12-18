@@ -350,6 +350,31 @@ The GM, 09:05: "save those designs. Commit and push. I like them. But I want try
 
 Open: whether the game picker in the top bar and the games list in "Games and folder" are one too many ways to switch games; the wording of the groups; what the page looks like on a narrow window.
 
+#### Game settings on ONE page, "всё под рукой", 2026-12-18, 09:09 (design only, nothing built)
+
+The GM, 09:09 (after liking the menu version and asking to save it): "create a new version of designs. Where everything is on 1 page. And it follows different principle: всё под рукой." His example: under a player in the list, a field that opens with (1) a link to that player's own video and audio stream, to record them apart, (2) their files and an Open folder button, (3) the player's other settings. Under all that: the watcher link with its settings, the guest link with its settings, the recording link with its settings, "and so on". "Можно боковую панель оставить, но лишь для удобства навигации." "Настройку всех фолдеров и игр, я бы все же вернул на топ. Отдельно, от настроек конкретной игры." "Можешь критиковать, если считаешь что плохой дизайн."
+
+Board "Game settings · one page" (file `V3OnePage.dc.html`; rows open in Play). Drawn as asked:
+
+| Part | How drawn, and why |
+|---|---|
+| Strip at the very top: games as tabs, + New game, the folder for all games with Change and Open folder | His ask: games and folders back on top, apart from this game. A thin strip so rare actions cost little height. |
+| Game name, a "you" chip (GM name and picture), Start session | The evening's main button stays in view; "You in this game" needs no section of its own. |
+| Side list "On this page" | Only jumps to a part of the one page (his words: for navigation only). |
+| Players: a row opens into Links (to join, to record this person alone) / Files (list, drop area, Open folder) / Settings (name, keep their messages in the log, remove) | His example. Everything about one person is in one place, so nothing about Ivan is looked up in three sections. |
+| Guest, Spectator, Recording the table: one row each, Copy link always visible, settings open under the row | Same pattern as a player row: learn it once (consistency principle). |
+| Your files, Table, Chat and log, Reset and remove below | The rest of the page in order of how often it is used; dangerous actions last. |
+
+Claude's critique, told to the GM:
+- GOOD: fits how a GM thinks ("what about Ivan?"), fewer jumps, one open/close pattern everywhere.
+- Recording one person now has ONE home (under the player). The night build also has it inside the recording link builder; keeping both would be two ways to do one thing. Drawn with only the player's row.
+- The page grows with every feature and every player. It stays usable only if rows are closed by default and the side list jumps; five open rows are a wall.
+- Per-player settings are thin today (name, log, remove). A whole column for them is justified only if more comes (volume, mute at start, notes).
+- Guest and spectator "settings" drawn here (let each guest in myself; spectators read the chat) do not exist in the app; they are placeholders to show the pattern.
+- Open folder still needs the local helper; a page cannot open the file manager.
+
+VERDICT (the GM, 09:14): "закоммить, запуш. Но мне не нравится. Наверное, вернёмся к разным страницам. Только вот надо будет погруппировать по-другому всё". So: the one-page version is kept in the repo as a tried and REJECTED option (he did not say why); the direction is back to separate pages (the menu version), but with everything GROUPED DIFFERENTLY. The new grouping is not decided yet.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
