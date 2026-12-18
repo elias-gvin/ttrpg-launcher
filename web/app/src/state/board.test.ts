@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PART_CHARS } from './chat';
+import {
+  BoardClient, BoardHost, cut, diff, differs, fileIdsOf, MAX_BOARD_PARTS, merge, parsePayload, Pieces, scrollFor,
+  SEND_MS, validBoardFile, validEl, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
+} from './board';
+
+const el = (id: string, version = 1, more: Partial<BoardEl> = {}): BoardEl => ({ id, type: 'rectangle', version, versionNonce: version * 7, index: `a${id}`, x: 0, y: 0, ...more });
+const png = (id: string, chars = 8): BoardFile => ({ id, mimeType: 'image/png', dataURL: 'data:image/png;base64,' + 'A'.repeat(chars), created: 1 });
+
+describe('board payloads', () => {
+  it('cut and put back together, in any order', () => {
+    const big = el('big', 3, { points: Array.from({ length: 4000 }, (_, i) => [i, i * 2]) });
+    const pieces = cut({ k: 'els', els: [big, el('b')], full: true }, 'p1')!;
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const p of pieces) expect(p.data.length).toBeLessThanOrEqual(PART_CHARS);
+    const at = new Pieces();
+    const shuffled = [...pieces].reverse();
+    let out = null;
+    for (const p of shuffled) out = at.add(p) ?? out;
+    expect(out).toMatchObject({ k: 'els', full: true });
+    expect(out!.k === 'els' && out!.els.map((e) => e.id)).toEqual(['big', 'b']);
+  });
+
+  it('a piece twice, or of another length, changes nothing', () => {
+    const pieces = cut({ k: 'els', els: [el('a')] }, 'x')!;
+    const one: BoardPiece = { ...pieces[0], n: 2 };
+    const at = new Pieces();
+    expect(at.add(one)).toBeNull();
+    expect(at.add(one)).toBeNull();
+    expect(at.add({ ...one, n: 3, i: 1 })).toBeNull();
+  });
+
+  it('a payload whose pieces stop coming is dropped after a minute', () => {
+    const pieces = cut({ k: 'els', els: [el('a', 1, { text: 'x'.repeat(PART_CHARS) })] }, 'y')!;
+    const at = new Pieces();
+    at.add(pieces[0], 0);
+    // The rest arrives too late: the first piece is gone, so it never completes.
+    expect(at.add(pieces[1], 61_000)).toBeNull();
+  });
+
+  it('a board too large to send is refused', () => {
+    expect(cut({ k: 'els', els: [el('a', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) })] }, 'z')).toBeNull();
+  });
+
+  it('checks elements, pictures and the whole payload', () => {
+    expect(validEl(el('a'))).toBe(true);
+    expect(validEl({ ...el('a'), type: 'embeddable' })).toBe(false);
+    expect(validEl({ ...el('a'), type: 'iframe' })).toBe(false);
+    expect(validEl({ ...el('a'), id: 'a b' })).toBe(false);
+    expect(validEl({ ...el('a'), version: 1.5 })).toBe(false);
+    expect(validEl({ ...el('a'), fileId: '../x' })).toBe(false);
+    expect(validEl([])).toBe(false);
+    expect(validBoardFile(png('f1'))).toBe(true);
+    expect(validBoardFile({ ...png('f1'), mimeType: 'image/svg+xml', dataURL: 'data:image/svg+xml;base64,AAAA' })).toBe(false);
+    expect(validBoardFile({ ...png('f1'), dataURL: 'data:image/jpeg;base64,AAAA' })).toBe(false);
+    expect(validBoardFile({ ...png('f1'), dataURL: 'data:image/png;base64,<script>' })).toBe(false);
+    expect(validBoardFile(png('f1', 4_300_000))).toBe(false);
+    expect(parsePayload('nonsense')).toBeNull();
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a'), { id: 'b' }] }))).toBeNull();
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [], bg: 'url(x)' }))).toBeNull();
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [], gone: ['a'], bg: '#fff' }))).toEqual({ k: 'els', els: [], gone: ['a'], bg: '#fff' });
+    // Only the known fields of a picture are kept.
+    expect(parsePayload(JSON.stringify({ k: 'file', file: { ...png('f'), extra: 1 } }))).toEqual({ k: 'file', file: png('f') });
+  });
+});
+
+describe('changes between the GM and a page', () => {
+  it('diff: what changed since the last send, and what is gone', () => {
+    const sent = new Map([['a', 1], ['b', 2], ['c', 1]]);
+    const { changed, gone } = diff(sent, [el('a', 1), el('b', 3), el('d', 1)]);
+    expect(changed.map((e) => e.id)).toEqual(['b', 'd']);
+    expect(gone).toEqual(['c']);
+  });
+
+  it('merge: newer versions win, late older ones change nothing, gone ones go, order by index', () => {
+    let have = merge([], { els: [el('b', 1), el('a', 1)], full: true });
+    expect(have.map((e) => e.id)).toEqual(['a', 'b']);
+    have = merge(have, { els: [el('a', 3, { x: 30 })] });
+    have = merge(have, { els: [el('a', 2, { x: 20 })] });
+    expect(have.find((e) => e.id === 'a')!.x).toBe(30);
+    have = merge(have, { els: [el('c', 1, { index: 'a0' })], gone: ['b'] });
+    expect(have.map((e) => e.id)).toEqual(['c', 'a']);
+    // A full scene replaces everything, without the deleted ones.
+    expect(merge(have, { els: [el('z'), el('y', 2, { isDeleted: true })], full: true }).map((e) => e.id)).toEqual(['z']);
+  });
+
+  it('pictures in use: only those of visible image elements', () => {
+    const ids = fileIdsOf([el('i1', 1, { type: 'image', fileId: 'f1' }), el('i2', 1, { type: 'image', fileId: 'f2', isDeleted: true }), el('r')]);
+    expect([...ids]).toEqual(['f1']);
+  });
+});
+
+describe('the view', () => {
+  it('a page of another size sees the same part of the board, fitted', () => {
+    // The GM: 1000 x 600 canvas at zoom 2, scrolled so that board point (100, 50) is in the middle.
+    const gm = { zoom: 2, scrollX: 1000 / 2 / 2 - 100, scrollY: 600 / 2 / 2 - 50 };
+    const v = viewOf(gm, 1000, 600)!;
+    expect(v).toEqual({ x: 100, y: 50, w: 500, h: 300 });
+    // A page half as wide: zoom halves, the centre stays.
+    const s = scrollFor(v, 500, 600);
+    expect(s.zoom).toBeCloseTo(1);
+    expect(viewOf(s, 500, 600)!.x).toBeCloseTo(100);
+    expect(viewOf(s, 500, 600)!.y).toBeCloseTo(50);
+    // The same size: exactly the GM's scroll.
+    const same = scrollFor(v, 1000, 600);
+    expect(differs(same, gm)).toBe(false);
+  });
+
+  it('zoom stays within Excalidraw limits; nothing for a canvas of no size', () => {
+    expect(scrollFor({ x: 0, y: 0, w: 1, h: 1 }, 1000, 1000).zoom).toBe(30);
+    expect(scrollFor({ x: 0, y: 0, w: 1e6, h: 1e6 }, 100, 100).zoom).toBe(0.1);
+    expect(viewOf({ zoom: 1, scrollX: 0, scrollY: 0 }, 0, 600)).toBeNull();
+  });
+
+  it('a move of a part of a pixel is not a move', () => {
+    const a = { zoom: 1, scrollX: 10, scrollY: 10 };
+    expect(differs(a, { ...a, scrollX: 10.2 })).toBe(false);
+    expect(differs(a, { ...a, scrollX: 12 })).toBe(true);
+    expect(differs(a, { ...a, zoom: 1.1 })).toBe(true);
+    const v: BoardView = { x: 0, y: 0, w: 1000, h: 500 };
+    expect(viewChanged(v, { ...v, x: 0.1 })).toBe(false);
+    expect(viewChanged(v, { ...v, x: 5 })).toBe(true);
+    expect(viewChanged(null, v)).toBe(true);
+  });
+});
+
+describe('BoardHost and BoardClient', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** A GM host wired to clients by connection, as the session does it. */
+  function wire() {
+    const clients = new Map<string, BoardClient>();
+    const at = new Map<string, string>();
+    const sent: { uuid: string; kind: 'piece' | 'view' }[] = [];
+    const host = new BoardHost({
+      piece: (uuid, p) => { sent.push({ uuid, kind: 'piece' }); clients.get(uuid)?.take(JSON.parse(JSON.stringify(p))); },
+      view: (uuid, v) => { sent.push({ uuid, kind: 'view' }); clients.get(uuid)?.takeView(v); },
+      uuidOf: (id) => at.get(id),
+    });
+    const join = (id: string, uuid: string) => {
+      const c = new BoardClient();
+      clients.set(uuid, c);
+      at.set(id, uuid);
+      host.subscribe(id, uuid);
+      return c;
+    };
+    return { host, join, at, sent };
+  }
+  const drain = async () => { for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(20); };
+
+  it('a page that asks gets the whole board, then only the changes, after a short pause', async () => {
+    const { host, join, sent } = wire();
+    host.setScene([el('a'), el('b')], {}, '#ffffff');
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    expect(ann.whole).toBe(true);
+    expect(ann.els.map((e) => e.id)).toEqual(['a', 'b']);
+    expect(ann.bg).toBe('#ffffff');
+    const before = sent.length;
+    host.setScene([el('a', 2, { x: 5 }), el('b')], {}, '#ffffff');
+    host.setScene([el('a', 3, { x: 9 }), el('b')], {}, '#ffffff');
+    await vi.advanceTimersByTimeAsync(SEND_MS - 20);
+    expect(sent.length).toBe(before);
+    await drain();
+    // One small update with just "a".
+    expect(sent.length).toBe(before + 1);
+    expect(ann.els.find((e) => e.id === 'a')!.x).toBe(9);
+    // An element removed from the scene altogether (a file loaded in its place) goes away.
+    host.setScene([el('c')], {}, '#000000');
+    await drain();
+    expect(ann.els.map((e) => e.id)).toEqual(['c']);
+    expect(ann.bg).toBe('#000000');
+  });
+
+  it('pictures go once per page, and not when they are too large', async () => {
+    const { host, join, sent } = wire();
+    const img = el('i', 1, { type: 'image', fileId: 'f1' });
+    host.setScene([img], { f1: png('f1', 40_000) });
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    expect(ann.files.get('f1')?.dataURL.length).toBe(png('f1', 40_000).dataURL.length);
+    const n = sent.length;
+    host.setScene([img, el('r')], { f1: png('f1', 40_000) });
+    await drain();
+    // Only the new rectangle went, not the picture again.
+    expect(sent.length).toBe(n + 1);
+    host.setScene([img, el('i2', 1, { type: 'image', fileId: 'f2' })], { f1: png('f1'), f2: png('f2', 4_400_000) });
+    await drain();
+    expect(ann.files.has('f2')).toBe(false);
+  });
+
+  it('the GM view follows after it stops moving; a newcomer gets the last one', async () => {
+    const { host, join } = wire();
+    const ann = join('ann', 'u1');
+    host.setView({ x: 1, y: 1, w: 100, h: 50 });
+    host.setView({ x: 50, y: 1, w: 100, h: 50 });
+    await vi.advanceTimersByTimeAsync(VIEW_MS + 10);
+    await drain();
+    expect(ann.view).toEqual({ x: 50, y: 1, w: 100, h: 50 });
+    const bob = join('bob', 'u2');
+    await drain();
+    expect(bob.view).toEqual({ x: 50, y: 1, w: 100, h: 50 });
+  });
+
+  it('a page that left or came back on another connection gets nothing more on the old one', async () => {
+    const { host, join, at, sent } = wire();
+    join('ann', 'u1');
+    await drain();
+    at.set('ann', 'u9');
+    const n = sent.length;
+    host.setScene([el('a')], {});
+    await drain();
+    expect(sent.length).toBe(n);
+    expect(host.watching).toBe(0);
+  });
+
+  it('a page ignores changes until it has the whole board, and starts over after reset', () => {
+    const c = new BoardClient();
+    for (const p of cut({ k: 'els', els: [el('a')] }, 'd1')!) c.take(p);
+    expect(c.els).toEqual([]);
+    for (const p of cut({ k: 'els', els: [el('b')], full: true }, 'd2')!) c.take(p);
+    expect(c.els.map((e) => e.id)).toEqual(['b']);
+    c.reset();
+    expect(c.whole).toBe(false);
+    expect(c.els).toEqual([]);
+  });
+});

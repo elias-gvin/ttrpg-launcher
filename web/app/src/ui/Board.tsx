@@ -1,0 +1,274 @@
+// The board itself (N10): Excalidraw, loaded only when a board is opened (BoardSlot.tsx
+// imports this file lazily, so the table does not pay for Excalidraw until then).
+//
+// On the GM's page Excalidraw is the editor: every change goes to the session's BoardHost,
+// which sends it on, and the board is saved as games/<id>/board.excalidraw a second
+// after the last change. On every other page Excalidraw only shows (view mode) what the
+// session's BoardClient received, and follows the GM's view until the person moves the
+// view themselves.
+
+import { useEffect, useRef, useState } from 'react';
+import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMenu, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw';
+import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import '@excalidraw/excalidraw/index.css';
+import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import type { Session } from '../state/session';
+
+// Excalidraw's fonts come from this site (copied next to the build by vite.config.ts), not
+// from its CDN: a page at the table loads nothing from third parties. Only the large
+// Chinese, Japanese and Korean font is left out; Excalidraw then falls back to its CDN for it.
+declare global { interface Window { EXCALIDRAW_ASSET_PATH?: string | string[] } }
+window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
+
+/** Dark or light, as the page is now (the device's choice, or the GM's for everyone). */
+function usePageTheme(): 'dark' | 'light' {
+  const read = (): 'dark' | 'light' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  const [theme, setTheme] = useState(read);
+  useEffect(() => {
+    const mo = new MutationObserver(() => setTheme(read()));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return theme;
+}
+
+const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
+
+/** For tests and for a look in the page's inspector: how many elements are shown, and at what zoom. */
+function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] | null, app: AppState | null) {
+  if (!box) return;
+  if (els) box.dataset.els = String(els.filter((e) => !e.isDeleted).length);
+  if (app) box.dataset.zoom = app.zoom.value.toFixed(3);
+}
+
+export default function Board({ session, follow }: { session: Session; follow?: 'always' }) {
+  return session.isGm ? <GmBoard session={session} /> : <ViewBoard session={session} always={follow === 'always'} />;
+}
+
+/** The GM's board: the editor. */
+function GmBoard({ session }: { session: Session }) {
+  const theme = usePageTheme();
+  const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  /** The saved board has been put in place; changes before that are Excalidraw starting up. */
+  const ready = useRef(false);
+  const seen = useRef({ version: -1, files: 0, bg: '' });
+  const saved = useRef(-1);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [tooBig, setTooBig] = useState(0);
+  const [problem, setProblem] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+
+  /** The scene as Excalidraw last reported it: what is saved, also once Excalidraw is gone. */
+  const last = useRef<{ els: readonly OrderedExcalidrawElement[]; app: AppState; files: BinaryFiles } | null>(null);
+
+  const save = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const l = last.current;
+    if (!l || !ready.current) return;
+    const version = getSceneVersion(l.els) + Object.keys(l.files).length;
+    if (version === saved.current) return;
+    saved.current = version;
+    const text = serializeAsJSON(l.els, l.app, l.files, 'local');
+    session.saveBoardFile(text).then(() => setProblem(undefined), (e: Error) => setProblem(`The board could not be saved: ${e?.message || e}`));
+  };
+
+  // Load the board saved with the game, then let changes through.
+  const start = async (a: ExcalidrawImperativeAPI) => {
+    try {
+      const text = await session.loadBoardFile();
+      if (text) {
+        const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
+        if (data.files) a.addFiles(Object.values(data.files));
+        a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
+        a.history.clear();
+        a.scrollToContent();
+        saved.current = getSceneVersion(a.getSceneElementsIncludingDeleted()) + Object.keys(a.getFiles()).length;
+      } else {
+        saved.current = 0;
+      }
+    } catch (e) {
+      setProblem(`The saved board could not be read: ${(e as Error)?.message || e}`);
+    }
+    ready.current = true;
+    report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
+  };
+
+  const report = (els: readonly OrderedExcalidrawElement[], app: AppState, files: BinaryFiles) => {
+    if (!ready.current) return;
+    last.current = { els, app, files };
+    mark(box.current, els, app);
+    const v = viewOf(scrollOf(app), app.width, app.height);
+    if (v) session.boardHost.setView(v);
+    const version = getSceneVersion(els);
+    const fileCount = Object.keys(files).length;
+    const s = seen.current;
+    // Excalidraw reports every pointer move too; only real changes are sent and saved.
+    if (version === s.version && fileCount === s.files && app.viewBackgroundColor === s.bg) return;
+    seen.current = { version, files: fileCount, bg: app.viewBackgroundColor };
+    session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor);
+    const used = fileIdsOf(els as unknown as BoardEl[]);
+    let big = 0;
+    for (const id of used) if (files[id] && fileBytes(files[id] as unknown as BoardFile) > MAX_BOARD_FILE_BYTES) big++;
+    setTooBig(big);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(save, SAVE_MS);
+  };
+
+  // Closing the board (or the table) saves what is waiting to be saved.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (saveTimer.current) save(); }, []);
+
+  return (
+    <div className="board-in" data-board="gm" ref={box}>
+      <Excalidraw
+        excalidrawAPI={(a) => {
+          if (api.current) return;
+          api.current = a;
+          void start(a);
+        }}
+        onChange={report}
+        theme={theme}
+        validateEmbeddable={false}
+        UIOptions={{ canvasActions: { toggleTheme: false, saveToActiveFile: false } }}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.LoadScene />
+          <MainMenu.DefaultItems.Export />
+          <MainMenu.DefaultItems.SaveAsImage />
+          <MainMenu.DefaultItems.ClearCanvas />
+          <MainMenu.Separator />
+          <MainMenu.DefaultItems.ChangeCanvasBackground />
+          <MainMenu.DefaultItems.Help />
+        </MainMenu>
+      </Excalidraw>
+      {(tooBig > 0 || problem) && (
+        <div className="board-note bad" data-board-note>
+          {problem ?? `${tooBig === 1 ? 'A picture' : `${tooBig} pictures`} on the board ${tooBig === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${tooBig === 1 ? 'it' : 'them'}.`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Everyone else: the board as the GM draws it, view only, following the GM's view. */
+function ViewBoard({ session, always }: { session: Session; always: boolean }) {
+  const theme = usePageTheme();
+  const client = session.boardClient;
+  const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const [following, setFollowing] = useState(true);
+  const followRef = useRef(true);
+  followRef.current = following;
+  /** Elements already handed to Excalidraw, by ID, so only changed ones are restored again. */
+  const shown = useRef(new Map<string, { version: number; el: OrderedExcalidrawElement }>());
+  const filesGiven = useRef(new Set<string>());
+  const drawnRev = useRef(-1);
+  const firstFit = useRef(false);
+  /** The view this page last put in place, and for what canvas size. */
+  const applied = useRef<{ s: Scroll; w: number; h: number } | null>(null);
+  /** When the person last touched the board (pointer, wheel, keys): a view change right after is theirs. */
+  const touched = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+
+  const applyView = (a: ExcalidrawImperativeAPI) => {
+    const v = client.view;
+    const app = a.getAppState();
+    if (!v || !(app.width > 0 && app.height > 0)) return;
+    const s = scrollFor(v, app.width, app.height);
+    applied.current = { s, w: app.width, h: app.height };
+    a.updateScene({ appState: { scrollX: s.scrollX, scrollY: s.scrollY, zoom: { value: s.zoom as AppState['zoom']['value'] } }, captureUpdate: CaptureUpdateAction.NEVER });
+  };
+
+  const draw = () => {
+    const a = api.current;
+    if (!a || client.rev === drawnRev.current) return;
+    drawnRev.current = client.rev;
+    const next: OrderedExcalidrawElement[] = [];
+    const keep = new Map<string, { version: number; el: OrderedExcalidrawElement }>();
+    for (const e of client.els) {
+      const had = shown.current.get(e.id);
+      let el = had && had.version === e.version ? had.el : undefined;
+      if (!el) {
+        // Excalidraw's own check and repair of every field, on what came over the wire.
+        el = restoreElements([e as never], null, { refreshDimensions: false, repairBindings: false })[0];
+        if (!el) continue;
+      }
+      keep.set(e.id, { version: e.version, el });
+      next.push(el);
+    }
+    shown.current = keep;
+    const newFiles: BinaryFileData[] = [];
+    for (const f of client.files.values()) {
+      if (filesGiven.current.has(f.id)) continue;
+      filesGiven.current.add(f.id);
+      newFiles.push(f as unknown as BinaryFileData);
+    }
+    if (newFiles.length) a.addFiles(newFiles);
+    a.updateScene({ elements: next, ...(client.bg ? { appState: { viewBackgroundColor: client.bg } } : {}), captureUpdate: CaptureUpdateAction.NEVER });
+    if (followRef.current && client.view) applyView(a);
+    else if (!firstFit.current && client.whole && next.length) {
+      // No view from the GM yet: show everything once.
+      firstFit.current = true;
+      a.scrollToContent();
+    }
+  };
+
+  useEffect(() => {
+    client.onChange = draw;
+    session.wantBoard(true);
+    return () => {
+      client.onChange = () => undefined;
+      session.wantBoard(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
+  const onChange = (els: readonly OrderedExcalidrawElement[], app: AppState) => {
+    mark(box.current, els, app);
+    const last = applied.current;
+    const a = api.current;
+    if (!a || !followRef.current) return;
+    // The GM's view came while the board had no size yet: put it in place now.
+    if (!last) return void (client.view && applyView(a));
+    // The window or the chat changed the canvas size: fit the GM's view again.
+    if (app.width !== last.w || app.height !== last.h) return applyView(a);
+    // The view moved, right after the person touched the board: they took over.
+    if (!always && differs(scrollOf(app), last.s) && Date.now() - touched.current < 800) setFollowing(false);
+  };
+
+  const followAgain = () => {
+    setFollowing(true);
+    followRef.current = true;
+    if (api.current) applyView(api.current);
+  };
+
+  const touch = () => { touched.current = Date.now(); };
+  return (
+    <>
+    <div className="board-in" data-board="view" ref={box} data-following={following ? '1' : '0'} onPointerDownCapture={touch} onWheelCapture={touch} onKeyDownCapture={touch} onTouchStartCapture={touch}>
+      <Excalidraw
+        excalidrawAPI={(a) => {
+          if (api.current) return;
+          api.current = a;
+          drawnRev.current = -1;
+          draw();
+        }}
+        onChange={onChange}
+        viewModeEnabled
+        theme={theme}
+        validateEmbeddable={false}
+        UIOptions={{ canvasActions: { changeViewBackgroundColor: false, clearCanvas: false, export: false, loadScene: false, saveAsImage: false, saveToActiveFile: false, toggleTheme: false } }}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.Help />
+        </MainMenu>
+      </Excalidraw>
+    </div>
+    {/* Outside the board, so its click does not count as the person moving the view. */}
+    {!following && !always && client.view && (
+      <button className="board-follow primary" data-act="board-follow" onClick={followAgain}>Follow the GM</button>
+    )}
+    </>
+  );
+}

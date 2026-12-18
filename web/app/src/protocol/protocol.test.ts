@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, cleanId, parseLink, recWant } from './link';
-import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg } from './messages';
+import { make, parse, PROTOCOL, type BoardMsg, type BoardViewMsg, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg } from './messages';
 
 describe('join link', () => {
   it('reads room, password, game and name from the fragment', () => {
@@ -103,5 +103,28 @@ describe('messages', () => {
     expect(r.ok && (r.msg as RosterMsg).custom).toBeUndefined();
     const extra = parse({ ...make<RosterMsg>('gm', { ...base, theme: 'light' }), custom: { accent: '#4c8dff', tint: '#2d4a70', x: 'url(a)' } });
     expect(extra.ok && (extra.msg as RosterMsg).custom).toEqual({ accent: '#4c8dff', tint: '#2d4a70' });
+  });
+  it('the board (N10): pieces, the view and "bget" are checked strictly', () => {
+    const piece = make<BoardMsg>('gm', { t: 'board', id: 'ab1', i: 0, n: 2, data: '{"k":' });
+    expect(parse(JSON.parse(JSON.stringify(piece)))).toEqual({ ok: true, msg: piece });
+    for (const bad of [{ i: 2 }, { n: 0 }, { n: 100_000 }, { i: 0.5 }, { data: '' }, { data: 'x'.repeat(20_000) }, { id: '' }, { id: 'x'.repeat(41) }]) {
+      expect(parse({ ...piece, ...bad }).ok).toBe(false);
+    }
+    const view = make<BoardViewMsg>('gm', { t: 'bview', x: 10, y: -5, w: 800, h: 450 });
+    expect(parse(JSON.parse(JSON.stringify(view)))).toEqual({ ok: true, msg: view });
+    for (const bad of [{ w: 0 }, { h: -1 }, { x: 'a' }, { y: 1e9 }, { w: null }]) expect(parse({ ...view, ...bad }).ok).toBe(false);
+    // Nothing else rides along on a view.
+    const extra = parse({ ...view, html: '<b>' });
+    expect(extra.ok && 'html' in extra.msg).toBe(false);
+    expect(parse(make('p1', { t: 'bget' })).ok).toBe(true);
+  });
+  it('the roster says "board" only as true, and never together with a screen', () => {
+    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const on = parse(make<RosterMsg>('gm', { ...base, board: true }));
+    expect(on.ok && (on.msg as RosterMsg).board).toBe(true);
+    const both = parse(make<RosterMsg>('gm', { ...base, board: true, screen: true }));
+    expect(both.ok && (both.msg as RosterMsg).board).toBeUndefined();
+    const odd = parse({ ...make<RosterMsg>('gm', base), board: 'yes' });
+    expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
   });
 });

@@ -6,6 +6,7 @@ import { Voices } from '../rtc/voices';
 import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
+import { BoardSlot } from './BoardSlot';
 import { Chat } from './Chat';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
@@ -34,6 +35,8 @@ interface Props {
   history?: ChatItem[];
   /** GM only: whether the session picked up after a reload writes its log (N3). */
   saveLog?: boolean;
+  /** GM only: the board was shown before a reload of this page (N10). */
+  board?: boolean;
   /** GM only: the name or picture was changed in the settings panel; it is saved with the game. */
   onProfile?: (name: string, avatar: string | undefined) => void;
 }
@@ -60,11 +63,11 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, board, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, saveLog, fake: link.fake,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,7 +81,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [error, setError] = useState<string>();
   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
-  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | null>(null);
+  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   const [panel, setPanel] = useState<PanelName | null>(savedPanel);
@@ -465,6 +468,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         layout={layout}
         big={bigId}
         hint={hint && <div className="hint">{hint}</div>}
+        board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
         tiles={[
           ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
           ...peers.map((p) => (
@@ -586,15 +590,36 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <button className={'away-btn' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? "I'm back" : 'Step away for a moment'} onClick={() => goAway(!away)}>☕</button>
         ))}
         {session.isGm && (
-          <button
-            className={'share-btn' + (session.screenOn ? ' on' : '')}
-            data-act="share"
-            aria-pressed={session.screenOn}
-            title={session.screenOn ? 'Stop sharing your screen' : 'Share a screen, a window or a tab with everyone'}
-            onClick={() => void (session.screenOn ? session.stopShare() : session.startShare())}
-          >
-            <ShareIcon />{session.screenOn ? 'Stop sharing' : 'Share screen'}
-          </button>
+          // What the players see in the middle (item 73): the board, a shared screen, or nothing.
+          <div className="split show" onClick={(e) => e.stopPropagation()}>
+            <button
+              className={'share-btn' + (session.screenOn || session.boardOn ? ' on' : '')}
+              data-act="show-menu"
+              data-showing={session.screenOn ? 'screen' : session.boardOn ? 'board' : 'nothing'}
+              aria-haspopup="menu"
+              aria-expanded={open === 'show'}
+              title="What the players see in the middle: the board, a shared screen, or nothing"
+              onClick={() => setOpen(open === 'show' ? null : 'show')}
+            >
+              <ShareIcon />{session.screenOn ? 'Sharing screen' : session.boardOn ? 'Board' : 'Show…'} ▾
+            </button>
+            {open === 'show' && (
+              <div className="popover up show-menu" data-menu="show" role="menu">
+                <button className={'item' + (session.boardOn ? ' current' : '')} data-act="board-open" role="menuitemradio" aria-checked={session.boardOn} onClick={() => { setOpen(null); void session.openBoard(); }}>✏️ Board</button>
+                <button
+                  className={'item' + (session.screenOn ? ' current' : '')}
+                  data-act="share"
+                  role="menuitemradio"
+                  aria-checked={session.screenOn}
+                  aria-pressed={session.screenOn}
+                  title={session.screenOn ? 'Stop sharing your screen' : 'Share a screen, a window or a tab with everyone'}
+                  onClick={() => { setOpen(null); void (session.screenOn ? session.stopShare() : session.startShare()); }}
+                >🖥 {session.screenOn ? 'Stop sharing the screen' : 'Share screen'}</button>
+                <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}>∅ Nothing</button>
+                <span className="small dim">One at a time. Players see it and cannot draw.</span>
+              </div>
+            )}
+          </div>
         )}
         {session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>

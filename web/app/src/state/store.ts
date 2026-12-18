@@ -13,6 +13,8 @@
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
 
 export const APP_VERSION = '0.2.0';
+/** The game's board (N10), in the game's folder. */
+export const BOARD_FILE = 'board.excalidraw';
 
 interface TableFile {
   formatVersion: number;
@@ -300,6 +302,36 @@ export class Store {
     } catch {
       return null;
     }
+  }
+
+  // --- the board (N10): games/<id>/board.excalidraw ---
+
+  /**
+   * Keeps the game's board as a plain Excalidraw file, which Excalidraw itself can open.
+   * Written whatever "Save full game log" says: the board is part of the game, like its
+   * players, not a record of the session.
+   */
+  async saveBoard(gameId: string, text: string): Promise<void> {
+    if (this.readOnly) return;
+    await this.inTurn(async () => {
+      const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+      const w = await (await dir.getFileHandle(BOARD_FILE, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    });
+  }
+
+  /** The game's board as text, or null when it has none. */
+  async loadBoard(gameId: string): Promise<string | null> {
+    // In turn with the writes, so a board closed and opened again at once reads what was just saved.
+    return this.inTurn(async () => {
+      try {
+        const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+        return await (await (await dir.getFileHandle(BOARD_FILE)).getFile()).text();
+      } catch {
+        return null;
+      }
+    });
   }
 
   /** The text of a session's log, or '' when there is none. */

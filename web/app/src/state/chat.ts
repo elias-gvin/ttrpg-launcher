@@ -250,6 +250,8 @@ export type LogEvent =
   | { type: 'join' | 'leave' | 'remove' | 'rename'; id: string; name: string; role?: string }
   /** The GM started (on) or stopped sharing a screen. */
   | { type: 'share'; on: boolean }
+  /** The GM showed (on) or closed (off) the board (N10). */
+  | { type: 'board'; on: boolean }
   | { type: 'chat'; item: ChatItem }
   | { type: 'reveal'; id: string };
 

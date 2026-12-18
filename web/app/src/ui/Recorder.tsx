@@ -10,6 +10,7 @@ import { recWant, type JoinLink, type RecChoices } from '../protocol/link';
 import type { Peer } from '../rtc/room';
 import { Voices } from '../rtc/voices';
 import { Session, type Phase } from '../state/session';
+import { BoardSlot } from './BoardSlot';
 import { Stage } from './Stage';
 import { useSession } from './Table';
 import { enforceTheme } from './theme';
@@ -164,13 +165,15 @@ function RecorderTable(p: {
   let view: ReactElement | null = null;
   // Sound of streams that are not on the screen in this choice.
   let extra: { key: string; stream: MediaStream }[] = [];
+  // The board (N10) is shown where the screen would be, always following the GM's view.
+  const board = session.boardOn ? <BoardSlot session={session} follow="always" /> : undefined;
   if (rec.show === 'all') {
-    view = <Stage share={share} shareName={session.gmName} shareMuted={!rec.sound} layout="auto" tiles={shown.map(tile)} />;
+    view = <Stage share={share} shareName={session.gmName} shareMuted={!rec.sound} layout="auto" tiles={shown.map(tile)} board={board} />;
   } else if (rec.show === 'faces' || rec.show === 'person') {
     view = <Stage share={null} shareName="" shareMuted layout="grid" tiles={shown.map(tile)} />;
     if (rec.show === 'faces' && share) extra = [{ key: 'screen', stream: share }];
   } else if (rec.show === 'screen') {
-    if (share) view = <Stage share={share} shareName={session.gmName} shareMuted={!rec.sound} layout="side" tiles={[]} />;
+    if (share || board) view = <Stage share={share} shareName={session.gmName} shareMuted={!rec.sound} layout="side" tiles={[]} board={board} />;
     extra = peers.map((x) => ({ key: x.id, stream: x.stream }));
   } else {
     extra = [...peers.map((x) => ({ key: x.id, stream: x.stream })), ...(share ? [{ key: 'screen', stream: share }] : [])];

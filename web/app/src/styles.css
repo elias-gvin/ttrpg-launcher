@@ -302,6 +302,20 @@ body.resizing { cursor: col-resize; user-select: none; }
 .share video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .share:hover .tile-menu { opacity: 1; }
 .share:fullscreen { border-radius: 0; }
+/* The board (N10): Excalidraw fills the place of the shared screen. */
+.board { position: relative; flex: none; border-radius: 10px; overflow: hidden; background: var(--tile); }
+.faces > .board.tile { display: block; }
+.stage-inner.placed > .board { position: absolute; }
+.stage-inner.placed.moving > .board { transition: left .25s, top .25s, width .25s, height .25s; }
+.board-in { position: absolute; inset: 0; }
+.board-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.board-wait.bad, .board-note.bad { color: var(--bad); }
+.board-note { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 4; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; font-size: .9em; pointer-events: none; }
+.board-follow { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; box-shadow: 0 4px 12px var(--shadow); }
+/* Excalidraw's own controls do not belong in a recording. */
+.recorder .board .layer-ui__wrapper, .recorder .board .App-bottom-bar, .recorder .board .FixedSideContainer { display: none !important; }
+.show-menu { min-width: 230px; }
+.show-menu .small { padding: 4px 8px 2px; white-space: normal; }
 .share-btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; padding: 10px 14px; }
 .share-btn.on { color: var(--accent); border-color: var(--accent); }
 

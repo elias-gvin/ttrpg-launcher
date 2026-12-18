@@ -10,7 +10,7 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -18,6 +18,7 @@ import { Room, type Peer } from '../rtc/room';
 import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
+import { BoardClient, BoardHost } from './board';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -46,6 +47,10 @@ export interface GmSide {
   saveMedia?(file: string, blob: Blob): Promise<void>;
   /** Read a chat picture back; null when it is not there. */
   loadMedia?(file: string): Promise<Blob | null>;
+  /** Keep the board (N10) as games/<id>/board.excalidraw. Not part of the log: written whatever "Save full game log" says. */
+  saveBoard?(text: string): Promise<void>;
+  /** The saved board, or null when there is none. */
+  loadBoard?(): Promise<string | null>;
 }
 
 /**
@@ -77,6 +82,8 @@ export interface SessionOptions {
    * absent: the game's setting now.
    */
   saveLog?: boolean;
+  /** GM only: the board was shown before this page was reloaded (N10); it is shown again. */
+  board?: boolean;
   /** Tests: share a drawn picture instead of asking the browser for a screen. */
   fake?: boolean;
   /** What to fetch from the room (recording pages); absent: everything. */
@@ -133,6 +140,7 @@ export class Session {
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
+      this.boardOn = !!opts.board;
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
@@ -242,6 +250,8 @@ export class Session {
       return;
     }
     this.screenOn = true;
+    // One thing in the middle at a time (item 73): the screen takes the board's place.
+    this.closeBoard(false);
     this.log({ type: 'share', on: true });
     this.sendRoster();
     this.emit();
@@ -256,6 +266,87 @@ export class Session {
     this.sendRoster();
     this.emit();
     await this.room.stopScreen();
+  }
+
+  // --- the board (N10) ---
+
+  /** True while the GM shows the board (on a player's page: as the GM's roster says). */
+  boardOn = false;
+  /** GM: the board as the GM's Excalidraw reports it, and the pages it is sent to. */
+  readonly boardHost = new BoardHost({
+    piece: (uuid, p) => this.room.send(make<BoardMsg>(this.opts.id, { t: 'board', ...p }), uuid),
+    view: (uuid, v) => this.room.send(make<BoardViewMsg>(this.opts.id, { t: 'bview', ...v }), uuid),
+    uuidOf: (id) => (this.roster.has(id) ? this.room.peers.get(id)?.uuid ?? undefined : undefined),
+  });
+  /** Other pages: the board as it came from the GM's page. */
+  readonly boardClient = new BoardClient();
+  /** A board component is showing the board on this page, so it wants the scene. */
+  private boardWanted = 0;
+  /** The GM connection the scene was last asked from, and when. */
+  private boardAsked: { uuid: string; at: number } | null = null;
+
+  /** GM: show the board in the middle instead of anything else. */
+  async openBoard(): Promise<void> {
+    if (!this.opts.gm || this.boardOn) return;
+    if (this.screenOn) await this.stopShare();
+    this.boardOn = true;
+    this.log({ type: 'board', on: true });
+    this.sendRoster();
+    this.emit();
+  }
+
+  /** GM: nothing in the middle: no board, no screen. */
+  async showNothing(): Promise<void> {
+    if (!this.opts.gm) return;
+    this.closeBoard(true);
+    if (this.screenOn) await this.stopShare();
+  }
+
+  /** GM: take the board away; `tell` sends the roster now (else the caller does). */
+  private closeBoard(tell: boolean): void {
+    if (!this.opts.gm || !this.boardOn) return;
+    this.boardOn = false;
+    this.boardHost.reset();
+    this.log({ type: 'board', on: false });
+    if (tell) {
+      this.sendRoster();
+      this.emit();
+    }
+  }
+
+  /** GM: the board as saved with the game, or null. */
+  loadBoardFile(): Promise<string | null> {
+    return this.opts.gm?.loadBoard?.() ?? Promise.resolve(null);
+  }
+
+  /** GM: keep the board with the game (whatever the log switch says: the board is game content, not the session log). */
+  saveBoardFile(text: string): Promise<void> {
+    return this.opts.gm?.saveBoard?.(text) ?? Promise.resolve();
+  }
+
+  /**
+   * A board component opened (true) or closed (false) on this page. While one is open, a
+   * page other than the GM's asks the GM's page for the scene, and again whenever the GM's
+   * page comes back on another connection (a reload).
+   */
+  wantBoard(on: boolean): void {
+    this.boardWanted = Math.max(0, this.boardWanted + (on ? 1 : -1));
+    this.askBoard();
+  }
+
+  private askBoard(): void {
+    if (this.opts.gm || !this.opts.gmId) return;
+    if (!this.boardOn || this.boardWanted === 0 || this.phase !== 'in') {
+      this.boardAsked = null;
+      return;
+    }
+    const uuid = this.rosterUuid;
+    if (!uuid || this.room.peers.get(this.opts.gmId)?.uuid !== uuid) return;
+    // Asked already on this connection: again only when the whole scene has not come within 15 s.
+    if (this.boardAsked?.uuid === uuid && (this.boardClient.whole || Date.now() - this.boardAsked.at < 15_000)) return;
+    if (this.boardAsked && this.boardAsked.uuid !== uuid) this.boardClient.whole = false;
+    this.boardAsked = { uuid, at: Date.now() };
+    this.room.send(make<BoardGetMsg>(this.opts.id, { t: 'bget' }), uuid);
   }
 
   /** A player's page: fetch the GM's screen while the roster says there is one. */
@@ -836,6 +927,11 @@ export class Session {
         this.screenOn = false;
         this.log({ type: 'share', on: false });
       }
+      if (this.boardOn) {
+        this.boardOn = false;
+        this.boardHost.reset();
+        this.log({ type: 'board', on: false });
+      }
       this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
       this.log({ type: 'end', game: this.opts.gm.game().name });
     }
@@ -900,6 +996,7 @@ export class Session {
     this.room.send(make<RosterMsg>(this.opts.id, {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
+      ...(this.boardOn && !this.screenOn ? { board: true as const } : {}),
       ...(theme ? { theme } : {}),
       ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
@@ -930,6 +1027,7 @@ export class Session {
       return;
     }
     if (this.phase === 'waiting' && this.opts.gmId) this.sayHello();
+    this.askBoard();
     // Also tries again when a share that should be there has not arrived.
     this.syncScreen();
   }
@@ -940,6 +1038,11 @@ export class Session {
       if (msg.t === 'say') return void this.accept(msg);
       if (msg.t === 'part') return this.takePart(msg);
       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
+      if (msg.t === 'bget') {
+        // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
+        if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) this.boardHost.subscribe(msg.from, uuid);
+        return;
+      }
       if (msg.t !== 'hello') return;
       const result = admit(gm.game(), this.removedIds, { from: msg.from, key: msg.key, name: msg.name, guest: msg.guest });
       if (!result.ok) {
@@ -976,6 +1079,9 @@ export class Session {
       this.startedAt = msg.startedAt;
       this.gmName = msg.gmName;
       this.screenOn = !!msg.screen;
+      const board = !!msg.board;
+      if (this.boardOn && !board) this.boardClient.reset();
+      this.boardOn = board;
       this.enforcedTheme = msg.theme;
       this.customTheme = msg.custom;
       this.bigAvatars = !!msg.big;
@@ -989,7 +1095,13 @@ export class Session {
         this.phase = this.roster.has(this.opts.id) ? 'in' : 'waiting';
       }
       this.syncScreen();
+      this.askBoard();
       this.emit();
+    } else if (msg.t === 'board' || msg.t === 'bview') {
+      // Only from the GM page that let this page in, and only while it shows the board.
+      if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+      if (msg.t === 'board') this.boardClient.take(msg);
+      else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
       this.chat = upsert(this.chat, msg.items);
       this.tidyMedia();

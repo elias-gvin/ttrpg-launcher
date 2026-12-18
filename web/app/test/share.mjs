@@ -123,6 +123,14 @@ const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, '
 const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
 const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
 const showTable = () => click(gm, '[data-act=start-session]');
+/** The GM's "what the players see" menu (N10): Board, Share screen (start or stop) or Nothing. */
+const showPick = async (act) => {
+  await click(gm, '[data-act=show-menu]');
+  await until('the menu', () => has(gm, '[data-menu=show]'), 3000);
+  await click(gm, `[data-act=${act}]`);
+};
+const toggleShare = () => showPick('share');
+const showing = () => attr(gm, '[data-act=show-menu]', 'data-showing');
 
 
 const view = (page) => page.setViewport({ width: 1280, height: 760 });
@@ -214,12 +222,12 @@ try {
   });
 
   await check('only the GM has the share button', async () => {
-    if (!(await has(gm, '[data-act=share]'))) throw new Error('the GM has no share button');
-    for (const p of [ann, eye]) if (await has(p, '[data-act=share]')) throw new Error('someone else has a share button');
+    if (!(await has(gm, '[data-act=show-menu]'))) throw new Error('the GM has no share button');
+    for (const p of [ann, eye]) if ((await has(p, '[data-act=show-menu]')) || (await has(p, '[data-act=share]'))) throw new Error('someone else has a share button');
   });
 
   await check('the GM shares: players and the spectator see the screen big, with the faces beside it', async () => {
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     await until('the GM sees their own share', async () => (await share(gm))?.playing, 20000);
     let ms = 0;
     for (const p of [ann, bob, eye]) ms = Math.max(ms, await until('the share arrives', async () => (await share(p))?.playing, 30000));
@@ -232,7 +240,7 @@ try {
       if (inside.outside) throw new Error('something is cut off: ' + JSON.stringify(inside));
       if (s.w < 700) throw new Error('the share is small: ' + s.w + 'px');
     }
-    if ((await attr(gm, '[data-act=share]', 'aria-pressed')) !== 'true') throw new Error('the button does not show that sharing is on');
+    if ((await showing()) !== 'screen') throw new Error('the button does not show that sharing is on');
     return `within ${ms} ms`;
   }, { needed: true });
 
@@ -276,7 +284,7 @@ try {
   });
 
   await check('the GM stops sharing: the screen goes away for everyone and the grid is back', async () => {
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     let ms = 0;
     for (const p of [gm, ann, bob, eye, gus]) ms = Math.max(ms, await until('the share is gone', async () => (await share(p)) === null, 15000));
     for (const p of [ann, eye]) if ((await layoutOf(p)) !== 'grid') throw new Error('layout is ' + (await layoutOf(p)));
@@ -287,9 +295,9 @@ try {
   });
 
   await check('a second share works after the first', async () => {
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     for (const p of [ann, eye]) await until('the share arrives again', async () => (await share(p))?.playing, 30000);
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     for (const p of [ann, eye]) await until('gone again', async () => (await share(p)) === null, 15000);
   });
 
@@ -314,11 +322,11 @@ try {
     // The faces keep playing in their new places.
     await until('faces play in the speaker layout', async () => (await tiles(ann)).every((x) => x.playing), 15000);
     // A share: as Auto, the screen big.
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     await until('the share big on Ann\'s page', async () => (await share(ann))?.kind === 'big' && (await share(ann))?.playing, 30000);
     if (await attr(ann, '[data-layout]', 'data-speaker')) throw new Error('still a speaker big during the share');
     if ((await allInside(ann)).outside) throw new Error('cut off during the share');
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     await until('the share gone', async () => (await share(ann)) === null, 15000);
     await until('the speaker big again', async () => (await attr(ann, '[data-layout]', 'data-speaker')) === '1', 5000);
     for (const p of [ann, gm]) {
@@ -616,8 +624,97 @@ try {
     await until('everyone rings again', async () => (await rang(ann)) === a0 + 3 && (await rang(bob)) === b0 + 2, 5000);
   });
 
+  await check('the board (N10): the GM draws, everyone sees it view only and follows the GM; kept after reloads', async () => {
+    const board = (page) => page.evaluate(() => {
+      const b = document.querySelector('[data-board]');
+      return b ? { kind: b.dataset.board, els: Number(b.dataset.els ?? -1), zoom: Number(b.dataset.zoom ?? 0), following: b.dataset.following, tools: !!document.querySelector('[data-testid=toolbar-rectangle]') } : null;
+    });
+    await showPick('board-open');
+    await until('the GM has the editor', async () => (await board(gm))?.kind === 'gm' && (await board(gm)).tools, 30000);
+    if ((await showing()) !== 'board') throw new Error('the button says ' + (await showing()));
+    for (const p of [ann, bob, eye]) await until('the board on every page', async () => (await board(p))?.kind === 'view', 30000);
+    for (const p of [ann, eye]) if ((await board(p)).tools) throw new Error('a player can draw');
+    if (await has(ann, '[data-share-view]')) throw new Error('a screen share is shown too');
+    // The GM draws a rectangle with Excalidraw's own tool.
+    await gm.bringToFront();
+    const before = (await board(gm)).els;
+    await click(gm, '[data-testid=toolbar-rectangle]');
+    const box = await (await gm.$('[data-board=gm]')).boundingBox();
+    await gm.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+    await gm.mouse.down();
+    await gm.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.55, { steps: 6 });
+    await gm.mouse.up();
+    await until('the GM has the rectangle', async () => (await board(gm)).els === before + 1, 5000);
+    let ms = 0;
+    for (const p of [ann, bob, eye]) ms = Math.max(ms, await until('the rectangle arrives', async () => (await board(p)).els === before + 1, 10000));
+    // Ctrl and the mouse wheel over a board: Excalidraw zooms (its zoom buttons are hidden in a narrow board).
+    const zoom = async (page, deltaY) => {
+      await page.bringToFront();
+      const b = await (await page.$('[data-board]')).boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.keyboard.down('Control');
+      await page.mouse.wheel({ deltaY });
+      await page.keyboard.up('Control');
+      await sleep(100);
+    };
+    // A follower's zoom is the GM's times a fixed factor: the GM's part of the board fitted into its own board's size.
+    const ratio = async (page) => (await board(page)).zoom / (await board(gm)).zoom;
+    const follows = async (page, r) => Math.abs((await ratio(page)) - r) < 0.02;
+    await sleep(500);
+    const annR = await ratio(ann);
+    const bobR = await ratio(bob);
+    // The GM zooms in: players follow.
+    const g0 = (await board(gm)).zoom;
+    const a0 = (await board(ann)).zoom;
+    await zoom(gm, -300);
+    await zoom(gm, -300);
+    if (!((await board(gm)).zoom > g0 * 1.05)) throw new Error('the GM did not zoom: ' + (await board(gm)).zoom);
+    await until('Ann follows the zoom', async () => (await board(ann)).zoom > a0 * 1.05 && (await follows(ann, annR)), 5000);
+    // Ann zooms out herself: she stops following and gets the button.
+    await zoom(ann, 300);
+    await until('Ann stops following', async () => (await board(ann)).following === '0' && (await has(ann, '[data-act=board-follow]')), 5000);
+    const az = (await board(ann)).zoom;
+    await zoom(gm, 300);
+    await sleep(800);
+    if (Math.abs((await board(ann)).zoom - az) > 0.02) throw new Error('Ann was moved while not following');
+    await until('Bob still follows', () => follows(bob, bobR), 5000);
+    await click(ann, '[data-act=board-follow]');
+    await until('Ann follows again', async () => (await follows(ann, annR)) && (await board(ann)).following === '1', 5000);
+    // The recording page ("everything players see") shows it too.
+    if (rec) await until('the recording page shows the board', async () => (await board(rec))?.els === before + 1, 20000);
+    // Kept: a player's reload, the file in the game folder, and the GM's own reload.
+    await ann.reload();
+    await until('Ann has the board again after a reload', async () => (await phase(ann)) === 'in' && (await board(ann))?.els === before + 1, 40000);
+    const file = await sleep(1500).then(() => gm.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      let out = '';
+      async function walk(dir) {
+        for await (const [name, h] of dir) {
+          if (h.kind === 'directory') await walk(h);
+          else if (name === 'board.excalidraw') out = await (await h.getFile()).text();
+        }
+      }
+      await walk(root);
+      return out;
+    }));
+    if (!file.includes('"type": "excalidraw"') || !file.includes('"rectangle"')) throw new Error('board.excalidraw: ' + file.slice(0, 120));
+    await gm.reload();
+    await until('the GM is back at the table with the board', async () => (await phase(gm)) === 'in' && (await board(gm))?.els === before + 1, 40000);
+    for (const p of [ann, bob]) await until('players still see it', async () => (await board(p))?.els === before + 1, 30000);
+    // A screen share takes the board's place, and "Nothing" clears the middle.
+    await toggleShare();
+    await until('the share instead of the board', async () => (await share(ann))?.playing && !(await board(ann)), 30000);
+    await showPick('show-nothing');
+    for (const p of [gm, ann, eye]) await until('nothing in the middle', async () => (await share(p)) === null && !(await board(p)), 15000);
+    if ((await showing()) !== 'nothing') throw new Error('the button says ' + (await showing()));
+    const log = await logText();
+    const lines = log.split('\n').filter((l) => l.includes('"type":"board"')).map((l) => JSON.parse(l).on);
+    if (lines[0] !== true || lines.at(-1) !== false) throw new Error('board lines in the log: ' + JSON.stringify(lines));
+    return `the rectangle within ${ms} ms`;
+  });
+
   await check('ending the session during a share ends it cleanly', async () => {
-    await click(gm, '[data-act=share]');
+    await toggleShare();
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');

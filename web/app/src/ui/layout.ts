@@ -57,8 +57,15 @@ export interface Plan {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/**
+ * The share's aspect for something that takes whatever room it gets: the board (N10) has
+ * no picture size of its own, so it fills the space the strip leaves.
+ */
+export const FILL = 0;
+
 function contain(boxW: number, boxH: number, aspect: number): { w: number; h: number } {
   if (boxW <= 0 || boxH <= 0) return { w: 0, h: 0 };
+  if (!(aspect > 0)) return { w: Math.floor(boxW), h: Math.floor(boxH) };
   const w = Math.min(boxW, boxH * aspect);
   return { w: Math.floor(w), h: Math.floor(w / aspect) };
 }
@@ -98,7 +105,9 @@ export function plan(pref: LayoutPref, hasShare: boolean, n: number, W: number, 
 function bestStrip(n: number, W: number, H: number, aspect: number): Plan {
   const side = withStrip('side', n, W, H, aspect);
   const top = withStrip('top', n, W, H, aspect);
-  return (top.share?.w ?? 0) > (side.share?.w ?? 0) ? top : side;
+  // By area: the same as by width for a fixed aspect, and right for FILL too.
+  const area = (p: Plan) => (p.share?.w ?? 0) * (p.share?.h ?? 0);
+  return area(top) > area(side) ? top : side;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }

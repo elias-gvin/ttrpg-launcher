@@ -999,3 +999,115 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
     expect(t.a.chatPeople().find((p) => p.id === t.gm.gmId)?.away).toBeUndefined();
   });
 });
+
+describe('the board (N10)', () => {
+  const el = (id: string, version = 1, more: Record<string, unknown> = {}) => ({ id, type: 'rectangle', version, versionNonce: 1, index: `a${id}`, x: 0, y: 0, ...more });
+  const ids = (s: Session) => s.boardClient.els.map((e) => e.id);
+  const wait = () => new Promise((r) => setTimeout(r, 80));
+
+  it('the GM opens the board: everyone is told; a screen share takes its place; "Nothing" clears both', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    await settle();
+    for (const s of [t.gm, t.a, t.b, t.w]) expect(s.boardOn).toBe(true);
+    await t.gm.startShare();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) {
+      expect(s.boardOn).toBe(false);
+      expect(s.screenOn).toBe(true);
+    }
+    await t.gm.openBoard();
+    await settle();
+    for (const s of [t.gm, t.a]) {
+      expect(s.boardOn).toBe(true);
+      expect(s.screenOn).toBe(false);
+    }
+    await t.gm.showNothing();
+    await settle();
+    for (const s of [t.gm, t.a]) expect([s.boardOn, s.screenOn]).toEqual([false, false]);
+    expect(log.filter((e) => e.type === 'board' || e.type === 'share').map((e) => `${e.type}:${(e as { on: boolean }).on}`))
+      .toEqual(['board:true', 'board:false', 'share:true', 'share:false', 'board:true', 'board:false']);
+  });
+
+  it('only the GM can open the board', async () => {
+    const t = await table();
+    await t.a.openBoard();
+    await settle();
+    expect(t.b.boardOn).toBe(false);
+  });
+
+  it('a page that shows the board gets it whole, then the GM changes; a page that does not show it gets nothing', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    t.gm.boardHost.setScene([el('r1'), el('r2')] as never, {}, '#ffffff');
+    t.gm.boardHost.flush();
+    await settle();
+    t.a.wantBoard(true);
+    t.w.wantBoard(true);
+    await wait();
+    expect(ids(t.a)).toEqual(['r1', 'r2']);
+    expect(ids(t.w)).toEqual(['r1', 'r2']);
+    expect(ids(t.b)).toEqual([]);
+    expect(t.gm.boardHost.watching).toBe(2);
+    t.gm.boardHost.setScene([el('r1', 2, { x: 40 }), el('r2'), el('r3')] as never, {}, '#ffffff');
+    t.gm.boardHost.flush();
+    t.gm.boardHost.setView({ x: 1, y: 2, w: 300, h: 200 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ids(t.a)).toEqual(['r1', 'r2', 'r3']);
+    expect(t.a.boardClient.els[0].x).toBe(40);
+    expect(t.a.boardClient.view).toEqual({ x: 1, y: 2, w: 300, h: 200 });
+    // The board closes: every page lets go of it, and asks again when it opens.
+    await t.gm.showNothing();
+    await settle();
+    expect(ids(t.a)).toEqual([]);
+    expect(t.gm.boardHost.watching).toBe(0);
+  });
+
+  it('a page asks again after the GM page comes back on a new connection', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    t.gm.boardHost.setScene([el('r1')] as never, {});
+    t.gm.boardHost.flush();
+    t.a.wantBoard(true);
+    await wait();
+    expect(ids(t.a)).toEqual(['r1']);
+    // The GM's page reloads: a new page with the same ID, and the board still on.
+    await t.gm.room.leave();
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', board: true, startedAt: t.gm.startedAt!, gm: { game: () => game, seen: () => undefined, log: () => undefined } });
+    (gm2.room as unknown as { opts: { id: string } }).opts.id = game.gmId;
+    Object.defineProperty(gm2.room, 'uuid', { get: () => 'u-gm-2' });
+    await (gm2.room as unknown as { join(): Promise<void> }).join();
+    tick(gm2, t.a); tick(gm2, t.a);
+    await settle();
+    expect(t.a.phase).toBe('in');
+    gm2.boardHost.setScene([el('r1'), el('r9')] as never, {});
+    gm2.boardHost.flush();
+    tick(t.a);
+    await wait();
+    expect(ids(t.a)).toEqual(['r1', 'r9']);
+  });
+
+  it('board pieces from anyone but the GM page that let this page in are ignored', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    t.b.wantBoard(true);
+    await wait();
+    // Ann's page pretends to be the GM: the room checks "from" in real life; here the connection gives her away.
+    const forged = { app: 'table', v: PROTOCOL, from: game.gmId, t: 'board', id: 'f1', i: 0, n: 1, data: JSON.stringify({ k: 'els', els: [el('evil')], full: true }) };
+    t.a.room.send(forged as never, (t.b.room as unknown as { uuid: string }).uuid);
+    await settle();
+    expect(ids(t.b)).toEqual([]);
+  });
+
+  it('the board file goes through the GM side, whatever the log switch says', async () => {
+    const t = await table({ saveLog: false });
+    let kept: string | null = null;
+    Object.assign((t.gm as unknown as { opts: { gm: object } }).opts.gm, {
+      saveBoard: async (text: string) => { kept = text; },
+      loadBoard: async () => kept,
+    });
+    await t.gm.saveBoardFile('{"type":"excalidraw"}');
+    expect(await t.gm.loadBoardFile()).toBe('{"type":"excalidraw"}');
+    expect(await t.a.loadBoardFile()).toBeNull();
+  });
+});

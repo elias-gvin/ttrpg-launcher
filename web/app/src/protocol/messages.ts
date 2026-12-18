@@ -9,10 +9,13 @@ import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validI
 import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { isHex } from '../ui/colors';
+import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
-export const PROTOCOL = 5;
+// 6 (N10): the board. A page from before would show an empty middle while the GM thinks
+// everyone sees the board, so it is told to reload instead.
+export const PROTOCOL = 6;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -61,6 +64,8 @@ export interface RosterMsg extends Base {
   showPrivate?: true;
   /** This session writes no log (the GM's "Save full game log" was off when it started, N3). */
   noLog?: true;
+  /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
+  board?: true;
 }
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
@@ -104,10 +109,19 @@ export interface GetMsg extends Base { t: 'get'; id: string }
  * before this message treats it as malformed and ignores it.
  */
 export interface GoneMsg extends Base { t: 'gone'; id: string }
+/**
+ * GM to one page (N10): one piece of a board payload (changed elements, the whole scene, or
+ * one picture on the board; see state/board.ts), as JSON text cut into pieces.
+ */
+export interface BoardMsg extends Base { t: 'board'; id: string; i: number; n: number; data: string }
+/** GM to one page (N10): the part of the board the GM looks at, in board units (centre, width, height). */
+export interface BoardViewMsg extends Base, BoardView { t: 'bview' }
+/** To the GM only (N10): "send me the whole board, and its changes from now on". */
+export interface BoardGetMsg extends Base { t: 'bget' }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -140,6 +154,7 @@ export function parse(data: unknown): Parsed {
     case 'end':
     case 'ring':
     case 'mute':
+    case 'bget':
       return { ok: true, msg: d as unknown as Msg };
     case 'hello':
       if (typeof d.key !== 'string' || typeof d.name !== 'string' || (d.guest !== undefined && typeof d.guest !== 'string')) {
@@ -165,6 +180,7 @@ export function parse(data: unknown): Parsed {
       if (d.showPrivate !== true) delete d.showPrivate;
       if (d.noLog !== true) delete d.noLog;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+      if (d.board !== true || d.screen) delete d.board;
       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
       return { ok: true, msg: d as unknown as RosterMsg };
     }
@@ -201,6 +217,19 @@ export function parse(data: unknown): Parsed {
     case 'gone':
       if (typeof d.id !== 'string' || d.id.length > 200) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as GoneMsg };
+    case 'board': {
+      const n = d.n;
+      const i = d.i;
+      const good = typeof d.id === 'string' && d.id.length > 0 && d.id.length <= 40
+        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_BOARD_PARTS
+        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
+        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
+      return good ? { ok: true, msg: d as unknown as BoardMsg } : { ok: false, reason: 'malformed' };
+    }
+    case 'bview':
+      // Rebuilt, so nothing else rides along.
+      if (!validView(d)) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'bview', x: d.x, y: d.y, w: d.w, h: d.h } as BoardViewMsg };
     case 'chat':
       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as ChatMsg };

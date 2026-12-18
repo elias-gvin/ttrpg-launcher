@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { canPickSpeakers } from '../rtc/media';
-import { place, plan, type LayoutPref } from './layout';
+import { FILL, place, plan, type LayoutPref } from './layout';
 
 interface Props {
   /** The shared screen, if any. */
@@ -21,9 +21,14 @@ interface Props {
    */
   big?: string;
   hint?: ReactNode;
+  /**
+   * The board (N10), shown where a shared screen would be; never together with one. It
+   * fills the space the faces leave, since it has no picture size of its own.
+   */
+  board?: ReactNode;
 }
 
-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint }: Props) {
+export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board }: Props) {
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
@@ -49,7 +54,12 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     setMoving(true);
   }, [measured, moving]);
 
-  const p = plan(layout, !!share, tiles.length, size.w, size.h, share ? aspect : 16 / 9);
+  const shown = !!share || !!board;
+  const p = plan(layout, shown, tiles.length, size.w, size.h, share ? aspect : board ? FILL : 16 / 9);
+  /** The middle: the shared screen, or the board. */
+  const middle = (style?: CSSProperties, tile?: boolean) => share
+    ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
+    : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style}>{board}</div>;
 
   if (layout === 'speaker') {
     // Every tile is placed by hand in one parent, so a tile that moves between the strip and
@@ -61,8 +71,8 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
     return (
       <main className="stage-area">
-        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
-          {share && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={rect(at.big)} />}
+        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+          {shown && middle(rect(at.big))}
           {tiles.map((t) => {
             const i = strip.indexOf(t);
             const isBig = t === bigTile;
@@ -74,7 +84,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     );
   }
 
-  const big = share && p.share;
+  const big = shown && p.share;
   const facesStyle = {
     width: p.faces.w,
     height: p.faces.h,
@@ -85,10 +95,10 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
 
   return (
     <main className="stage-area">
-      <section className={'stage-inner ' + p.mode} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
-        {big && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={{ width: p.share!.w, height: p.share!.h }} />}
+      <section className={'stage-inner ' + p.mode} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+        {big && middle({ width: p.share!.w, height: p.share!.h })}
         <div className="faces" style={facesStyle}>
-          {share && !big && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} tile />}
+          {shown && !big && middle(undefined, true)}
           {tiles}
         </div>
       </section>

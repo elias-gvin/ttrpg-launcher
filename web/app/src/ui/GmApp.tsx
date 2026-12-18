@@ -1,6 +1,6 @@
 // The GM's side: choose the storage folder, manage games, open the table.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { chatFromLog, logName, type ChatItem } from '../state/chat';
 import { gmLink, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
@@ -15,13 +15,13 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean };
+type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean; board?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17): this tab remembers
 // which session is running and since when, and goes back into it. It also remembers
 // whether that session writes its log (N3): absent, from before N3, means it does.
 const LIVE_KEY = 'table.gm.live';
-function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table'; saveLog?: boolean } | null {
+function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table'; saveLog?: boolean; board?: boolean } | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(LIVE_KEY) ?? 'null');
     return v && typeof v.gameId === 'string' && typeof v.startedAt === 'number' ? v : null;
@@ -60,7 +60,8 @@ export function GmApp() {
         // (N3) starts again with an empty chat on this page: there is nothing to read.
         const saveLog = was.saveLog !== false;
         const history = saveLog ? chatFromLog(await store.readLog(was.gameId, logName(was.startedAt))) : [];
-        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog });
+        // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
+        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog, board: was.board === true });
         setCurrentId(was.gameId);
         setView(was.view === 'table' ? 'table' : 'settings');
       }
@@ -109,15 +110,24 @@ export function GmApp() {
       await store.saveMedia(live.gameId, file, blob);
     },
     loadMedia: async (file) => (live && store ? store.loadMedia(live.gameId, file) : null),
+    // The board (N10) is saved whatever the log switch says: it is game content, not the session log.
+    saveBoard: async (text) => {
+      if (!live || !store || store.readOnly) throw new Error('not saved');
+      await store.saveBoard(live.gameId, text);
+    },
+    loadBoard: async () => (live && store ? store.loadBoard(live.gameId) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
+
+  // Whether the board is shown, so a reload of this page shows it again (N10).
+  const boardOn = useBoardOn(session);
 
   useEffect(() => {
     if (!live || !session || session.startedAt === null) return;
     try {
-      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog }));
+      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn }));
     } catch { /* the reload then simply starts fresh */ }
-  }, [live, session, view]);
+  }, [live, session, view, boardOn]);
 
   // Game settings changed while the table is open: let the session re-check everyone.
   useEffect(() => {
@@ -208,6 +218,7 @@ export function GmApp() {
               startedAt={live.startedAt}
               history={live.history}
               saveLog={live.saveLog}
+              board={live.board}
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={sessionOver}
             />
@@ -291,4 +302,10 @@ function Gate(p: {
       </div>
     </div>
   );
+}
+
+/** Whether the session shows the board; re-renders only when that changes. */
+function useBoardOn(session: Session | null): boolean {
+  const subscribe = useCallback((fn: () => void) => session?.subscribe(fn) ?? (() => undefined), [session]);
+  return useSyncExternalStore(subscribe, () => !!session?.boardOn);
 }

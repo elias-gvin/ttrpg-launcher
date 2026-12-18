@@ -24,6 +24,7 @@ The storage folder (chosen by the GM, changeable in Game settings):
     table.json                  format version, app version, GM name
     games/<game-id>/game.json   name, room, room secret, players with link keys, shared links
     games/<game-id>/logs/<start time>.jsonl   one log per session (see below)
+    games/<game-id>/board.excalidraw   the game's board (N10), a normal Excalidraw file
     removed/<game-id>-<time>/   games removed with "Remove game" (moved, not erased)
 
 The folder holds room secrets and link keys: keep it private. A folder written by a
@@ -123,14 +124,38 @@ GM's page comes back with an empty chat. The choice is read when a session start
 for the whole session, also across a reload of the GM's page (`table.gm.live` in
 sessionStorage remembers it), so a session never has half a log.
 
-## Screen share, layout, settings
+## Screen share, the board, layout, settings
 
-Only the GM shares (the button with the screen-and-arrow icon in the bottom bar). The
-share goes out as a second stream named after the GM's stream with `_screen` at the end,
+What the players see in the middle is the GM's choice in one menu (the button with the
+screen-and-arrow icon in the bottom bar, `data-act=show-menu`, menu `data-menu=show`):
+**Board**, **Share screen** or **Nothing** (item 73: the board or a screen share, never
+both; pictures go onto the board). Only the GM shares. The screen share goes out as a second stream named after the GM's stream with `_screen` at the end,
 through its own SDK object (the SDK sends one stream per object). The GM's roster message
 says whether a share is on; a page fetches the screen stream only while it says so, so a
 late joiner gets it at once and a missed "stop" heals by itself. The log gets a `share`
 line for start and stop (and a `rename` line when a player changes their name).
+
+**The board (N10)** is Excalidraw (`@excalidraw/excalidraw`, MIT), in `src/ui/Board.tsx`,
+loaded only when a board is shown (`BoardSlot.tsx` imports it lazily: about 1.1 MB of
+script, 370 kB compressed, plus its CSS and fonts; the table itself does not grow by
+it). Its fonts are served from this site (`excalidraw-assets/`, copied by `vite.config.ts`),
+not from Excalidraw's CDN; only the Chinese, Japanese and Korean font is left out. The
+roster says `board: true` while it is shown. The GM's page draws; everyone else (players,
+spectators, the recording link) sees it in view mode. Pages that show it send `bget` to the
+GM's page, which answers with the whole scene and from then on sends only the elements
+whose version changed (150 ms after the GM stops for a moment), and each picture on the
+board once per page; everything as JSON text cut into `board` pieces like chat pictures
+(`src/state/board.ts`: `BoardHost` on the GM's page, `BoardClient` elsewhere, pure and
+unit-tested). The GM's view goes out as `bview` (the centre and the visible width and height
+in board units, 200 ms after it stops moving); each page fits that part into its own space.
+A person who moves the view themselves stops following and gets "Follow the GM"
+(`data-act=board-follow`); the recording link always follows. The GM's page saves the board
+as `games/<id>/board.excalidraw` a second after the last change and when it is closed,
+**whatever "Save full game log" says** (the board is game content, not the session log),
+and opens it from there. A board that was shown stays shown after a reload of the GM's page
+(`table.gm.live` remembers it). Pictures dropped or pasted onto the board work as in
+Excalidraw; one over 3.2 MB is not sent (the GM's board says so). Viewing pages take no
+SVG pictures and no embedded web pages. The log gets `board` lines for on and off.
 
 `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
 fits, and with a share the share in the middle and the faces in a strip at the side or
@@ -200,12 +225,12 @@ over (`Session.rosterUuid`), and only once let in. The session counts them (`ran
 
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
 
 ## Layout
 
