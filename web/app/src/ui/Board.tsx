@@ -47,6 +47,18 @@ function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] |
   if (app) box.dataset.zoom = app.zoom.value.toFixed(3);
 }
 
+/**
+ * Excalidraw hands out its API before it loads its first scene, and that load then replaces
+ * whatever was put in meanwhile (with an empty scene: no initialData is given). It calls
+ * `initialData` inside that load, and the scene is in place by the next task: `ready`
+ * resolves then. Until it does, nothing is put on the board.
+ */
+function sceneGate(): { ready: Promise<void>; initialData: () => null } {
+  let open = () => undefined as void;
+  const ready = new Promise<void>((r) => { open = r; });
+  return { ready, initialData: () => { setTimeout(open, 0); return null; } };
+}
+
 export default function Board({ session, follow }: { session: Session; follow?: 'always' }) {
   return session.isGm ? <GmBoard session={session} /> : <ViewBoard session={session} always={follow === 'always'} />;
 }
@@ -55,6 +67,7 @@ export default function Board({ session, follow }: { session: Session; follow?: 
 function GmBoard({ session }: { session: Session }) {
   const theme = usePageTheme();
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const [gate] = useState(sceneGate);
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
   const seen = useRef({ version: -1, files: 0, bg: '' });
@@ -89,6 +102,8 @@ function GmBoard({ session }: { session: Session }) {
   // Load the board saved with the game, then let changes through.
   const start = async (a: ExcalidrawImperativeAPI) => {
     let text: string | null = null;
+    // Else Excalidraw's own start could wipe the loaded board, and the empty one be saved over it.
+    await gate.ready;
     try {
       text = await session.loadBoardFile();
       if (text) {
@@ -202,6 +217,7 @@ function GmBoard({ session }: { session: Session }) {
           api.current = a;
           void start(a);
         }}
+        initialData={gate.initialData}
         onChange={report}
         theme={theme}
         validateEmbeddable={false}
@@ -231,6 +247,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
   const theme = usePageTheme();
   const client = session.boardClient;
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const [gate] = useState(sceneGate);
   const [following, setFollowing] = useState(true);
   const followRef = useRef(true);
   followRef.current = following;
@@ -324,10 +341,15 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
       <Excalidraw
         excalidrawAPI={(a) => {
           if (api.current) return;
-          api.current = a;
-          drawnRev.current = -1;
-          draw();
+          // Not before Excalidraw's own start: it would wipe a scene that had already come
+          // (a reload while the board is shown).
+          void gate.ready.then(() => {
+            api.current = a;
+            drawnRev.current = -1;
+            draw();
+          });
         }}
+        initialData={gate.initialData}
         onChange={onChange}
         viewModeEnabled
         theme={theme}

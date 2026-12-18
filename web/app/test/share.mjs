@@ -606,8 +606,9 @@ try {
     await click(bob, '[data-act=bell-ok]');
     await until('Bob\'s banner goes on a click', async () => (await bellBanner(bob)) === null, 5000);
     await until('the chat line reaches Ann', () => ann.evaluate(() => {
-      if (!document.querySelector('.chat')) document.querySelector('[data-act=chat-toggle]').click();
-      return document.querySelector('.chat')?.textContent.includes("Break's over");
+      // [data-chat], not .chat: the settings and files panels share the .chat look.
+      if (!document.querySelector('[data-chat]')) document.querySelector('[data-act=chat-toggle]').click();
+      return document.querySelector('[data-chat]')?.textContent.includes("Break's over");
     }), 5000);
     // I'm back: mic and camera as before, sound back.
     await click(ann, '[data-act=back]');
@@ -756,6 +757,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 20;
+const TOTAL = 21;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
