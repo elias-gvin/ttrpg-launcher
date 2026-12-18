@@ -173,6 +173,32 @@ try {
     await until('timers', async () => /\d:\d\d:\d\d/.test(await text(gm, '.timer')) && /\d:\d\d:\d\d/.test(await text(ann, '.timer')), 10000);
   });
 
+  await check('"Report a problem" at the bottom of Game settings and of a player\'s Settings: a mail link, or the text to copy while no address is set (N8)', async () => {
+    const reportOf = async (page, scope, role) => {
+      await until('the report line', () => has(page, `${scope} [data-report] [data-act=report-problem]`), 5000);
+      const href = await attr(page, `${scope} [data-report] a[data-act=report-problem]`, 'href');
+      if (href) {
+        const body = decodeURIComponent(href.slice(href.indexOf('body=') + 5));
+        if (!href.startsWith('mailto:') || !body.includes('Role: ' + role) || !body.includes('What happened:')) throw new Error('mail link: ' + href);
+        return;
+      }
+      await click(page, `${scope} [data-report] [data-act=report-problem]`);
+      await until('the box to copy', () => has(page, `${scope} [data-report-box] textarea`), 5000);
+      const box = await text(page, `${scope} [data-report-box]`);
+      const letter = await page.evaluate((s) => document.querySelector(s).value, `${scope} [data-report-box] textarea`);
+      if (!/no address/i.test(box)) throw new Error('the box does not say that no address is set');
+      if (!letter.includes('Role: ' + role) || !letter.includes('What happened:') || !/App: \d/.test(letter) || !letter.includes('Browser: ')) throw new Error('letter: ' + letter);
+      if (!(await has(page, `${scope} [data-act=report-copy]`))) throw new Error('no Copy button');
+    };
+    await showSettings();
+    await reportOf(gm, '.settings-page', 'GM (Game settings)');
+    await click(gm, '[data-act=open-table]');
+    await until('GM table again', () => has(gm, '.table[data-status=connected]'), 10000);
+    if ((await attr(ann, '[data-act=settings-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=settings-toggle]');
+    await reportOf(ann, '.table', 'player');
+    await click(ann, '[data-act=settings-toggle]');
+  });
+
   await check('a link with a wrong key is refused, and that page sees nobody', async () => {
     const bad = await open('bad', test(bobLink.replace(/([#&]k=)[^&]*/, '$1wrongkey')));
     try {
@@ -392,6 +418,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 22;
+const TOTAL = 23;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

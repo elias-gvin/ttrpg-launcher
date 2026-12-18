@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { APP_VERSION } from '../state/store';
+import { mailto, report } from './feedback';
+
+describe('"Report a problem" (N8)', () => {
+  const r = report('guest player', 'Mozilla/5.0 (X11) Chrome/131', new Date('2026-12-18T01:02:03Z'));
+
+  it('the letter carries the version, the role, the browser and room for what happened', () => {
+    expect(r.subject).toContain(APP_VERSION);
+    expect(r.body.startsWith('What happened:\n')).toBe(true);
+    expect(r.body).toContain(`App: ${APP_VERSION}`);
+    expect(r.body).toContain('Role: guest player');
+    expect(r.body).toContain('Browser: Mozilla/5.0 (X11) Chrome/131');
+    expect(r.body).toContain('Time: 2026-12-18T01:02:03.000Z');
+  });
+
+  it('the mail link is encoded so that a mail program reads it back exactly', () => {
+    const link = mailto('gm+table@example.org', r);
+    expect(link.startsWith('mailto:gm%2Btable@example.org?subject=')).toBe(true);
+    const q = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+    expect(q.get('subject')).toBe(r.subject);
+    expect(q.get('body')).toBe(r.body.replace(/\n/g, '\r\n'));
+    expect(link).not.toMatch(/[ \n]/);
+  });
+});

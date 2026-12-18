@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { canPickSpeakers, playTestSound, watchLevel, type Devices } from '../rtc/media';
 import { pickAvatar } from './avatar';
+import { ReportProblem } from './Report';
 import { LAYOUTS, type LayoutPref } from './layout';
 import { usePanelWidth } from './Panel';
 import { SCALE_MAX, SCALE_MIN, type ThemePref } from './theme';
@@ -43,6 +44,8 @@ export interface SettingsProps {
   onScale: (s: number) => void;
   /** Set by the GM for everyone at this table; the person's own switch is then greyed out. */
   enforcedTheme?: 'dark' | 'light';
+  /** How this page is at the table, in words, for "Report a problem": GM, player, guest player, spectator. */
+  role: string;
 }
 
 const DEFAULT_GATE = 0.12;
@@ -221,6 +224,7 @@ export function Settings(p: SettingsProps) {
             <button className="set-step" data-act="scale-up" aria-label="Bigger" disabled={p.scale >= SCALE_MAX} onClick={() => p.onScale(p.scale + 0.1)}>A+</button>
           </div>
         </section>
+        <ReportProblem role={p.role} />
       </div>
     </aside>
   );

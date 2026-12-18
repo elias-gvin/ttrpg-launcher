@@ -435,6 +435,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           scale={scale}
           onScale={(v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); }}
           enforcedTheme={enforced}
+          role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}
       <nav className="rail">

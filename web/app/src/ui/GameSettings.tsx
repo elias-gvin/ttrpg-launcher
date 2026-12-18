@@ -8,6 +8,7 @@ import { isQuality, QUALITIES } from '../rtc/quality';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
 import { pickAvatar } from './avatar';
+import { ReportProblem } from './Report';
 import { Avatar } from './Tile';
 import { useSession } from './Table';
 
@@ -140,6 +141,7 @@ export function GameSettings(p: Props) {
             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
           </>
         )}
+        <ReportProblem role="GM (Game settings)" />
       </main>
     </div>
   );

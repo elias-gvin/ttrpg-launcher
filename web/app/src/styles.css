@@ -374,3 +374,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .recorder .tile-menu { display: none; }
 [data-section=recording] .inline { white-space: nowrap; }
 .rec-note { margin: auto; color: var(--faint); font-size: 13px; }
+
+/* "Report a problem" (N8): one quiet line at the bottom of Settings and Game settings. */
+.report { padding: 6px 2px; }
+.report button.quiet { padding: 0 2px; font-size: inherit; }
+.report-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); }
+.report-box textarea { width: 100%; resize: vertical; font: 12px/1.4 ui-monospace, monospace; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }

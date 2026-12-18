@@ -115,6 +115,12 @@ device" (microphone with level, sensitivity and voice cleanup; camera; speakers;
 theme). The theme belongs to the device; the GM can set one for everyone in Game
 settings, which travels in the roster and greys out each person's own switch.
 
+At the bottom of Settings and of Game settings, "✉ Report a problem" (N8) opens a mail
+letter already filled in: app version (`APP_VERSION` in `store.ts`) and protocol, role,
+browser, time, and an empty "What happened:". The address is `FEEDBACK_EMAIL` in
+`src/ui/feedback.ts`; while it is empty the line opens a box with the same text and a Copy
+button instead.
+
 Game settings has a section "Being tried": switches of the game for things not decided yet.
 The first is "Big pictures when the camera is off" (it travels in the roster, like the theme).
 

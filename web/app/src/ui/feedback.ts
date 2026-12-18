@@ -1,0 +1,41 @@
+// "Report a problem" (N8, GM 2026-12-17 23:57): a letter the person sends from their own
+// mail program, already filled in with what helps to find the problem. Why a mail link:
+// no server of ours and no third party sees anything; the person reads what goes out.
+
+import { PROTOCOL } from '../protocol/messages';
+import { APP_VERSION } from '../state/store';
+
+/**
+ * Where reports go. Empty until the GM gives an address: the page then shows the same
+ * text to copy instead of a mail link. Put the address between the quotes.
+ */
+export const FEEDBACK_EMAIL = '';
+
+export interface Report {
+  subject: string;
+  body: string;
+}
+
+/** The letter: app version, browser, role, and room to say what happened. */
+export function report(role: string, userAgent: string, now = new Date()): Report {
+  return {
+    subject: `Table: a problem (app ${APP_VERSION})`,
+    body: [
+      'What happened:',
+      '',
+      '',
+      '',
+      '---',
+      `App: ${APP_VERSION} (protocol ${PROTOCOL})`,
+      `Role: ${role}`,
+      `Browser: ${userAgent}`,
+      `Time: ${now.toISOString()}`,
+    ].join('\n'),
+  };
+}
+
+/** A mailto: link for the letter (RFC 6068: lines end in CRLF, everything percent-encoded). */
+export function mailto(to: string, r: Report): string {
+  const enc = (s: string) => encodeURIComponent(s.replace(/\r?\n/g, '\r\n'));
+  return `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${enc(r.subject)}&body=${enc(r.body)}`;
+}
