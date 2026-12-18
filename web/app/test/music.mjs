@@ -199,12 +199,31 @@ const leftRight = (page) => page.evaluate(async () => {
   return diff;
 });
 
+/**
+ * The Opus fmtp parameters of a session description, as name -> value. Chrome writes a
+ * description back with these sorted by name, so they are read one by one, not in order.
+ */
+const opusParams = (sdp) => {
+  const pts = [...sdp.matchAll(/^a=rtpmap:(\d+) opus\/48000/gim)].map((m) => m[1]);
+  const out = {};
+  for (const pt of pts) {
+    const line = sdp.split(/\r?\n/).find((l) => l.startsWith(`a=fmtp:${pt} `));
+    for (const kv of (line?.slice(`a=fmtp:${pt} `.length) ?? '').split(';')) {
+      const [k, v] = kv.split('=').map((x) => x.trim());
+      if (k) out[k.toLowerCase()] = v;
+    }
+  }
+  return out;
+};
+const isStereo = (sdp) => { const p = opusParams(sdp); return p.stereo === '1' && p['sprop-stereo'] === '1'; };
+const isMusic = (sdp) => isStereo(sdp) && opusParams(sdp).maxaveragebitrate === '128000';
+
 let gm, ann, bob, eye, rec;
 try {
-  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
-  // Every connection the GM's page makes, to look at how the music is sent.
-  await gm.evaluateOnNewDocument(trackPcs);
-  await gm.reload();
+  // Every connection the GM's page makes, to look at how the music is sent. Given to open()
+  // rather than added with a reload right after the first load: that reload can cut the
+  // first write of the test folder's table.json short and leave it empty.
+  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false, trackPcs);
 
   await check('a table with the GM, two players, a spectator and a recording link with sound', async () => {
     await until('the new game form', () => has(gm, '[data-section=new-game] input'));
@@ -247,15 +266,26 @@ try {
 
   let first;
   await check('the GM picks an input: everyone at the table, the spectator and the recording page play it', async () => {
+    // The inputs are in the menu only while it is open.
+    await click(gm, '[data-act=music-menu]');
+    await until('the music menu', () => has(gm, '[data-act=music-device]'), 3000);
+    // As in musicPick: the menu lists the inputs again when it opens.
+    await sleep(500);
     first = await attr(gm, '[data-act=music-device]', 'data-device-id');
-    await musicPick('[data-act=music-device]');
+    await click(gm, '[data-act=music-menu]');
+    if (!first) throw new Error('the first input has no device id');
+    await musicPick(`[data-act=music-device][data-device-id="${first}"]`);
     await until('the GM sends music from a device', async () => (await musicState()) === 'device', 15000);
     for (const p of [ann, bob, eye]) await until('the music plays', async () => (await music(p)).playing, 30000);
     await until('the recording page plays it', () => rec.evaluate(() => [...document.querySelectorAll('[data-rec-sound]')]
       .some((a) => !a.paused && a.srcObject?.getAudioTracks()[0]?.readyState === 'live' && a.srcObject.getVideoTracks().length === 0)), 30000);
-    const peak = await loudness(ann);
-    // Chrome's fake input beeps about once a second, so a second of listening hears it.
-    if (!(peak > 0.005)) throw new Error('Ann hears nothing: peak ' + peak);
+    // Chrome's fake input beeps about once a second, so a second of listening hears it. The
+    // first second after the music starts playing can still be silent on a player's page
+    // (seen in about one run in three), so listen again for a while, as the tab check does.
+    let peak = 0;
+    await until('Ann hears the music', async () => (peak = await loudness(ann)) > 0.005, 15000).catch(() => {
+      throw new Error('Ann hears nothing: peak ' + peak);
+    });
     if (!(await text(gm, '[data-act=music-menu]')).includes('Music')) throw new Error('the button does not say Music');
     // The fake input is not "TTRPG Music": the GM's page does not play it back (it could loop), until asked.
     if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays an input that is not the music device');
@@ -272,11 +302,11 @@ try {
       sdp: pc.remoteDescription?.sdp ?? '',
       audio: pc.getSenders().filter((s) => s.track?.kind === 'audio').map((s) => ({ max: s.getParameters().encodings?.[0]?.maxBitrate ?? 0, settings: s.track.getSettings() })),
     })));
-    const musicConns = out.filter((c) => /stereo=1;sprop-stereo=1;maxaveragebitrate=128000/.test(c.sdp));
+    const musicConns = out.filter((c) => isMusic(c.sdp));
     if (musicConns.length < 3) throw new Error(`${musicConns.length} music connections asked for stereo; expected the players, the spectator and the recording page`);
     if (!musicConns.every((c) => c.audio.length === 1 && c.audio[0].max === 128000)) throw new Error('caps: ' + JSON.stringify(musicConns.map((c) => c.audio)));
     // The voice connections stay as they were.
-    if (out.some((c) => !/maxaveragebitrate=128000/.test(c.sdp) && /stereo=1;sprop-stereo=1/.test(c.sdp))) throw new Error('a voice connection was changed');
+    if (out.some((c) => !isMusic(c.sdp) && (isStereo(c.sdp) || opusParams(c.sdp).maxaveragebitrate))) throw new Error('a voice connection was changed');
     return `${musicConns.length} music connections`;
   });
 
@@ -286,7 +316,7 @@ try {
       type: pc.localDescription?.type,
       video: pc.getReceivers().some((r) => r.track?.kind === 'video' && r.track.readyState === 'live'),
     })));
-    const stereo = out.filter((c) => c.type === 'answer' && /stereo=1;sprop-stereo=1/.test(c.sdp));
+    const stereo = out.filter((c) => c.type === 'answer' && isStereo(c.sdp));
     if (stereo.length !== 1) throw new Error(`${stereo.length} of Ann's answers ask for stereo; expected 1 (the music)`);
     if (stereo[0].video) throw new Error('the stereo answer is for a connection with a picture, not the music');
     return `${out.length} connections`;

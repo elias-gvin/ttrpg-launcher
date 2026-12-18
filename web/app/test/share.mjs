@@ -747,9 +747,12 @@ try {
     const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.bottombar').scrollWidth <= innerWidth);
     try {
       for (const [w, h] of [[390, 844], [844, 390]]) {
+        // Puppeteer reloads a page when isMobile/hasTouch change, so wait for everyone to be back
+        // on it (a reloaded page is back within 30 s, test/call.mjs) rather than a fixed pause.
         for (const p of [ann, eye]) await p.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
-        await sleep(800);
         for (const p of [ann, eye]) {
+          await until(`back at the table with all faces at ${w}x${h}`, async () => (await phase(p)) === 'in' && (await allInside(p)).parts >= 3, 40000);
+          await sleep(500);
           if (!(await phone(p))) throw new Error(`not the phone layout at ${w}x${h}`);
           if (!(await has(p, '.bottombar .rail [data-act=chat-toggle]'))) throw new Error('the rail is not in the bottom bar');
           if (!(await noScroll(p))) throw new Error(`something sticks out at ${w}x${h}`);
@@ -780,6 +783,8 @@ try {
       if (await phone(gm)) throw new Error('the GM page turned into the phone layout');
     } finally {
       for (const p of [ann, eye, gm]) await view(p);
+      // Leaving isMobile reloads Ann's and the spectator's pages again.
+      for (const p of [ann, eye]) await until('back at the table after the phone check', async () => (await phase(p)) === 'in', 40000).catch(() => {});
     }
   });
 
@@ -802,6 +807,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 21;
+const TOTAL = 22;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
