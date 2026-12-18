@@ -3,6 +3,10 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../rtc/media', () => ({
+  captureScreen: async () => ({ getVideoTracks: () => [{ addEventListener: () => undefined }] }),
+}));
+
 vi.mock('../rtc/room', () => {
   type Handler = (msg: unknown, uuid: string) => void;
   const rooms = new Map<string, Map<string, FakeRoom>>();
@@ -35,6 +39,19 @@ vi.mock('../rtc/room', () => {
       }
     }
     setProfile(name: string) { this.opts.name = name; }
+    // Screen share: the fake keeps only who shares and who watches whom.
+    localScreen: unknown = null;
+    screen: unknown = null;
+    watching: string | null = null;
+    async shareScreen(stream: unknown) { this.localScreen = stream; this.onChange(); }
+    async stopScreen() { this.localScreen = null; this.onChange(); }
+    watchScreen(id: string | null) {
+      if (id === this.watching) return;
+      this.watching = id;
+      const from = id ? rooms.get(this.opts.room)?.get(id) : undefined;
+      this.screen = from?.localScreen ?? null;
+      this.onChange();
+    }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -47,7 +64,7 @@ vi.mock('../rtc/room', () => {
 });
 
 import * as roomModule from '../rtc/room';
-import type { ChatItem, LogEvent } from './chat';
+import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { newGame, newPlayer, type Game } from './game';
 import { Session } from './session';
 
@@ -196,3 +213,219 @@ describe('chat through the GM', () => {
     expect(log.some((e) => e.type === 'resume')).toBe(true);
   });
 });
+
+describe('screen share, theme and names during the game', () => {
+  const watching = (s: Session) => (s.room as unknown as { watching: string | null }).watching;
+
+  it('the GM shares: players and spectators fetch the GM screen, and let go when it stops', async () => {
+    const t = await table();
+    expect(t.a.screenStream).toBeNull();
+    await t.gm.startShare();
+    await settle();
+    expect(t.gm.screenOn).toBe(true);
+    expect(t.gm.screenStream).not.toBeNull();
+    for (const s of [t.a, t.b, t.w]) {
+      expect(s.screenOn).toBe(true);
+      expect(watching(s)).toBe(game.gmId);
+      expect(s.screenStream).not.toBeNull();
+    }
+    await t.gm.stopShare();
+    await settle();
+    for (const s of [t.a, t.b, t.w]) {
+      expect(s.screenOn).toBe(false);
+      expect(watching(s)).toBeNull();
+      expect(s.screenStream).toBeNull();
+    }
+    expect(log.filter((e) => e.type === 'share').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
+  });
+
+  it('only the GM can share', async () => {
+    const t = await table();
+    await t.a.startShare();
+    await settle();
+    expect(t.a.screenOn).toBe(false);
+    expect(t.b.screenOn).toBe(false);
+  });
+
+  it('someone who joins during a share gets it at once', async () => {
+    const t = await table();
+    await t.gm.startShare();
+    const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
+    const late = new Session({ room: game.room, password: game.password, id: 'g_late', name: 'Lena', gmId: game.gmId, key: guestLink.key, guest: guestLink.id });
+    await (late.room as unknown as { join(): Promise<void> }).join();
+    tick(t.gm, late); tick(t.gm, late);
+    await settle();
+    expect(late.phase).toBe('in');
+    expect(late.screenStream).not.toBeNull();
+  });
+
+  it('ending the session ends the share in the log', async () => {
+    const t = await table();
+    await t.gm.startShare();
+    await t.gm.end();
+    expect(log.filter((e) => e.type === 'share').length).toBe(2);
+  });
+
+  it('a theme the GM sets for everyone reaches every page, and goes away again', async () => {
+    const t = await table();
+    expect(t.a.enforcedTheme).toBeUndefined();
+    game = { ...game, theme: 'light' };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect(s.enforcedTheme).toBe('light');
+    game = { ...game, theme: undefined };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect(s.enforcedTheme).toBeUndefined();
+  });
+
+  it('the GM\'s switch for big pictures reaches every page, and goes away again', async () => {
+    const t = await table();
+    expect(t.a.bigAvatars).toBe(false);
+    game = { ...game, bigAvatars: true };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect(s.bigAvatars).toBe(true);
+    game = { ...game, bigAvatars: false };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect(s.bigAvatars).toBe(false);
+  });
+
+  it('a player who changes their name in Settings is renamed for everyone, without joining again', async () => {
+    const t = await table();
+    const joins = log.filter((e) => e.type === 'join').length;
+    t.a.setProfile('Annika', undefined);
+    await settle();
+    expect(t.a.selfName).toBe('Annika');
+    expect(t.gm.roster.get(t.ann.id)?.name).toBe('Annika');
+    expect(t.b.roster.get(t.ann.id)?.name).toBe('Annika');
+    expect(log.filter((e) => e.type === 'join').length).toBe(joins);
+    expect(log.some((e) => e.type === 'rename')).toBe(true);
+    t.a.say({ kind: 'text', text: 'new name' });
+    await settle();
+    expect(t.b.chatView().at(-1)?.name).toBe('Annika');
+  });
+});
+
+describe('rolls never follow "To" (GM, 2026-12-17)', () => {
+  it('an open roll with a person chosen in "To" is still seen by everyone', async () => {
+    const t = await table();
+    t.a.say({ kind: 'roll', expr: '2d6', blind: false }, t.bob.id);
+    await settle();
+    await settle();
+    for (const s of [t.gm, t.a, t.b, t.w]) {
+      expect(s.chatView().length).toBe(1);
+      expect(typeof s.chatView()[0].roll?.total).toBe('number');
+      expect(s.chatView()[0].to).toBeUndefined();
+    }
+  });
+
+  it('a blind roll with a person chosen in "To" shows its result to the GM only; the others see that it was made', async () => {
+    const t = await table();
+    t.a.say({ kind: 'roll', expr: 'd20', blind: true }, t.bob.id);
+    await settle();
+    expect(typeof t.gm.chatView()[0].roll?.total).toBe('number');
+    for (const s of [t.a, t.b, t.w]) expect(s.chatView()[0].roll).toEqual({ blind: true, expr: 'd20' });
+  });
+});
+
+describe('pictures in the chat', () => {
+  const THUMB = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';
+  // Larger than one piece, so the picture really travels in several.
+  const bytes = new Uint8Array(40_000).map((_, i) => (i * 31) % 251);
+  const picture = () => new Blob([bytes], { type: 'image/png' });
+  const meta = (): ChatImage => ({ type: 'image/png', w: 800, h: 600, bytes: bytes.length, thumb: THUMB });
+  const same = async (url: string | undefined) => {
+    if (!url) return false;
+    const got = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    return got.length === bytes.length && got.every((b, i) => b === bytes[i]);
+  };
+  const long = () => new Promise((r) => setTimeout(r, 150));
+
+  it('a player sends a picture: everyone gets the message with its preview, the GM keeps the file', async () => {
+    const t = await table();
+    const saved = new Map<string, Blob>();
+    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
+    expect(bytes.length * 4 / 3).toBeGreaterThan(PART_CHARS);
+    expect(t.a.sayImage(picture(), meta())).toBe(true);
+    await long();
+    for (const s of [t.gm, t.a, t.b, t.w]) {
+      expect(s.chatView().length).toBe(1);
+      expect(s.chatView()[0].image?.thumb).toBe(THUMB);
+      expect(s.chatView()[0].name).toBe('Ann');
+    }
+    expect(saved.size).toBe(1);
+    const file = [...saved.keys()][0];
+    expect(file).toMatch(/^[A-Za-z0-9_-]+\.png$/);
+    const logged = log.find((e) => e.type === 'chat') as { item: ChatItem };
+    expect(logged.item.image?.file).toBe(file);
+  });
+
+  it('the full picture is fetched from the GM when someone opens it, and arrives whole', async () => {
+    const t = await table();
+    t.a.sayImage(picture(), meta());
+    await long();
+    const id = t.b.chatView()[0].id;
+    expect(t.b.mediaOf(id)).toBeUndefined();
+    t.b.openMedia(id);
+    expect(t.b.mediaOf(id)?.state).toBe('loading');
+    await long();
+    expect(t.b.mediaOf(id)?.state).toBe('ready');
+    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
+    // The sender and the GM already have it.
+    t.a.openMedia(id);
+    t.gm.openMedia(id);
+    expect(t.a.mediaOf(id)?.state).toBe('ready');
+    expect(t.gm.mediaOf(id)?.state).toBe('ready');
+    expect(await same(t.gm.mediaOf(id)?.url)).toBe(true);
+  });
+
+  it('a private picture reaches its two people only, and nobody else can fetch it', async () => {
+    const t = await table();
+    t.a.sayImage(picture(), meta(), t.bob.id);
+    await long();
+    expect(t.b.chatView().length).toBe(1);
+    expect(t.w.chatView().length).toBe(0);
+    expect(t.gm.chatView().length).toBe(0);
+    const id = t.b.chatView()[0].id;
+    // A page that was not sent the message asks for its picture anyway.
+    const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
+    w.media.set(id, { state: 'loading', at: Date.now() });
+    w.room.send({ app: 'table', v: 4, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    await long();
+    expect(t.w.mediaOf(id)?.state).toBe('loading');
+  });
+
+  it('a spectator cannot send a picture', async () => {
+    const t = await table();
+    expect(t.w.sayImage(picture(), meta())).toBe(false);
+    await long();
+    expect(t.gm.chat.length).toBe(0);
+  });
+
+  it('the GM sends a picture; a GM page that comes back serves it from the saved file', async () => {
+    const t = await table();
+    const saved = new Map<string, Blob>();
+    const side = { game: () => game, seen: () => undefined, log: (_t: number, e: LogEvent) => { log.push(e); }, saveMedia: async (f: string, b: Blob) => { saved.set(f, b); }, loadMedia: async (f: string) => saved.get(f) ?? null };
+    Object.assign((t.gm as unknown as { opts: { gm: object } }).opts.gm, side);
+    t.gm.sayImage(picture(), meta());
+    await long();
+    expect(t.a.chatView()[0].image).toBeDefined();
+    const history = t.gm.chat;
+    await (t.gm.room as unknown as { leave(): Promise<void> }).leave();
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, history, gm: side });
+    await (gm2.room as unknown as { join(): Promise<void> }).join();
+    tick(gm2, t.a, t.b); tick(gm2, t.a, t.b); tick(gm2, t.a, t.b);
+    await settle();
+    const id = t.b.chatView()[0].id;
+    t.b.openMedia(id);
+    await long();
+    expect(t.b.mediaOf(id)?.state).toBe('ready');
+    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
+    gm2.openMedia(id);
+    await long();
+    expect(gm2.mediaOf(id)?.state).toBe('ready');
+  });
+});
+

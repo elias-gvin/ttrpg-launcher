@@ -74,7 +74,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
     let mine: MediaStream | null = null;
     (async () => {
       const c = watch ? { stream: new MediaStream(), problem: undefined }
-        : link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId);
+        : link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId, prefs.cleanup !== false);
       if (cancelled) return c.stream.getTracks().forEach((t) => t.stop());
       mine = c.stream;
       setStream(c.stream);

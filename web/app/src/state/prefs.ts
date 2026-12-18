@@ -17,6 +17,16 @@ export interface Prefs {
   camOn: boolean;
   /** Volume per person, 0 to 1, keyed by their stream ID. */
   volumes: Record<string, number>;
+  /** Where the faces go while a screen is shared. Absent: auto. */
+  layout?: 'auto' | 'side' | 'top' | 'grid';
+  /** Absent: follow the computer's own setting. */
+  theme?: 'system' | 'dark' | 'light';
+  /** The browser's noise suppression, echo cancelling and automatic volume. Absent: on. */
+  cleanup?: boolean;
+  /** Size of the whole interface, 0.8 to 1.5. Absent: 1. */
+  scale?: number;
+  /** Microphone sensitivity set by hand: sound below this level (0 to 1 on the level bar) is not sent. Absent: auto. */
+  gate?: number;
 }
 
 const KEY = 'table.prefs.v1';
@@ -40,4 +50,23 @@ export function savePrefs(change: Partial<Prefs>): Prefs {
     /* private browsing or full storage: the settings just do not persist */
   }
   return next;
+}
+
+/**
+ * Remember a name and picture changed during the game, in the same place the join
+ * screen reads them from: a shared (guest) link keeps them for this tab only, a personal
+ * link keeps the name per link, and the picture is this browser's.
+ */
+export function saveIdentity(link: { room: string; id?: string; guest?: string }, name: string, avatar: string | undefined): void {
+  if (link.guest) {
+    try {
+      sessionStorage.setItem(`table.guest.${link.room}.${link.guest}`, JSON.stringify({ name, avatar }));
+    } catch { /* not kept, that is all */ }
+    return;
+  }
+  const linkId = link.id;
+  savePrefs({
+    ...(linkId ? { names: { ...loadPrefs().names, [`${link.room}:${linkId}`]: name } } : { name }),
+    avatar,
+  });
 }

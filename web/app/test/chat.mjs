@@ -280,6 +280,65 @@ try {
     return lines.length + ' lines';
   });
 
+  await check('a roll never follows "To": the input says who sees it, and everyone does', async () => {
+    await say(ann, 'to bob only', 'Bob');
+    await fill(ann, '[data-chat-input]', '/r 1d6');
+    await until('the line that says where the roll goes', () => has(ann, '[data-chat-open-roll]'), 5000);
+    if (!(await ann.evaluate(() => document.querySelector('[data-chat-to]').closest('label').hidden))) throw new Error('the To chooser is shown for a roll');
+    const before = async (p) => (await chat(p)).filter((x) => x.kind === 'roll' && x.from === 'Ann' && x.text.includes('1d6')).length;
+    const had = await before(eye);
+    // "To" still says Bob from the message before; the roll must go to everyone anyway.
+    await submit(ann, '[data-chat-input]');
+    for (const p of [gm, bob, eye]) await until('everyone sees the roll', async () => (await before(p)) === had + 1, 10000);
+    if ((await chat(bob)).find((x) => x.kind === 'roll' && x.text.includes('1d6')).isPrivate) throw new Error('the roll is marked private');
+    await fill(ann, '[data-chat-input]', '');
+    if ((await ann.evaluate(() => document.querySelector('[data-chat-to]').value)) === '') throw new Error('the choice in "To" was lost');
+  });
+
+  await check('a picture: preview for everyone, full size on a click; a private one stays between two people; kept as a file', async () => {
+    const paste = (page) => page.evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 2000; c.height = 1200;
+      const x = c.getContext('2d');
+      x.fillStyle = '#246'; x.fillRect(0, 0, 2000, 1200);
+      x.fillStyle = '#fff'; x.font = '120px sans-serif'; x.fillText('map ' + Math.random(), 100, 600);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'map.png', { type: 'image/png' }));
+      document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    const pictures = async (p) => (await chat(p)).filter((x) => x.kind === 'image').length;
+    if (!(await has(ann, '[data-act=chat-attach]'))) throw new Error('no paperclip button');
+    if (await has(eye, '[data-act=chat-attach]')) throw new Error('a spectator has the paperclip');
+    // To everyone.
+    await say(ann, 'a map is coming');
+    await paste(ann);
+    for (const p of [gm, ann, bob, eye]) await until('the picture message', async () => (await pictures(p)) === 1, 20000);
+    // Bob opens it: the full picture comes from the GM's page.
+    await click(bob, '[data-act=chat-img]');
+    const ms = await until('the full picture', () => bob.evaluate(() => {
+      const el = document.querySelector('[data-lightbox]');
+      const img = el?.querySelector('img');
+      return el?.dataset.lightbox === 'ready' && img.naturalWidth === 1600;
+    }), 20000);
+    await click(bob, '[data-act=lightbox-close]');
+    // Private, Ann to Bob.
+    await say(ann, 'and one for you', 'Bob');
+    await paste(ann);
+    await until('Bob gets the private picture', async () => (await pictures(bob)) === 2, 20000);
+    await sleep(1000);
+    for (const p of [gm, eye]) if ((await pictures(p)) !== 1) throw new Error('a private picture was shown to someone else');
+    // Both are files in the game's folder.
+    const files = await gm.evaluate(async () => {
+      const out = [];
+      async function walk(d, pre) { for await (const [n, h] of d) { if (h.kind === 'directory') await walk(h, pre + n + '/'); else out.push(pre + n); } }
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.filter((f) => f.includes('/media/'));
+    });
+    if (files.length !== 2) throw new Error('media files: ' + files.join(', '));
+    return `full picture in ${ms} ms`;
+  });
+
   await check('reloading the GM page keeps the chat, for the GM and for the players', async () => {
     const before = (await chat(gm)).length;
     await gm.reload();
@@ -298,6 +357,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 12;
+const TOTAL = 14;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

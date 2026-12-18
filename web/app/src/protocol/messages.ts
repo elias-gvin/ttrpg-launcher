@@ -5,10 +5,10 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
-import { MAX_ROLL, MAX_TEXT, validItem, type ChatItem } from '../state/chat';
+import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validImage, validItem, type ChatImage, type ChatItem } from '../state/chat';
 import { validAvatar } from '../ui/avatar';
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -29,7 +29,15 @@ export interface PingMsg extends Base { t: 'ping' }
 export interface HelloMsg extends Base { t: 'hello'; key: string; name: string; guest?: string }
 export interface RosterEntry { id: string; name: string; role: 'player' | 'watch' }
 /** GM to everyone: who is at the table, and when the session started. */
-export interface RosterMsg extends Base { t: 'roster'; startedAt: number; gmName: string; people: RosterEntry[] }
+export interface RosterMsg extends Base {
+  t: 'roster'; startedAt: number; gmName: string; people: RosterEntry[];
+  /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
+  screen?: boolean;
+  /** The theme the GM set for everyone in this game; absent: each person's own. */
+  theme?: 'dark' | 'light';
+  /** The GM switched on big pictures for tiles whose camera is off. */
+  big?: boolean;
+}
 /** GM to one page: not let in (stale link), or removed from this session. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
 /** GM to everyone: the session is over. */
@@ -39,11 +47,22 @@ export interface EndMsg extends Base { t: 'end' }
  * To the GM only: a chat message, or a roll to make. "id" is the sender's own number for
  * it, so a message sent twice is shown once.
  */
-export interface SayMsg extends Base { t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean }
+export interface SayMsg extends Base {
+  t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
+  /** A picture: this announces it, its pieces follow as "part" messages with the same id. */
+  image?: ChatImage;
+}
+/**
+ * One piece of a picture, as base64 text. To the GM: a piece of the picture announced by
+ * "say" with this id. From the GM: a piece of the picture of the chat message with this id.
+ */
+export interface PartMsg extends Base { t: 'part'; id: string; i: number; n: number; data: string }
+/** To the GM only: "send me the picture of this chat message". */
+export interface GetMsg extends Base { t: 'get'; id: string }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -88,6 +107,9 @@ export function parse(data: unknown): Parsed {
       if (!good || typeof d.startedAt !== 'number' || typeof d.gmName !== 'string') {
         return { ok: false, reason: 'malformed' };
       }
+      if (typeof d.screen !== 'boolean') delete d.screen;
+      if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
+      if (d.big !== true) delete d.big;
       return { ok: true, msg: d as unknown as RosterMsg };
     }
     case 'denied':
@@ -96,12 +118,27 @@ export function parse(data: unknown): Parsed {
     case 'say': {
       const text = typeof d.text === 'string' && d.text.length > 0 && d.text.length <= MAX_TEXT;
       const roll = typeof d.roll === 'string' && d.roll.length > 0 && d.roll.length <= MAX_ROLL;
-      if (typeof d.id !== 'string' || d.id.length > 40 || text === roll) return { ok: false, reason: 'malformed' };
+      const image = d.image !== undefined;
+      if (image && !validImage(d.image)) return { ok: false, reason: 'malformed' };
+      // Exactly one of: a text, a roll, a picture.
+      if (typeof d.id !== 'string' || d.id.length > 40 || [text, roll, image].filter(Boolean).length !== 1) return { ok: false, reason: 'malformed' };
       if ((d.to !== undefined && typeof d.to !== 'string') || (d.blind !== undefined && typeof d.blind !== 'boolean')) {
         return { ok: false, reason: 'malformed' };
       }
       return { ok: true, msg: d as unknown as SayMsg };
     }
+    case 'part': {
+      const n = d.n;
+      const i = d.i;
+      const good = typeof d.id === 'string' && d.id.length <= 200
+        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= partsFor(4_000_000)
+        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
+        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
+      return good ? { ok: true, msg: d as unknown as PartMsg } : { ok: false, reason: 'malformed' };
+    }
+    case 'get':
+      if (typeof d.id !== 'string' || d.id.length > 200) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: d as unknown as GetMsg };
     case 'chat':
       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as ChatMsg };

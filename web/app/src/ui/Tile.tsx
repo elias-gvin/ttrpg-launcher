@@ -32,6 +32,10 @@ export interface TileProps {
   speakerId?: string;
   /** GM only: remove this person from the session. */
   onRemove?: () => void;
+  /** Talking right now: the tile gets a blue outline (GM, 2026-12-17). */
+  speaking?: boolean;
+  /** The GM's switch: with the camera off the picture fills most of the tile. */
+  big?: boolean;
 }
 
 export function Tile(p: TileProps) {
@@ -68,7 +72,9 @@ export function Tile(p: TileProps) {
 
   return (
     <div
-      className={'tile' + (p.link === 'recovering' ? ' recovering' : '')}
+      className={'tile' + (p.link === 'recovering' ? ' recovering' : '') + (p.speaking && p.mic ? ' speaking' : '')}
+      data-speaking={p.speaking && p.mic ? '1' : undefined}
+      data-big={p.big && !showVideo ? '1' : undefined}
       data-peer={p.id}
       data-me={p.me ? '1' : undefined}
       data-mic={p.mic ? '1' : '0'}
@@ -77,6 +83,7 @@ export function Tile(p: TileProps) {
     >
       {/* The element stays mounted with the camera off, because it also plays the sound. */}
       <video ref={video} autoPlay playsInline muted={p.me} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
+      {!showVideo && p.big && p.avatar && <img className="avatar-back" src={p.avatar} alt="" aria-hidden />}
       {!showVideo && <Avatar name={p.name} image={p.avatar} />}
       {p.link === 'recovering' && <div className="veil">reconnecting…</div>}
       <span className="nameplate">

@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MAX_TEXT, parseInput, type ChatItem } from '../state/chat';
 import type { Session } from '../state/session';
+import { usePanelWidth } from './Panel';
+import { choosePicture, preparePicture } from './picture';
 
 interface Props {
   session: Session;
@@ -23,11 +25,8 @@ const DICE_HELP = [
   ['3d6!', 'exploding dice'],
   ['4dF', 'Fudge dice'],
 ];
-const MIN_WIDTH = 260;
-const savedWidth = () => {
-  const n = Number(localStorage.getItem('table.chat.width'));
-  return n >= MIN_WIDTH ? n : 330;
-};
+/** One row of a suggestion list: what it shows and what it puts into the input. */
+interface Offer { code: string; what: string; insert: string }
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -44,7 +43,8 @@ export function Chat({ session, me, watch }: Props) {
   const [to, setTo] = useState('');
   const [note, setNote] = useState<string>();
   const [pick, setPick] = useState(0);
-  const [width, setWidth] = useState(savedWidth);
+  // The left edge can be dragged to make the panel wider or narrower; the width is kept per browser.
+  const { width, handle } = usePanelWidth('chat-resize');
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -74,53 +74,128 @@ export function Chat({ session, me, watch }: Props) {
 
   const can = session.canSay;
   const blind = /^\/br(\s|$)/i.test(text);
+  const rolling = /^\/(r|roll|br)(\s|$)/i.test(text);
 
-  // Typing "/" lists the commands; once a roll command is there, the dice notation.
+  // Typing "/" (or pressing the "/" button) lists the commands; once a roll command is
+  // there, the dice examples. Both lists work the same way (GM, 2026-12-17: "not
+  // intuitive otherwise"): arrows move, Enter, Tab or a click takes the row.
   const word = /^\/\S*$/.test(text) ? text.toLowerCase() : null;
-  const offers = word === null ? [] : COMMANDS(isGm).filter((c) => c.cmd.startsWith(word) || word === '/');
-  // Only until the first die is typed, so the list does not sit over the chat while writing.
-  const rolling = /^\/(r|roll|br)\s+$/i.test(text);
-  const choose = (cmd: string) => {
-    setText(cmd + ' ');
+  const rollCmd = /^\/(r|roll|br)\s+$/i.exec(text)?.[1].toLowerCase();
+  const offers: Offer[] = word !== null
+    ? COMMANDS(isGm).filter((c) => c.cmd.startsWith(word) || word === '/').map((c) => ({ code: c.example, what: c.what, insert: c.cmd + ' ' }))
+    // Only until the first die is typed, so the list does not sit over the chat while writing.
+    : rollCmd ? DICE_HELP.map(([d, what]) => ({ code: d, what, insert: `/${rollCmd} ${d}` })) : [];
+  const dice = word === null && offers.length > 0;
+  // The command list starts on its first row; the dice examples start with none, so
+  // that Enter still does what was typed.
+  const at = dice ? pick - 1 : Math.min(pick, offers.length - 1);
+  const choose = (o: Offer) => {
+    setText(o.insert);
     setPick(0);
     input.current?.focus();
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (offers.length === 0) return;
+    const rows = offers.length + (dice ? 1 : 0);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setPick((pick + (e.key === 'ArrowDown' ? 1 : offers.length - 1)) % offers.length);
-    } else if (e.key === 'Tab' || (e.key === 'Enter' && !offers.some((c) => c.cmd === word))) {
+      setPick((pick + (e.key === 'ArrowDown' ? 1 : rows - 1)) % rows);
+    } else if (e.key === 'Tab' || e.key === 'Enter') {
+      const exact = word !== null && offers.some((o) => o.insert.trim() === word);
+      if (at < 0 && e.key === 'Enter') return;
+      if (e.key === 'Enter' && exact) return;
       e.preventDefault();
-      choose(offers[Math.min(pick, offers.length - 1)].cmd);
+      choose(offers[Math.max(0, at)]);
     } else if (e.key === 'Escape') setText('');
   };
-
-  // The left edge can be dragged to make the chat wider or narrower; the width is kept per browser.
-  const startResize = (e: React.PointerEvent) => {
+  // A picture: from the paperclip, or pasted into the input. It goes to whoever "To" says.
+  const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const sendPicture = async (file: Blob | null) => {
+    if (!file || busy) return;
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const pic = await preparePicture(file);
+      if (!session.sayImage(pic.blob, pic.image, to || undefined)) setNote('Not sent: the GM is not connected right now.');
+      else atEnd.current = true;
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onPaste = (e: React.ClipboardEvent) => {
+    // Any pasted file: a picture is sent, another kind gets the note that says why not.
+    const files = [...e.clipboardData.files];
+    const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
+    if (!file) return;
     e.preventDefault();
-    const from = e.clientX;
-    const was = width;
-    let now = was;
-    const move = (ev: PointerEvent) => {
-      now = Math.round(Math.max(MIN_WIDTH, Math.min(window.innerWidth * 0.6, was + from - ev.clientX)));
-      setWidth(now);
+    void sendPicture(file);
+  };
+  // Dropping a picture anywhere on the chat panel sends it (GM, 2026-12-17). The whole
+  // panel is the target: small targets get missed.
+  const [dropping, setDropping] = useState(false);
+  const drags = useRef(0);
+  const hasFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    drags.current += 1;
+    setDropping(true);
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = can ? 'copy' : 'none';
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    drags.current = Math.max(0, drags.current - 1);
+    if (drags.current === 0) setDropping(false);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    drags.current = 0;
+    setDropping(false);
+    if (!can) return;
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) setNote('One picture at a time: only the first was taken.');
+    const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
+    if (file) void sendPicture(file);
+  };
+  // A file dropped beside the chat must not make the browser open it and leave the table.
+  useEffect(() => {
+    const stop = (e: DragEvent) => {
+      if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault();
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      document.body.classList.remove('resizing');
-      localStorage.setItem('table.chat.width', String(now));
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => {
+      window.removeEventListener('dragover', stop);
+      window.removeEventListener('drop', stop);
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    document.body.classList.add('resizing');
+  }, []);
+  const view = (itemId: string) => {
+    session.openMedia(itemId);
+    setViewing(itemId);
+  };
+  const viewed = viewing ? items.find((it) => it.id === viewing) : undefined;
+
+  /** The "/" button: open the command list, or close it again. */
+  const slash = () => {
+    setNote(undefined);
+    setPick(0);
+    setText(text.startsWith('/') ? '' : '/');
+    input.current?.focus();
   };
   const toName = people.find((p) => p.id === to)?.name;
 
   return (
-    <aside className="chat" data-chat={items.length} style={{ width }}>
-      <div className="chat-resize" data-act="chat-resize" title="Drag to resize · double-click for the usual width" onPointerDown={startResize} onDoubleClick={() => { setWidth(330); localStorage.removeItem('table.chat.width'); }} />
+    <aside className="chat" data-chat={items.length} data-dropping={dropping ? '1' : undefined} style={{ width }} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      {handle}
+      {dropping && <div className="chat-drop" data-chat-drop>{can ? <>🖼 Drop the picture to send it{toName ? ` to ${toName}` : ''}<span className="small">PNG, JPEG, WebP or GIF</span></> : 'Pictures cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
         <span className="dim small" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
@@ -134,21 +209,25 @@ export function Chat({ session, me, watch }: Props) {
         }}
       >
         {items.length === 0 && <div className="chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
-        {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} />)}
+        {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} />)}
       </div>
       {watch ? (
         <div className="chat-foot dim small">👁 Spectators can read the chat, not write in it.</div>
       ) : (
         <form className="chat-foot" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          {/* A blind roll is for the GM's eyes whatever "To" says; say so instead of
-              silently ignoring the choice (GM, 2026-12-17: "it's not obvious"). */}
-          {blind && (
-            <div className="chat-to blind" data-chat-blind>
+          {/* A roll never follows "To" (GM, 2026-12-17): say where it goes instead of
+              silently ignoring the choice ("otherwise it is not obvious"). */}
+          {rolling && (
+            <div className={'chat-to ' + (blind ? 'blind' : 'open')} {...(blind ? { 'data-chat-blind': '' } : { 'data-chat-open-roll': '' })}>
               <span className="dim small">To</span>
-              <span className="chat-blind">🔒 {isGm ? 'Secret roll: only you see the result' : 'Blind roll: only the GM sees the result'}</span>
+              <span className="chat-blind">
+                {!blind ? '🎲 Everyone sees this roll'
+                  : isGm ? '🔒 Secret roll: the others see only that you rolled'
+                    : '🔒 Everyone sees that you rolled; only the GM sees the result'}
+              </span>
             </div>
           )}
-          <label className="chat-to" hidden={blind}>
+          <label className="chat-to" hidden={rolling}>
             <span className="dim small">To</span>
             <select data-chat-to value={to} onChange={(e) => setTo(e.target.value)} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
@@ -157,29 +236,28 @@ export function Chat({ session, me, watch }: Props) {
           </label>
           <div className="chat-row">
             {offers.length > 0 && can && (
-              <div className="chat-offers" data-chat-offers role="listbox">
-                {offers.map((c, i) => (
-                  <button type="button" key={c.cmd} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); choose(c.cmd); }}>
-                    <code>{c.example}</code><span>{c.what}</span>
+              <div className={'chat-offers' + (dice ? ' dice' : '')} {...(dice ? { 'data-chat-dice': '' } : { 'data-chat-offers': '' })} role="listbox">
+                {offers.map((o, i) => (
+                  <button type="button" key={o.code} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
+                    <code>{o.code}</code><span>{o.what}</span>
                   </button>
                 ))}
-                <div className="dim small">↑ ↓ to choose · Tab or Enter to take it</div>
+                <div className="dim small">
+                  ↑ ↓ to choose · Enter or Tab to take it{dice && <> · add and multiply as you like: <code>(2d6+3)*2</code></>}
+                </div>
               </div>
             )}
-            {rolling && can && (
-              <div className="chat-offers dice" data-chat-dice>
-                {DICE_HELP.map(([d, what]) => <div key={d}><code>{d}</code><span>{what}</span></div>)}
-                <div className="dim small">Add and multiply as you like: <code>(2d6+3)*2</code></div>
-              </div>
-            )}
+            <button type="button" className={'chat-tool' + (text.startsWith('/') ? ' on' : '')} data-act="chat-slash" disabled={!can} title="Commands: dice rolls" aria-label="Show the commands" onClick={slash}>/</button>
+            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!can || busy} title="Send a picture: PNG, JPEG, WebP or GIF. You can also paste or drag one in. Other files are not supported yet." aria-label="Send a picture" onClick={() => void choosePicture().then(sendPicture)}>📎</button>
             <input
               ref={input}
               onKeyDown={onKey}
+              onPaste={onPaste}
               data-chat-input
               value={text}
               maxLength={MAX_TEXT}
               disabled={!can}
-              placeholder={!can ? 'The chat works when the GM is connected' : toName && !blind ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
+              placeholder={!can ? 'The chat works when the GM is connected' : toName && !rolling ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"
@@ -188,14 +266,37 @@ export function Chat({ session, me, watch }: Props) {
           </div>
           {note
             ? <div className="chat-note" data-chat-note>{note}</div>
-            : <div className="dim small">Type <code>/</code> for dice rolls.</div>}
+            : <div className="dim small">{busy ? 'Sending the picture…' : <>Type <code>/</code> for dice rolls.</>}</div>}
         </form>
       )}
+      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => setViewing(null)} />}
     </aside>
   );
 }
 
-function Item({ it, me, gmId, onReveal }: { it: ChatItem; me: string; gmId?: string; onReveal?: () => void }) {
+/** A chat picture at full size, over the table. A click or Esc closes it. */
+function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { state: string; url?: string }; onRetry: () => void; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const ready = media?.state === 'ready' && media.url;
+  return (
+    <div className="overlay lightbox" data-lightbox={media?.state ?? 'loading'} onClick={onClose}>
+      <img src={ready ? media.url : it.image!.thumb} className={ready ? '' : 'loading'} alt={`Picture from ${it.name}`} style={{ aspectRatio: `${it.image!.w} / ${it.image!.h}` }} />
+      <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
+        <span>{it.name} · {time(it.at)}</span>
+        {!ready && media?.state !== 'failed' && <span className="dim">Loading the full picture…</span>}
+        {media?.state === 'failed' && <span>The picture could not be fetched. <button className="quiet" onClick={onRetry}>Try again</button></span>}
+        {ready && <a className="quiet" href={media.url} download={it.image!.file ?? 'picture'}>Save</a>}
+        <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
+      </div>
+    </div>
+  );
+}
+
+function Item({ it, me, gmId, onReveal, onView }: { it: ChatItem; me: string; gmId?: string; onReveal?: () => void; onView?: () => void }) {
   if (it.error) return <div className="chat-item error" data-chat-item="error">{it.text}</div>;
   const mine = it.from === me;
   const who = mine ? 'You' : it.name;
@@ -209,6 +310,16 @@ function Item({ it, me, gmId, onReveal }: { it: ChatItem; me: string; gmId?: str
       <b>{who}</b>{lock}<span className="grow" /><span className="faint">{time(it.at)}</span>
     </div>
   );
+  if (it.image) {
+    return (
+      <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="image" data-from={it.name}>
+        {head}
+        <button type="button" className="chat-img" data-act="chat-img" title="Open full size" onClick={onView}>
+          <img src={it.image.thumb} alt={`Picture from ${it.name}`} style={{ aspectRatio: `${it.image.w} / ${it.image.h}` }} />
+        </button>
+      </div>
+    );
+  }
   const roll = it.roll;
   if (!roll) {
     return (

@@ -279,6 +279,30 @@ export class Store {
     });
   }
 
+  // --- chat pictures: games/<id>/media/<file> ---
+
+  /** Keeps a picture from the chat as a plain file next to the logs (DEV-PLAN, M4). */
+  async saveMedia(gameId: string, file: string, blob: Blob): Promise<void> {
+    if (this.readOnly) return;
+    await this.inTurn(async () => {
+      const games = await this.root.getDirectoryHandle('games');
+      const dir = await (await games.getDirectoryHandle(gameId)).getDirectoryHandle('media', { create: true });
+      const w = await (await dir.getFileHandle(file, { create: true })).createWritable();
+      await w.write(blob);
+      await w.close();
+    });
+  }
+
+  async loadMedia(gameId: string, file: string): Promise<Blob | null> {
+    try {
+      const games = await this.root.getDirectoryHandle('games');
+      const dir = await (await games.getDirectoryHandle(gameId)).getDirectoryHandle('media');
+      return await (await dir.getFileHandle(file)).getFile();
+    } catch {
+      return null;
+    }
+  }
+
   /** The text of a session's log, or '' when there is none. */
   async readLog(gameId: string, file: string): Promise<string> {
     await this.flushLogs();

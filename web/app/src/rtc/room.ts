@@ -55,7 +55,17 @@ export class Room {
   /** Called every two seconds while joined. */
   onTick: () => void = () => undefined;
 
+  /** A screen share received from someone else (the GM), while it runs. */
+  screen: MediaStream | null = null;
+  /** This page's own screen share, while it runs. */
+  localScreen: MediaStream | null = null;
+
   private sdk: SDK | null = null;
+  /** The SDK sends one stream per object (M0, item 3), so the screen share has its own. */
+  private screenSdk: SDK | null = null;
+  private screenWanted: string | null = null;
+  private screenUuid: string | null = null;
+  private screenTried = 0;
   private local: MediaStream | null = null;
   private media = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
@@ -90,6 +100,10 @@ export class Room {
     this.send(this.mediaMsg());
   }
 
+  /**
+   * Swap what is sent. The old track is stopped (the SDK does that itself, always), so a
+   * caller that still needs the device must keep a clone of the track.
+   */
   async replaceTrack(oldTrack: MediaStreamTrack | undefined, newTrack: MediaStreamTrack): Promise<void> {
     if (!this.sdk || !this.local) return;
     if (oldTrack) {
@@ -102,7 +116,81 @@ export class Room {
     this.local.addTrack(newTrack);
   }
 
+  // --- screen share ---
+
+  /** The stream ID a person's screen share goes out under. */
+  static screenId(personId: string): string {
+    return `${personId}_screen`;
+  }
+
+  /** Send a screen (or tab, or window) to the room as a second stream of this page. */
+  async shareScreen(stream: MediaStream): Promise<void> {
+    await this.stopScreen();
+    const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
+    this.screenSdk = sdk;
+    this.localScreen = stream;
+    this.onChange();
+    try {
+      await sdk.connect();
+      await sdk.joinRoom({ room: this.opts.room });
+      await sdk.publish(stream, { streamID: Room.screenId(this.opts.id), label: `${this.opts.name} (screen)` });
+    } catch (err) {
+      if (this.screenSdk === sdk) await this.stopScreen();
+      throw err;
+    }
+  }
+
+  async stopScreen(): Promise<void> {
+    const sdk = this.screenSdk;
+    const stream = this.localScreen;
+    if (!sdk && !stream) return;
+    this.screenSdk = null;
+    this.localScreen = null;
+    stream?.getTracks().forEach((t) => t.stop());
+    this.onChange();
+    await sdk?.disconnect().catch(() => undefined);
+  }
+
+  /**
+   * Fetch this person's screen share, or stop fetching (null). Safe to call again and
+   * again with the same answer: it only acts on a change, and tries again when a share
+   * that should be there has not arrived after a few seconds.
+   */
+  watchScreen(personId: string | null): void {
+    const sdk = this.sdk;
+    const id = personId ? Room.screenId(personId) : null;
+    if (!sdk) return;
+    if (id !== this.screenWanted) {
+      if (this.screenWanted) this.dropScreen(true);
+      this.screenWanted = id;
+      this.screenTried = 0;
+    }
+    if (!id || this.screen || Date.now() - this.screenTried < 6000) return;
+    if (this.screenTried) {
+      try { sdk.stopViewing(id); } catch { /* was not viewing */ }
+    }
+    this.screenTried = Date.now();
+    // A failure is tried again by the next call.
+    void sdk.view(id, { audio: true, video: true }).catch(() => undefined);
+  }
+
+  private dropScreen(stop: boolean): void {
+    const id = this.screenWanted;
+    if (stop && id) {
+      try { this.sdk?.stopViewing(id); } catch { /* already gone */ }
+    }
+    this.screenUuid = null;
+    this.screenTried = 0;
+    if (this.screen) {
+      this.screen = null;
+      this.onChange();
+    }
+  }
+
   async leave(): Promise<void> {
+    void this.stopScreen();
+    this.screenWanted = null;
+    this.screen = null;
     window.removeEventListener('pagehide', this.onPageHide);
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
@@ -222,7 +310,15 @@ export class Room {
         void this.view(typeof item === 'string' ? item : (item as { streamID?: string }).streamID);
       }
     });
-    on<{ streamID?: string; uuid?: string }>('videoaddedtoroom', (d) => void this.view(d.streamID, d.uuid));
+    on<{ streamID?: string; uuid?: string }>('videoaddedtoroom', (d) => {
+      if (d.streamID && d.streamID === this.screenWanted && !this.screen) {
+        // The share we were told about has just appeared: fetch it now, not at the next retry.
+        this.screenTried = 0;
+        this.watchScreen(this.screenWanted.slice(0, -'_screen'.length));
+        return;
+      }
+      void this.view(d.streamID, d.uuid);
+    });
 
     on<{ streamID: string | null; uuid: string; info: { label?: string } }>('peerInfo', (d) => {
       if (!d.streamID || !this.isPerson(d.streamID)) return;
@@ -233,6 +329,13 @@ export class Room {
     });
 
     on<{ track: MediaStreamTrack; streamID: string | null; uuid: string }>('track', (d) => {
+      if (d.streamID && d.streamID === this.screenWanted) {
+        const keep = (this.screen?.getTracks() ?? []).filter((t) => t.kind !== d.track.kind && t.readyState === 'live');
+        this.screen = new MediaStream([...keep, d.track]);
+        this.screenUuid = d.uuid;
+        this.onChange();
+        return;
+      }
       if (!d.streamID || !this.isPerson(d.streamID)) return;
       const p = this.peer(d.streamID);
       p.uuid = d.uuid;
@@ -283,6 +386,7 @@ export class Room {
     // The SDK gave up on a connection (or got its own bye).
     on<{ uuid: string; type?: string }>('peerDisconnected', (d) => {
       if (d.type === 'publisher') return; // someone stopped watching us; not a person leaving
+      if (d.uuid === this.screenUuid) return this.dropScreen(false);
       for (const p of [...this.peers.values()]) if (p.uuid === d.uuid) this.drop(p.id);
     });
     on<{ streamID?: string; type?: string }>('connectionRecovering', (d) => {

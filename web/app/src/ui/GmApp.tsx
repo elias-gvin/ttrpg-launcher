@@ -96,6 +96,10 @@ export function GmApp() {
     log: (startedAt, event) => {
       if (live && store) store.log(live.gameId, logName(startedAt), event);
     },
+    saveMedia: async (file, blob) => {
+      if (live && store) await store.saveMedia(live.gameId, file, blob);
+    },
+    loadMedia: async (file) => (live && store ? store.loadMedia(live.gameId, file) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 
@@ -186,7 +190,7 @@ export function GmApp() {
         <div style={{ display: view === 'table' ? 'contents' : 'none' }}>
           {live.joined ? (
             <Table
-              link={gmLink(liveGame, opened.store.gmName)}
+              link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake }}
               id={liveGame.gmId}
               joined={live.joined}
               gm={gmSide}
@@ -194,6 +198,7 @@ export function GmApp() {
               onSession={setSession}
               startedAt={live.startedAt}
               history={live.history}
+              onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={sessionOver}
             />
           ) : (

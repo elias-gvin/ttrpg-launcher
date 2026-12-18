@@ -131,6 +131,8 @@ export function GameSettings(p: Props) {
             <Start game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} otherLive={otherLive} onSave={p.onSave} onStart={p.onOpenTable} onEnd={p.onEndSession} />
             <Players game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
             <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
+            <Look game={game} readOnly={readOnly} onSave={p.onSave} />
+            <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
           </>
         )}
@@ -372,6 +374,59 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
           );
         })}
       </div>
+    </section>
+  );
+}
+
+/**
+ * The theme for everyone at this table (GM, 2026-12-17, OPEN-QUESTIONS 64). Left alone,
+ * each person keeps the theme of their own device. A custom theme is not built yet; it
+ * will be one more entry here.
+ */
+function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  return (
+    <section className="rowbox" data-section="theme">
+      <span className="label">🎨 THEME</span>
+      <span className="faint small grow">
+        {p.game.theme
+          ? `Everyone at this table sees the ${p.game.theme} theme; their own switch is greyed out while they are here.`
+          : 'Each person uses the theme of their own device. You can set one theme for everyone at this table.'}
+      </span>
+      <label className="inline small">For everyone
+        <select
+          data-game-theme
+          value={p.game.theme ?? ''}
+          disabled={p.readOnly}
+          onChange={(e) => void p.onSave({ ...p.game, theme: e.target.value === 'dark' || e.target.value === 'light' ? e.target.value : undefined })}
+        >
+          <option value="">Each person's own</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </label>
+    </section>
+  );
+}
+
+/**
+ * Switches for things that are being tried and not decided yet (GM, 2026-12-17). Each is
+ * a setting of the game and reaches every page, so the whole table looks the same. This
+ * is also where the per-game on/off switches for features go (OPEN-QUESTIONS 78).
+ */
+function Trying(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  return (
+    <section className="rowbox" data-section="trying">
+      <span className="label">🧪 BEING TRIED</span>
+      <label className="inline small grow">
+        <input
+          type="checkbox"
+          data-game-big-avatars
+          checked={!!p.game.bigAvatars}
+          disabled={p.readOnly}
+          onChange={(e) => void p.onSave({ ...p.game, bigAvatars: e.target.checked || undefined })}
+        />
+        <span>Big pictures when the camera is off<span className="faint"> · a person's picture fills most of their tile instead of a small circle. For everyone at this table; may change or go.</span></span>
+      </label>
     </section>
   );
 }

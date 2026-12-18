@@ -1,0 +1,433 @@
+// Automated check of M4: screen share, the layout and the settings panel.
+// Needs the built site on http://127.0.0.1:5173 (npm run build && npm run preview)
+// and a Chromium or Chrome on this machine.
+//
+//   node test/share.mjs
+//   CHROME=/path/to/chromium node test/share.mjs
+//   node test/share.mjs --show        with visible windows
+//
+// The GM page uses "store=test": a private folder inside the browser instead of a real
+// folder, because a script cannot click through the browser's folder dialog.
+
+import puppeteer from 'puppeteer-core';
+import { existsSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf('--' + name);
+  return i < 0 ? dflt : process.argv[i + 1] ?? true;
+};
+const SHOW = process.argv.includes('--show');
+const BASE = arg('url', 'http://127.0.0.1:5173/');
+const GAME = 'Auto game ' + Math.random().toString(36).slice(2, 6);
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  for (const name of ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'brave']) {
+    try {
+      const p = execSync('command -v ' + name, { encoding: 'utf8' }).trim();
+      if (p && existsSync(p)) return p;
+    } catch { /* try the next name */ }
+  }
+  throw new Error('No Chromium or Chrome found. Set CHROME=/path/to/browser');
+}
+
+// A 1x1 JPEG, standing in for a picture someone chose.
+const PICTURE = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, fn, timeoutMs = 45000, stepMs = 200) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try { if (await fn()) return Date.now() - t0; } catch { /* not yet */ }
+    await sleep(stepMs);
+  }
+  throw new Error('timed out: ' + what);
+}
+
+const outcome = [];
+let stop = false;
+async function check(title, fn, { needed = false } = {}) {
+  if (stop) return;
+  try {
+    const note = await fn();
+    outcome.push(true);
+    console.log(`PASS  ${title}${note ? '  (' + note + ')' : ''}`);
+  } catch (e) {
+    outcome.push(false);
+    console.log(`FAIL  ${title}  -> ${e.message}`);
+    if (needed) { stop = true; console.log('STOPPED: the other checks need this one'); }
+  }
+}
+
+const browser = await puppeteer.launch({
+  executablePath: findChrome(),
+  headless: !SHOW,
+  args: [
+    '--autoplay-policy=no-user-gesture-required',
+    '--use-fake-ui-for-media-stream',
+    '--no-first-run',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    ...(process.env.NO_SANDBOX ? ['--no-sandbox'] : []),
+  ],
+});
+
+const errors = [];
+const contexts = [];
+/** A page in its own browser profile, like a separate person. */
+async function open(label, url, own = true, prefs = null, tab = null) {
+  const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
+  if (own) contexts.push(ctx);
+  const page = await ctx.newPage();
+  // What this "person" chose earlier in their browser, for example a picture.
+  if (prefs) await page.evaluateOnNewDocument((p) => localStorage.setItem('table.prefs.v1', JSON.stringify(p)), prefs);
+  // What a guest chose earlier in this tab: a shared link keeps it only in sessionStorage.
+  if (tab) await page.evaluateOnNewDocument((t) => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (!h.get('guest')) return;
+    const key = `table.guest.${h.get('room')}.${h.get('guest')}`;
+    sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(key) ?? '{}'), ...t }));
+  }, tab);
+  page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
+  await page.goto(url);
+  return page;
+}
+const click = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) throw new Error('no element ' + s);
+  el.click();
+}, sel);
+/** Types into a React input without needing the tab to be in front. */
+const fill = (page, sel, value) => page.evaluate((s, v) => {
+  const el = document.querySelector(s);
+  if (!el) throw new Error('no element ' + s);
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}, sel, value);
+const submit = (page, sel) => page.evaluate((s) => document.querySelector(s).closest('form').requestSubmit(), sel);
+const has = (page, sel) => page.evaluate((s) => !!document.querySelector(s), sel);
+const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? '', sel);
+const attr = (page, sel, name) => page.evaluate((s, n) => document.querySelector(s)?.getAttribute(n) ?? null, sel, name);
+const tiles = (page) => page.evaluate(() =>
+  [...document.querySelectorAll('.tile:not([data-me])')].map((t) => ({
+    name: t.querySelector('.nameplate')?.textContent ?? '',
+    playing: (() => { const v = t.querySelector('video'); return !!v && v.videoWidth > 0 && !v.paused; })(),
+  })));
+const sees = async (page, name, playing = true) => (await tiles(page)).some((t) => t.name.includes(name) && (!playing || t.playing));
+const phase = (page) => attr(page, '.table', 'data-phase');
+const left = (page) => attr(page, '[data-left]', 'data-left');
+const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
+const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
+const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
+const showTable = () => click(gm, '[data-act=start-session]');
+
+
+const view = (page) => page.setViewport({ width: 1280, height: 760 });
+/** The shared screen as a page shows it: big or as a tile, and whether its picture moves. */
+const share = (page) => page.evaluate(() => {
+  const el = document.querySelector('[data-share-view]');
+  if (!el) return null;
+  const v = el.querySelector('video');
+  return { kind: el.dataset.shareView, playing: !!v && v.videoWidth > 0 && !v.paused, w: el.clientWidth, h: el.clientHeight };
+});
+const layoutOf = (page) => attr(page, '[data-layout]', 'data-layout');
+/** Every face and the share lie fully inside the stage. */
+const allInside = (page) => page.evaluate(() => {
+  const box = document.querySelector('[data-layout]').getBoundingClientRect();
+  const parts = [...document.querySelectorAll('[data-layout] .tile, [data-layout] .share')];
+  const out = parts.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width < 40 || r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
+  });
+  return { parts: parts.length, outside: out.length };
+});
+const openSettings = async (page) => {
+  if ((await attr(page, '[data-act=settings-toggle]', 'aria-pressed')) !== 'true') await click(page, '[data-act=settings-toggle]');
+  await until('the settings panel', () => has(page, '[data-settings]'), 5000);
+};
+const themeOf = (page) => page.evaluate(() => document.documentElement.dataset.theme);
+// The app collects log lines for 300 ms before it writes them (store.ts log), so wait for that first.
+const logText = () => sleep(800).then(() => gm.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  let out = '';
+  async function walk(dir) {
+    for await (const [name, h] of dir) {
+      if (h.kind === 'directory') await walk(h);
+      else if (name.endsWith('.jsonl')) out += await (await h.getFile()).text();
+    }
+  }
+  await walk(root);
+  return out;
+}));
+
+let gm, ann, bob, eye, gus;
+let guestUrl, watchUrl;
+try {
+  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
+  await view(gm);
+
+  await check('a table with the GM, two players and a spectator', async () => {
+    await until('the new game form', () => has(gm, '[data-section=new-game] input'));
+    await fill(gm, '[data-section=new-game] input', GAME);
+    await submit(gm, '[data-section=new-game] input');
+    await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
+    for (const name of ['Ann', 'Bob']) {
+      await fill(gm, '[data-section=players] form input', name);
+      await submit(gm, '[data-section=players] form input');
+      await until(name + ' in the list', () => has(gm, `[data-player="${name}"]`));
+    }
+    const annLink = await playerLinkOf('Ann');
+    const bobLink = await playerLinkOf('Bob');
+    guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
+    watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
+    await showTable();
+    await until('the GM at the table', async () => (await phase(gm)) === 'in', 30000);
+    ann = await open('ann', test(annLink));
+    bob = await open('bob', test(bobLink));
+    eye = await open('eye', test(watchUrl, '&name=Eye'));
+    for (const p of [ann, bob, eye]) await view(p);
+    for (const p of [ann, bob, eye]) await until('a page is let in', async () => (await phase(p)) === 'in');
+    await until('Ann sees the GM and Bob', async () => (await tiles(ann)).filter((t) => t.playing).length === 2, 30000);
+  }, { needed: true });
+
+  await check('without a share the faces are a grid that fits the space, also when the chat is dragged wide', async () => {
+    if ((await layoutOf(ann)) !== 'grid') throw new Error('layout is ' + (await layoutOf(ann)));
+    const a = await allInside(ann);
+    if (a.parts !== 3 || a.outside) throw new Error(JSON.stringify(a));
+    const before = await ann.evaluate(() => document.querySelector('.tile').clientWidth);
+    const box = await (await ann.$('[data-act=chat-resize]')).boundingBox();
+    await ann.bringToFront();
+    await ann.mouse.move(box.x + 4, 300);
+    await ann.mouse.down();
+    await ann.mouse.move(box.x - 296, 300, { steps: 5 });
+    await ann.mouse.up();
+    await sleep(400);
+    const b = await allInside(ann);
+    const after = await ann.evaluate(() => document.querySelector('.tile').clientWidth);
+    if (b.outside) throw new Error('a face is cut off after widening the chat');
+    if (!(after < before)) throw new Error(`tiles did not shrink: ${before} -> ${after}`);
+    await ann.evaluate(() => document.querySelector('[data-act=chat-resize]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    return `tile ${before}px -> ${after}px`;
+  });
+
+  await check('only the GM has the share button', async () => {
+    if (!(await has(gm, '[data-act=share]'))) throw new Error('the GM has no share button');
+    for (const p of [ann, eye]) if (await has(p, '[data-act=share]')) throw new Error('someone else has a share button');
+  });
+
+  await check('the GM shares: players and the spectator see the screen big, with the faces beside it', async () => {
+    await click(gm, '[data-act=share]');
+    await until('the GM sees their own share', async () => (await share(gm))?.playing, 20000);
+    let ms = 0;
+    for (const p of [ann, bob, eye]) ms = Math.max(ms, await until('the share arrives', async () => (await share(p))?.playing, 30000));
+    for (const p of [ann, bob, eye]) {
+      const s = await share(p);
+      if (s.kind !== 'big') throw new Error('the share is shown as ' + s.kind);
+      // Auto puts the faces at the side or on top, whichever leaves the share larger here.
+      if (!['side', 'top'].includes(await layoutOf(p))) throw new Error('layout is ' + (await layoutOf(p)));
+      const inside = await allInside(p);
+      if (inside.outside) throw new Error('something is cut off: ' + JSON.stringify(inside));
+      if (s.w < 700) throw new Error('the share is small: ' + s.w + 'px');
+    }
+    if ((await attr(gm, '[data-act=share]', 'aria-pressed')) !== 'true') throw new Error('the button does not show that sharing is on');
+    return `within ${ms} ms`;
+  }, { needed: true });
+
+  await check('faces stay live and visible during the share', async () => {
+    const t = await tiles(ann);
+    if (t.filter((x) => x.playing).length !== 2) throw new Error(JSON.stringify(t));
+  });
+
+  await check('someone who joins during the share gets it at once', async () => {
+    gus = await open('gus', test(guestUrl, '&name=Gus'));
+    await view(gus);
+    await until('Gus is let in', async () => (await phase(gus)) === 'in');
+    const ms = await until('Gus sees the share', async () => (await share(gus))?.playing, 30000);
+    return `within ${ms} ms`;
+  });
+
+  await check('layout setting: faces on top, at the side, or the share as one tile; kept after a reload', async () => {
+    const bobBefore = await layoutOf(bob);
+    await openSettings(ann);
+    await click(ann, '[data-layout-pick=top]');
+    await until('faces on top', async () => (await layoutOf(ann)) === 'top', 5000);
+    const s = await ann.evaluate(() => {
+      const f = document.querySelector('.faces').getBoundingClientRect();
+      const sh = document.querySelector('[data-share-view]').getBoundingClientRect();
+      return f.bottom <= sh.top + 1;
+    });
+    if (!s) throw new Error('the faces are not above the share');
+    if ((await allInside(ann)).outside) throw new Error('cut off in "top"');
+    await click(ann, '[data-layout-pick=grid]');
+    await until('the share as a tile', async () => (await share(ann))?.kind === 'tile', 5000);
+    await until('the tile plays', async () => (await share(ann))?.playing, 10000);
+    if ((await allInside(ann)).outside) throw new Error('cut off in "grid"');
+    await ann.reload();
+    await until('Ann is back', async () => (await phase(ann)) === 'in', 40000);
+    await until('still the grid', async () => (await share(ann))?.kind === 'tile' && (await share(ann))?.playing, 30000);
+    await openSettings(ann);
+    await click(ann, '[data-layout-pick=auto]');
+    await until('auto again', async () => (await share(ann))?.kind === 'big', 5000);
+    // Bob's page was not touched by Ann's choice.
+    if ((await layoutOf(bob)) !== bobBefore) throw new Error("Ann's choice changed Bob's layout");
+  });
+
+  await check('the GM stops sharing: the screen goes away for everyone and the grid is back', async () => {
+    await click(gm, '[data-act=share]');
+    let ms = 0;
+    for (const p of [gm, ann, bob, eye, gus]) ms = Math.max(ms, await until('the share is gone', async () => (await share(p)) === null, 15000));
+    for (const p of [ann, eye]) if ((await layoutOf(p)) !== 'grid') throw new Error('layout is ' + (await layoutOf(p)));
+    const log = await logText();
+    const lines = log.split('\n').filter((l) => l.includes('"type":"share"'));
+    if (lines.length !== 2) throw new Error('share lines in the log: ' + lines.length);
+    return `within ${ms} ms`;
+  });
+
+  await check('a second share works after the first', async () => {
+    await click(gm, '[data-act=share]');
+    for (const p of [ann, eye]) await until('the share arrives again', async () => (await share(p))?.playing, 30000);
+    await click(gm, '[data-act=share]');
+    for (const p of [ann, eye]) await until('gone again', async () => (await share(p)) === null, 15000);
+  });
+
+  await check('settings panel: the same groups for a player and the GM; a spectator gets sound, layout and look only', async () => {
+    const sections = (page) => page.evaluate(() => [...document.querySelectorAll('[data-set]')].map((e) => e.dataset.set).join(','));
+    for (const p of [ann, gm]) {
+      await openSettings(p);
+      const s = await sections(p);
+      if (s !== 'you,mic,cam,sound,layout,look') throw new Error('sections: ' + s);
+    }
+    await openSettings(eye);
+    const s = await sections(eye);
+    if (s !== 'sound,layout,look') throw new Error('spectator sections: ' + s);
+    // One panel at a time: the chat icon swaps the panel, the lit icon closes it.
+    await click(ann, '[data-act=chat-toggle]');
+    if (!(await has(ann, '[data-chat]')) || (await has(ann, '[data-settings]'))) throw new Error('the chat did not replace the settings');
+    await click(ann, '[data-act=chat-toggle]');
+    if ((await has(ann, '[data-chat]')) || (await has(ann, '[data-settings]'))) throw new Error('the panel did not close');
+  });
+
+  await check('a player changes their name in Settings: everyone sees it at once, and it is kept', async () => {
+    await openSettings(ann);
+    await fill(ann, '[data-set-name]', 'Annika');
+    await ann.evaluate(() => document.querySelector('[data-set-name]').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    for (const p of [gm, bob, eye]) await until('the new name on the tile', () => sees(p, 'Annika', false), 10000);
+    await showSettings();
+    await until('the new name in the player list', () => has(gm, '[data-player="Annika"]'), 10000);
+    await click(gm, '[data-act=go-table]');
+    await ann.reload();
+    await until('Ann is back', async () => (await phase(ann)) === 'in', 40000);
+    await until('still Annika', () => sees(bob, 'Annika', false), 20000);
+  });
+
+  await check('the GM changes their name in Settings: players see it, and Game settings shows the same', async () => {
+    await openSettings(gm);
+    await fill(gm, '[data-set-name]', 'Morgana');
+    await gm.evaluate(() => document.querySelector('[data-set-name]').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    for (const p of [ann, bob]) await until('the GM under the new name', () => sees(p, 'Morgana', false), 10000);
+    await showSettings();
+    await until('the name in Game settings', async () => (await gm.evaluate(() => document.querySelector('.gm-name')?.value)) === 'Morgana', 5000);
+    await click(gm, '[data-act=go-table]');
+  });
+
+  await check('microphone: sensitivity by hand and voice cleanup switch without losing the sound', async () => {
+    const hears = () => gm.evaluate(() => {
+      const t = [...document.querySelectorAll('.tile:not([data-me])')].find((x) => x.querySelector('.nameplate')?.textContent.includes('Bob'));
+      const a = t?.querySelector('video')?.srcObject?.getAudioTracks()[0];
+      return !!a && a.readyState === 'live' && !a.muted;
+    });
+    await until('the GM hears Bob', hears, 15000);
+    /** The loudest moment of Bob's sound on the GM's page over three seconds. */
+    const loud = () => gm.evaluate(async () => {
+      const t = [...document.querySelectorAll('.tile:not([data-me])')].find((x) => x.querySelector('.nameplate')?.textContent.includes('Bob'));
+      const a = t?.querySelector('video')?.srcObject?.getAudioTracks()[0];
+      if (!a) return 0;
+      const ctx = new AudioContext();
+      await ctx.resume().catch(() => undefined);
+      const an = ctx.createAnalyser();
+      an.fftSize = 2048;
+      ctx.createMediaStreamSource(new MediaStream([a])).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let peak = 0;
+      const end = Date.now() + 3000;
+      while (Date.now() < end) {
+        an.getFloatTimeDomainData(buf);
+        for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      await ctx.close();
+      return peak;
+    });
+    const before = await loud();
+    await openSettings(bob);
+    await bob.bringToFront();
+    await bob.select('[data-set-gate]', 'hand');
+    await until('the threshold handle', () => has(bob, '.gate-mark'), 5000);
+    await sleep(2500);
+    if (await has(bob, '.banner.bad')) throw new Error('an error on Bob\'s page: ' + (await text(bob, '.banner.bad')));
+    if (!(await hears())) throw new Error('the GM lost Bob\'s sound with the threshold on');
+    // A live track is not enough (2026-12-17: the gate once sent silence): measure the sound itself.
+    if (before > 0.004) {
+      await fill(bob, '[data-set-gate-level]', '80');
+      await sleep(1200);
+      const shut = await loud();
+      if (shut > before * 0.25) throw new Error(`threshold at the top, but Bob is still heard (${shut.toFixed(4)} against ${before.toFixed(4)})`);
+      await fill(bob, '[data-set-gate-level]', '1');
+      await sleep(800);
+      const open = await loud();
+      if (open < before * 0.4) throw new Error(`threshold at the bottom, but Bob is silent (${open.toFixed(4)} against ${before.toFixed(4)})`);
+    } else {
+      console.log(`      (the test microphone is too quiet to measure: ${before.toFixed(4)})`);
+    }
+    await bob.select('[data-set-gate]', 'auto');
+    await sleep(1500);
+    if (!(await hears())) throw new Error('the GM lost Bob\'s sound after going back to auto');
+    if (before > 0.004) {
+      const back = await loud();
+      if (back < before * 0.4) throw new Error(`back on auto, but Bob is silent (${back.toFixed(4)} against ${before.toFixed(4)})`);
+    }
+    if (await has(bob, '.banner.bad')) throw new Error('an error on Bob\'s page: ' + (await text(bob, '.banner.bad')));
+    if (!(await has(bob, '[data-set-cleanup]'))) throw new Error('no voice cleanup switch');
+  });
+
+  await check('theme: a person chooses their own; the GM can set one for everyone, which greys the choice out', async () => {
+    await openSettings(ann);
+    await click(ann, '[data-theme-pick=dark]');
+    if ((await themeOf(ann)) !== 'dark') throw new Error('dark was not applied');
+    await click(ann, '[data-theme-pick=light]');
+    if ((await themeOf(ann)) !== 'light') throw new Error('light was not applied');
+    await click(ann, '[data-theme-pick=dark]');
+    await showSettings();
+    await fill(gm, '[data-game-theme]', 'light');
+    for (const p of [ann, bob, eye, gm]) await until('light for everyone', async () => (await themeOf(p)) === 'light', 10000);
+    if (!(await disabled(ann, '[data-theme-pick=dark]'))) throw new Error('the player can still switch');
+    if (!(await has(ann, '[data-theme-enforced]'))) throw new Error('no note that the GM set the theme');
+    await fill(gm, '[data-game-theme]', '');
+    await until("Ann's own theme is back", async () => (await themeOf(ann)) === 'dark', 10000);
+    if (await disabled(ann, '[data-theme-pick=dark]')) throw new Error('the switch stayed greyed out');
+    await click(gm, '[data-act=go-table]');
+  });
+
+  await check('ending the session during a share ends it cleanly', async () => {
+    await click(gm, '[data-act=share]');
+    await until('the share arrives', async () => (await share(bob))?.playing, 30000);
+    await click(gm, '[data-act=end]');
+    await click(gm, '[data-act=end-yes]');
+    for (const p of [ann, bob, eye]) await until('the page says the session ended', async () => (await left(p)) === 'ended', 15000);
+    const log = await logText();
+    const on = log.split('\n').filter((l) => l.includes('"type":"share"')).map((l) => JSON.parse(l).on);
+    if (on.at(-1) !== false) throw new Error('the log does not show the share ending: ' + JSON.stringify(on));
+  });
+} catch (e) {
+  console.log('STOPPED: ' + e.message);
+} finally {
+  if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].join('\n  '));
+  await browser.close();
+}
+
+const TOTAL = 15;
+console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
+process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

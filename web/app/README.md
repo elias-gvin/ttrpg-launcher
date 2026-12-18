@@ -2,7 +2,8 @@
 
 What it should do and why: `../docs/PRD.md`, `../docs/V1-SCOPE.md`. Build order:
 `../docs/DEV-PLAN.md`. This folder currently holds milestones **M1: join and call**, **M2: games, links,
-storage folder, GM controls** and **M3: chat, dice and the session log**.
+storage folder, GM controls**, **M3: chat, dice and the session log** and **M4: screen share,
+layout and the settings panel**.
 
 ## Run it
 
@@ -67,21 +68,54 @@ while the GM's page is away.
   `3d6!`, `4dF`, `(2d6+3)*2`). The library is loaded on the GM's page only, on the first roll.
 - `/br d20` is a blind roll: only the GM sees the result, and can reveal it. On the GM's
   page it is a secret roll: the others see only "rolled in secret".
-- "To" sends a message or a roll to one person. The GM is not shown private messages
+- A roll never follows "To" (GM, 2026-12-17): `/r` is seen by everyone, `/br` in result by the
+  GM alone; the input says so while a roll is being typed.
+- 📎 (or pasting, or dragging a file onto the chat panel) sends a picture: PNG, JPEG, WebP or GIF. Stills are shrunk to 1600 px in
+  the sender's browser; a GIF goes as it is, up to 3.2 MB. The message carries a small
+  preview; the full picture is kept by the GM's page as a file in `games/<id>/media/` and
+  is fetched in pieces when someone opens it.
+- "To" sends a message or a picture to one person. The GM is not shown private messages
   between players, but they are in the log.
 - Spectators read the chat and cannot write.
 
 The log is JSON Lines, one object per line with `at` and `type`: `start`, `resume`, `end`,
-`join`, `leave`, `remove`, `chat` (the whole message, hidden results included) and
-`reveal`. The folder therefore holds private messages: one more reason to keep it private.
+`join`, `leave`, `rename`, `remove`, `share`, `chat` (the whole message, hidden results
+included; for a picture its preview and file name) and `reveal`. The folder therefore holds private messages: one more reason to keep it private.
+
+## Screen share, layout, settings
+
+Only the GM shares (the button with the screen-and-arrow icon in the bottom bar). The
+share goes out as a second stream named after the GM's stream with `_screen` at the end,
+through its own SDK object (the SDK sends one stream per object). The GM's roster message
+says whether a share is on; a page fetches the screen stream only while it says so, so a
+late joiner gets it at once and a missed "stop" heals by itself. The log gets a `share`
+line for start and stop (and a `rename` line when a player changes their name).
+
+`src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
+fits, and with a share the share in the middle and the faces in a strip at the side or
+on top, whichever leaves the share larger. Settings can force "side", "top" or "grid".
+
+The ⚙ in the side rail opens the settings in the same panel as the chat. Groups: "you in
+this game" (name and picture; the GM's are the same two as in Game settings) and "this
+device" (microphone with level, sensitivity and voice cleanup; camera; speakers; layout;
+theme). The theme belongs to the device; the GM can set one for everyone in Game
+settings, which travels in the roster and greys out each person's own switch.
+
+Game settings has a section "Being tried": switches of the game for things not decided yet.
+The first is "Big pictures when the camera is off" (it travels in the roster, like the theme).
+
+Microphone sensitivity "set by hand" runs the microphone through a small audio worklet
+(`src/rtc/gate-worklet.js`) that passes sound only above the threshold; on "Auto" the
+plain microphone track is sent and nothing is in between.
 
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme
 
 ## Layout
 
@@ -96,7 +130,8 @@ The log is JSON Lines, one object per line with `at` and `type`: `start`, `resum
 ## Link flags for testing
 
 Any link plus `fake=1` (moving test picture and a quiet tone
-instead of camera and microphone) and `auto=1` (skip the join screen).
+instead of camera and microphone; on the GM's page also a drawn picture instead of a real
+screen share) and `auto=1` (skip the join screen).
 On the GM's side, `#store=test` uses a private folder inside the browser instead of a
 real one (for the automated check). A link with only `room` and `pass` is a free room
 without a GM, which `test/call.mjs` uses.

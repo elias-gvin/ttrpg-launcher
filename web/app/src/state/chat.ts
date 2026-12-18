@@ -23,6 +23,56 @@ export interface Roll {
   revealed?: boolean;
 }
 
+/** Pictures the chat takes. No SVG: it can carry scripts. */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+/** The largest picture that is passed on. Stills are shrunk far below this before sending; a GIF goes as it is. */
+export const MAX_IMAGE_BYTES = 3_200_000;
+/** A picture travels in pieces of this many base64 characters; one data-channel message must stay small. */
+export const PART_CHARS = 16_000;
+const MAX_THUMB_CHARS = 30_000;
+
+/** A picture in the chat. The message carries a small preview; the picture itself is fetched when someone opens it. */
+export interface ChatImage {
+  type: string;
+  w: number;
+  h: number;
+  bytes: number;
+  /** A small preview as a data URL. */
+  thumb: string;
+  /** File name under the game's media folder, on the GM's side. */
+  file?: string;
+}
+
+export function validImage(v: unknown): v is ChatImage {
+  if (!v || typeof v !== 'object') return false;
+  const im = v as Record<string, unknown>;
+  const size = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 20_000;
+  return typeof im.type === 'string' && IMAGE_TYPES.includes(im.type)
+    && size(im.w) && size(im.h)
+    && typeof im.bytes === 'number' && im.bytes > 0 && im.bytes <= MAX_IMAGE_BYTES
+    && typeof im.thumb === 'string' && im.thumb.length <= MAX_THUMB_CHARS && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(im.thumb)
+    && (im.file === undefined || (typeof im.file === 'string' && /^[A-Za-z0-9_.-]{1,160}$/.test(im.file)));
+}
+
+/** How many pieces a picture of this size travels in. */
+export function partsFor(bytes: number): number {
+  return Math.ceil((Math.ceil(bytes / 3) * 4) / PART_CHARS);
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export function base64ToBlob(b64: string, type: string): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
 export interface ChatItem {
   id: string;
   at: number;
@@ -34,6 +84,7 @@ export interface ChatItem {
   toName?: string;
   text?: string;
   roll?: Roll;
+  image?: ChatImage;
   /** A note from the GM's page to the sender only, for example an unreadable roll. */
   error?: boolean;
 }
@@ -107,7 +158,8 @@ export function validItem(v: unknown): v is ChatItem {
     if (!opt(r.expr, MAX_ROLL) || !opt(r.detail, 4000)) return false;
     if (r.total !== undefined && typeof r.total !== 'number') return false;
   }
-  return it.text !== undefined || it.roll !== undefined;
+  if (it.image !== undefined && !validImage(it.image)) return false;
+  return it.text !== undefined || it.roll !== undefined || it.image !== undefined;
 }
 
 // --- the log ---
@@ -115,7 +167,9 @@ export function validItem(v: unknown): v is ChatItem {
 /** One line of the session log (JSON Lines). "at" is added when the line is written. */
 export type LogEvent =
   | { type: 'start' | 'resume' | 'end'; game: string }
-  | { type: 'join' | 'leave' | 'remove'; id: string; name: string; role?: string }
+  | { type: 'join' | 'leave' | 'remove' | 'rename'; id: string; name: string; role?: string }
+  /** The GM started (on) or stopped sharing a screen. */
+  | { type: 'share'; on: boolean }
   | { type: 'chat'; item: ChatItem }
   | { type: 'reveal'; id: string };
 

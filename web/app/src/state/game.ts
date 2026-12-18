@@ -45,6 +45,16 @@ export interface Game {
   gmName?: string;
   /** The GM's picture for when the camera is off (a small data URL). */
   gmAvatar?: string;
+  /**
+   * The theme the GM set for everyone at this table (GM, 2026-12-17, OPEN-QUESTIONS 64).
+   * Absent: each person keeps the theme of their own device.
+   */
+  theme?: 'dark' | 'light';
+  /**
+   * Being tried (GM, 2026-12-17, not decided): with the camera off a person's picture
+   * fills most of their tile instead of a small circle.
+   */
+  bigAvatars?: boolean;
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;

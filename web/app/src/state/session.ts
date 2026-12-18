@@ -10,11 +10,15 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type ChatMsg, type DeniedMsg, type EndMsg, type HelloMsg, type Msg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { captureScreen } from '../rtc/media';
 import { Room, type Peer } from '../rtc/room';
-import { HISTORY, upsert, viewFor, type ChatItem, type Draft, type LogEvent } from './chat';
+import { base64ToBlob, blobToBase64, HISTORY, MAX_IMAGE_BYTES, PART_CHARS, partsFor, upsert, viewFor, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
 import { admit, type Game } from './game';
+
+/** An error in words, also when it is not an Error object. */
+const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
 
 /** What the GM's page brings to a session. */
 export interface GmSide {
@@ -24,7 +28,14 @@ export interface GmSide {
   seen(playerId: string, name: string): void;
   /** Something happened that belongs in the session log. */
   log(startedAt: number, event: LogEvent): void;
+  /** Keep a chat picture as a file with the game. */
+  saveMedia?(file: string, blob: Blob): Promise<void>;
+  /** Read a chat picture back; null when it is not there. */
+  loadMedia?(file: string): Promise<Blob | null>;
 }
+
+/** A chat picture on this page: being fetched, here (as an address an <img> can show), or not available. */
+export interface MediaState { state: 'loading' | 'ready' | 'failed'; url?: string }
 
 export interface SessionOptions {
   room: string;
@@ -43,6 +54,8 @@ export interface SessionOptions {
   startedAt?: number;
   /** GM only: the chat so far, read back from the log after a reload. */
   history?: ChatItem[];
+  /** Tests: share a drawn picture instead of asking the browser for a screen. */
+  fake?: boolean;
 }
 
 export type Phase =
@@ -82,10 +95,13 @@ export class Session {
       this.startedAt = opts.startedAt ?? Date.now();
       this.gmName = opts.name;
       this.chat = opts.history ?? [];
+      this.enforcedTheme = opts.gm.game()?.theme;
+      this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     this.room.onChange = () => {
       if (this.opts.gm) this.prune();
+      else this.syncScreen();
       this.emit();
     };
     this.room.onMessage = (msg, uuid) => this.receive(msg, uuid);
@@ -122,6 +138,70 @@ export class Session {
     let n = 0;
     for (const e of this.roster.values()) if (e.role === 'watch' && this.room.peers.has(e.id)) n++;
     return n;
+  }
+
+  // --- screen share ---
+
+  /** True while the GM shares a screen (on a player's page: as the GM's roster says). */
+  screenOn = false;
+  /** Why the last attempt to share did not start, for the GM to read. */
+  shareProblem: string | undefined;
+  /** The theme the GM set for everyone, if any. */
+  enforcedTheme: 'dark' | 'light' | undefined;
+  /** The GM's switch for this game: big pictures in tiles whose camera is off. */
+  bigAvatars = false;
+
+  /** The shared screen to show in the middle, when there is one. */
+  get screenStream(): MediaStream | null {
+    return this.opts.gm ? this.room.localScreen : this.screenOn ? this.room.screen : null;
+  }
+
+  /** GM: ask the browser for a screen, tab or window and send it to everyone. */
+  async startShare(): Promise<void> {
+    if (!this.opts.gm || this.room.localScreen) return;
+    this.shareProblem = undefined;
+    let stream: MediaStream;
+    try {
+      stream = await captureScreen(this.opts.fake);
+    } catch (err) {
+      // Closing the browser's picker is a "no", not a problem.
+      if ((err as DOMException)?.name !== 'NotAllowedError' && (err as DOMException)?.name !== 'AbortError') {
+        this.shareProblem = `Could not share the screen: ${why(err)}`;
+        this.emit();
+      }
+      return;
+    }
+    // The browser's own "Stop sharing" bar ends the track.
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => void this.stopShare());
+    try {
+      await this.room.shareScreen(stream);
+    } catch (err) {
+      this.shareProblem = `Could not send the screen to the room: ${why(err)}`;
+      this.emit();
+      return;
+    }
+    this.screenOn = true;
+    this.log({ type: 'share', on: true });
+    this.sendRoster();
+    this.emit();
+  }
+
+  /** GM: stop sharing. */
+  async stopShare(): Promise<void> {
+    if (!this.opts.gm || !this.screenOn) return;
+    this.screenOn = false;
+    this.log({ type: 'share', on: false });
+    // Tell everyone first, so their pages let go of the stream instead of waiting for it.
+    this.sendRoster();
+    this.emit();
+    await this.room.stopScreen();
+  }
+
+  /** A player's page: fetch the GM's screen while the roster says there is one. */
+  private syncScreen(): void {
+    const gmId = this.opts.gmId;
+    if (this.opts.gm || !gmId) return;
+    this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
   }
 
   // --- chat ---
@@ -162,7 +242,7 @@ export class Session {
     const body = {
       t: 'say' as const,
       id: `${Date.now().toString(36)}${(this.said++).toString(36)}`,
-      to: to || undefined,
+      to: draft.kind === 'text' ? to || undefined : undefined,
       ...(draft.kind === 'text' ? { text: draft.text } : { roll: draft.expr, blind: draft.blind || undefined }),
     };
     const msg = make<SayMsg>(this.opts.id, body);
@@ -175,6 +255,136 @@ export class Session {
     // To the GM only; the GM's page passes it on (see chat.ts for why).
     this.room.send(msg, uuid);
     return true;
+  }
+
+  // --- pictures in the chat ---
+
+  /** Pictures this page has, or is fetching, by chat message ID. */
+  private readonly media = new Map<string, MediaState & { blob?: Blob; parts?: string[]; got?: number; at?: number }>();
+  /** Pictures this page sent, by its own message number, so it need not fetch them back. */
+  private readonly sent = new Map<string, Blob>();
+  /** GM: pictures being received from players, by sender. One at a time per person. */
+  private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number }>();
+
+  /**
+   * Send a picture. It travels like any chat message, through the GM's page, in small
+   * pieces. Returns false when it could not be sent.
+   */
+  sayImage(blob: Blob, image: ChatImage, to?: string): boolean {
+    if (!this.canSay || blob.size > MAX_IMAGE_BYTES) return false;
+    const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
+    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, image: { ...image, bytes: blob.size, type: blob.type, file: undefined } });
+    this.sent.set(id, blob);
+    if (this.opts.gm) {
+      void this.accept(msg, blob);
+      return true;
+    }
+    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+    if (!uuid) return false;
+    this.room.send(msg, uuid);
+    void this.sendParts(blob, id, uuid);
+    return true;
+  }
+
+  private async sendParts(blob: Blob, id: string, uuid: string): Promise<void> {
+    const b64 = await blobToBase64(blob);
+    const n = Math.ceil(b64.length / PART_CHARS);
+    for (let i = 0; i < n; i++) {
+      this.room.send(make<PartMsg>(this.opts.id, { t: 'part', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
+      // A breath every few pieces, so a big picture does not push the voices aside.
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  /** The picture of a chat message, as far as this page has it. Call openMedia() to fetch it. */
+  mediaOf(itemId: string): MediaState | undefined {
+    return this.media.get(itemId);
+  }
+
+  /** Someone opened a picture: fetch it from the GM's page unless it is already here. */
+  openMedia(itemId: string): void {
+    const have = this.media.get(itemId);
+    if (have && (have.state === 'ready' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < 30_000))) return;
+    const item = this.chat.find((it) => it.id === itemId);
+    if (!item?.image) return;
+    // This page sent it: no need to fetch.
+    const own = item.from === this.opts.id ? this.sent.get(itemId.slice(this.opts.id.length + 1)) : undefined;
+    if (own) return this.haveMedia(itemId, own);
+    this.media.set(itemId, { state: 'loading', at: Date.now() });
+    this.emit();
+    const gm = this.opts.gm;
+    if (gm) {
+      const file = item.image.file;
+      void (file && gm.loadMedia ? gm.loadMedia(file) : Promise.resolve(null)).then((blob) => {
+        if (blob) this.haveMedia(itemId, blob);
+        else this.failMedia(itemId);
+      }, () => this.failMedia(itemId));
+      return;
+    }
+    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+    if (!uuid) return this.failMedia(itemId);
+    this.room.send(make<GetMsg>(this.opts.id, { t: 'get', id: itemId }), uuid);
+  }
+
+  private haveMedia(itemId: string, blob: Blob): void {
+    this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
+    this.emit();
+  }
+
+  private failMedia(itemId: string): void {
+    this.media.set(itemId, { state: 'failed' });
+    this.emit();
+  }
+
+  /** A piece of a picture arrived. On the GM's page: an upload. Elsewhere: a picture this page asked for. */
+  private takePart(msg: PartMsg): void {
+    if (this.opts.gm) {
+      const up = this.uploads.get(msg.from);
+      if (!up || up.msg.id !== msg.id || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
+      up.parts[msg.i] = msg.data;
+      if (++up.got < up.parts.length) return;
+      this.uploads.delete(msg.from);
+      let blob: Blob;
+      try {
+        blob = base64ToBlob(up.parts.join(''), up.msg.image!.type);
+      } catch {
+        return;
+      }
+      if (blob.size > MAX_IMAGE_BYTES) return;
+      void this.accept(up.msg, blob);
+      return;
+    }
+    const m = this.media.get(msg.id);
+    if (!m || m.state !== 'loading') return;
+    m.parts ??= new Array<string>(msg.n);
+    if (m.parts.length !== msg.n || m.parts[msg.i] !== undefined) return;
+    m.parts[msg.i] = msg.data;
+    m.got = (m.got ?? 0) + 1;
+    m.at = Date.now();
+    if (m.got < msg.n) return;
+    const type = this.chat.find((it) => it.id === msg.id)?.image?.type;
+    try {
+      if (!type) throw new Error('no such message');
+      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), type));
+    } catch {
+      this.failMedia(msg.id);
+    }
+  }
+
+  /** GM: a page asks for the picture of a message. Only for messages that page may see. */
+  private async serveMedia(msg: GetMsg, uuid: string): Promise<void> {
+    const gm = this.opts.gm;
+    const item = this.chat.find((it) => it.id === msg.id);
+    if (!gm || !item?.image || !this.roster.has(msg.from) || !viewFor(item, msg.from, this.opts.id)) return;
+    let blob = this.media.get(item.id)?.blob ?? null;
+    if (!blob && item.image.file && gm.loadMedia) blob = await gm.loadMedia(item.image.file).catch(() => null);
+    if (!blob) return;
+    const b64 = await blobToBase64(blob);
+    const n = Math.ceil(b64.length / PART_CHARS);
+    for (let i = 0; i < n; i++) {
+      this.room.send(make<PartMsg>(this.opts.id, { t: 'part', id: item.id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
+    }
   }
 
   /** GM: show everyone the result of a blind or secret roll. */
@@ -190,7 +400,7 @@ export class Session {
   }
 
   /** GM: a message arrived (or the GM wrote one). Check it, roll if asked, log it, pass it on. */
-  private async accept(msg: SayMsg): Promise<void> {
+  private async accept(msg: SayMsg, picture?: Blob): Promise<void> {
     const gm = this.opts.gm;
     if (!gm) return;
     const me = this.opts.id;
@@ -202,10 +412,16 @@ export class Session {
     if (this.chat.some((it) => it.id === id)) return;
     let to = msg.to;
     if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
+    if (msg.image && !picture) {
+      // A player announced a picture: its pieces follow. The message appears when all are here.
+      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(msg.image.bytes)), got: 0 });
+      return;
+    }
     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
     if (msg.roll !== undefined) {
-      // A blind roll is for the GM's eyes; a "To" on it would only confuse.
-      if (msg.blind) to = undefined;
+      // A roll never follows "To" (GM, 2026-12-17): /r is for everyone, /br for the GM's
+      // eyes. Enforced here as well as in the input, so an old page cannot do otherwise.
+      to = undefined;
       try {
         const r = await rollDice(msg.roll);
         item.roll = { expr: r.expr, detail: r.detail, total: r.total, ...(msg.blind ? { blind: true } : {}) };
@@ -216,6 +432,18 @@ export class Session {
         else this.sendItems([note], msg.from);
         this.emit();
         return;
+      }
+      item.at = Date.now();
+    } else if (msg.image && picture) {
+      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4).
+      const ext = picture.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
+      const file = `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${ext}`;
+      item.image = { ...msg.image, type: picture.type, bytes: picture.size, file };
+      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
+      try {
+        await gm.saveMedia?.(file, picture);
+      } catch {
+        /* the picture still reaches everyone now; it just will not survive a reload */
       }
       item.at = Date.now();
     } else {
@@ -243,10 +471,22 @@ export class Session {
   private sendItems(items: ChatItem[], id: string): void {
     const uuid = this.room.peers.get(id)?.uuid;
     if (!uuid) return;
-    // In small batches: one data-channel message has a size limit.
-    for (let i = 0; i < items.length; i += 20) {
-      this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items: items.slice(i, i + 20) }), uuid);
+    // In small batches: one data-channel message has a size limit, and a picture's
+    // preview makes a message much longer than a line of text.
+    let batch: ChatItem[] = [];
+    let size = 0;
+    const flush = () => {
+      if (batch.length) this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items: batch }), uuid);
+      batch = [];
+      size = 0;
+    };
+    for (const it of items) {
+      const weight = 300 + (it.text?.length ?? 0) + (it.image?.thumb.length ?? 0);
+      if (batch.length >= 20 || size + weight > 48_000) flush();
+      batch.push(it);
+      size += weight;
     }
+    flush();
   }
 
   /** GM: someone was just let in; give them the chat so far. */
@@ -256,22 +496,39 @@ export class Session {
     this.sendItems(items.slice(-HISTORY), id);
   }
 
-  /** How this page shows itself: the GM can change both in Game settings while the table is open. */
+  /** How this page shows itself; both can change while the table is open. */
   selfName: string;
   selfAvatar: string | undefined;
 
   /**
-   * GM: the name or picture was changed in Game settings during the session. Everyone
-   * sees it at once (GM, 2026-12-17); messages already in the chat keep the old name.
+   * This page's name or picture changed during the session (Settings, or for the GM also
+   * Game settings). Everyone sees it at once (GM, 2026-12-17); messages already in the
+   * chat keep the old name. A player's new name goes to the GM's page, which decides how
+   * it is shown, as it does on joining.
    */
   setProfile(name: string, avatar: string | undefined): void {
-    if (!this.opts.gm || (name === this.selfName && avatar === this.selfAvatar)) return;
+    if (!name.trim() || (name === this.selfName && avatar === this.selfAvatar)) return;
+    const renamed = name !== this.selfName;
     this.selfName = name;
     this.selfAvatar = avatar;
-    this.gmName = name;
+    this.opts.name = name;
     this.room.setProfile(name, avatar);
-    this.sendRoster();
+    if (this.opts.gm) {
+      this.gmName = name;
+      this.sendRoster();
+    } else if (renamed && this.phase === 'in') {
+      this.sayHello();
+    }
     this.emit();
+  }
+
+  /** To the GM only: the key must not reach the other players. */
+  private sayHello(): void {
+    const gm = this.opts.gmId ? this.room.peers.get(this.opts.gmId) : undefined;
+    if (!gm?.uuid) return;
+    this.room.send(make<HelloMsg>(this.opts.id, {
+      t: 'hello', key: this.opts.key ?? '', name: this.opts.name, guest: this.opts.guest,
+    }), gm.uuid);
   }
 
   // --- GM actions ---
@@ -291,6 +548,10 @@ export class Session {
   /** End the session for everyone. */
   async end(): Promise<void> {
     if (this.opts.gm) {
+      if (this.screenOn) {
+        this.screenOn = false;
+        this.log({ type: 'share', on: false });
+      }
       this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
       this.log({ type: 'end', game: this.opts.gm.game().name });
     }
@@ -316,7 +577,8 @@ export class Session {
       this.roster.delete(id);
       changed = true;
     }
-    if (changed) {
+    // The theme or a switch for everyone was changed in Game settings: tell the table now.
+    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars) {
       this.sendRoster();
       this.emit();
     }
@@ -338,8 +600,15 @@ export class Session {
 
   private sendRoster(uuid?: string): void {
     if (!this.opts.gm || this.startedAt === null) return;
+    const theme = this.opts.gm.game()?.theme;
+    const big = !!this.opts.gm.game()?.bigAvatars;
+    this.enforcedTheme = theme;
+    this.bigAvatars = big;
     this.room.send(make<RosterMsg>(this.opts.id, {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
+      ...(this.screenOn ? { screen: true } : {}),
+      ...(theme ? { theme } : {}),
+      ...(big ? { big: true } : {}),
     }), uuid);
   }
 
@@ -363,21 +632,17 @@ export class Session {
       if (this.ticks % 2 === 0) this.sendRoster();
       return;
     }
-    if (this.phase === 'waiting' && this.opts.gmId) {
-      const gm = this.room.peers.get(this.opts.gmId);
-      if (gm?.uuid) {
-        // To the GM only: the key must not reach the other players.
-        this.room.send(make<HelloMsg>(this.opts.id, {
-          t: 'hello', key: this.opts.key ?? '', name: this.opts.name, guest: this.opts.guest,
-        }), gm.uuid);
-      }
-    }
+    if (this.phase === 'waiting' && this.opts.gmId) this.sayHello();
+    // Also tries again when a share that should be there has not arrived.
+    this.syncScreen();
   }
 
   private receive(msg: Msg, uuid: string): void {
     const gm = this.opts.gm;
     if (gm) {
       if (msg.t === 'say') return void this.accept(msg);
+      if (msg.t === 'part') return this.takePart(msg);
+      if (msg.t === 'get') return void this.serveMedia(msg, uuid);
       if (msg.t !== 'hello') return;
       const result = admit(gm.game(), this.removedIds, { from: msg.from, key: msg.key, name: msg.name, guest: msg.guest });
       if (!result.ok) {
@@ -386,6 +651,15 @@ export class Session {
       }
       const known = this.roster.get(msg.from);
       if (known && known.name === result.name && known.role === result.role) return this.sendRoster(uuid);
+      if (known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
+        // Already at the table: they changed their name in Settings.
+        this.roster.set(msg.from, { ...known, name: result.name });
+        if (result.playerId) gm.seen(result.playerId, result.name);
+        this.log({ type: 'rename', id: msg.from, name: result.name, role: result.role });
+        this.sendRoster();
+        this.emit();
+        return;
+      }
       this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role });
       this.keys.set(msg.from, msg.key);
       if (msg.guest) this.guests.set(msg.from, msg.guest);
@@ -404,15 +678,21 @@ export class Session {
       this.rosterUuid = uuid;
       this.startedAt = msg.startedAt;
       this.gmName = msg.gmName;
+      this.screenOn = !!msg.screen;
+      this.enforcedTheme = msg.theme;
+      this.bigAvatars = !!msg.big;
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
       if (this.phase === 'waiting' || this.phase === 'in') {
         this.phase = this.roster.has(this.opts.id) ? 'in' : 'waiting';
       }
+      this.syncScreen();
       this.emit();
     } else if (msg.t === 'chat') {
       this.chat = upsert(this.chat, msg.items);
       this.emit();
+    } else if (msg.t === 'part') {
+      this.takePart(msg);
     } else if (msg.t === 'denied') {
       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';
       void this.room.leave();

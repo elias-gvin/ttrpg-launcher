@@ -2,7 +2,9 @@
 // text (in the game file for the GM, in this browser for a player) and sent to every
 // page over the data channel.
 
-export const AVATAR_PX = 128;
+// 256 px since 2026-12-17: the picture can be shown large (the GM's "big pictures" switch).
+// Pictures chosen before that are 128 px and look soft when large, until chosen again.
+export const AVATAR_PX = 256;
 /** Upper bound for a picture received from someone else. */
 export const AVATAR_MAX_CHARS = 60000;
 
@@ -20,7 +22,12 @@ export async function fileToAvatar(file: Blob): Promise<string> {
     bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_PX, AVATAR_PX,
   );
   bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.82);
+  // Lower the quality until it fits one message.
+  for (const q of [0.82, 0.7, 0.55, 0.4]) {
+    const url = canvas.toDataURL('image/jpeg', q);
+    if (url.length <= AVATAR_MAX_CHARS) return url;
+  }
+  return canvas.toDataURL('image/jpeg', 0.25);
 }
 
 /** Opens the file dialog and resolves with the chosen picture, or null when closed. */

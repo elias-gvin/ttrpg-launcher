@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { buildLink, type JoinLink } from '../protocol/link';
-import { listDevices, openTrack, type Devices } from '../rtc/media';
-import { loadPrefs, savePrefs } from '../state/prefs';
+import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
+import { Voices } from '../rtc/voices';
+import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { Chat } from './Chat';
 import type { JoinResult } from './JoinScreen';
+import type { LayoutPref } from './layout';
+import { Settings } from './Settings';
+import { Stage } from './Stage';
+import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
 import { Tile } from './Tile';
 
 export type LeftReason = 'left' | 'denied' | 'removed' | 'ended';
@@ -25,6 +30,18 @@ interface Props {
   startedAt?: number;
   /** GM only: the chat of that session so far. */
   history?: ChatItem[];
+  /** GM only: the name or picture was changed in the settings panel; it is saved with the game. */
+  onProfile?: (name: string, avatar: string | undefined) => void;
+}
+
+type PanelName = 'chat' | 'settings';
+/** Which side panel was open last, per browser. */
+function savedPanel(): PanelName | null {
+  const v = localStorage.getItem('table.panel');
+  if (v === 'chat' || v === 'settings') return v;
+  if (v === 'none') return null;
+  // Before the settings panel existed, only "chat closed" was remembered.
+  return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
 }
 
 /** Re-render whenever the session reports a change. */
@@ -39,11 +56,11 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history,
+      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,14 +77,88 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [open, setOpen] = useState<'mic' | 'cam' | 'end' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
-  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem('table.chat') !== 'closed');
+  const [panel, setPanel] = useState<PanelName | null>(savedPanel);
   const [chatSeen, setChatSeen] = useState(0);
+  const [speakerId, setSpeakerId] = useState(joined.speakerId);
+  const [layout, setLayout] = useState<LayoutPref>(() => loadPrefs().layout ?? 'auto');
+  const [theme, setTheme] = useState<ThemePref>(() => loadPrefs().theme ?? 'system');
+  const [scale, setScale] = useState(() => clampScale(loadPrefs().scale ?? 1));
+  const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
+  const [gate, setGate] = useState(() => loadPrefs().gate);
   const stream = joined.stream;
+
+  // The microphone as the device gives it: what the level bar and the speaking outline
+  // listen to. Without a sensitivity threshold this is also the track that is sent. With
+  // one, the gate's track is sent, and this is the gate's own feed.
+  const rawMic = useRef<MediaStreamTrack | undefined>(stream.getAudioTracks()[0]);
+  const gateRef = useRef<MicGate | null>(null);
+  /** True once the gate's track is the one being sent. */
+  const gateLive = useRef(false);
+  const micOnRef = useRef(joined.micOn);
+
+  /** Turn the sensitivity threshold on (a level), change it, or off (undefined). */
+  const applyGate = async (level: number | undefined) => {
+    const had = gateRef.current;
+    if (level === undefined) {
+      if (!had) return;
+      gateRef.current = null;
+      if (gateLive.current) {
+        gateLive.current = false;
+        // Back to the plain microphone. The gate's feed dies with the gate, so send a clone of it.
+        const plain = had.feed.clone();
+        plain.enabled = micOnRef.current;
+        await room.replaceTrack(had.track, plain);
+        rawMic.current = plain;
+      }
+      had.close();
+      bump((n) => n + 1);
+      return;
+    }
+    if (had) return had.setThreshold(level);
+    const sent = rawMic.current;
+    if (!sent) return;
+    // The gate listens to its own clone: the SDK stops the track that was sent before
+    // when another takes its place, and the microphone must stay open.
+    const feed = sent.clone();
+    feed.enabled = true;
+    let g: MicGate;
+    try {
+      g = await MicGate.create(feed, level);
+    } catch (err) {
+      feed.stop();
+      throw err;
+    }
+    if (gateRef.current || rawMic.current !== sent) return g.close();
+    gateRef.current = g;
+    const swap = async () => {
+      const now = rawMic.current;
+      if (gateRef.current !== g || gateLive.current || !now) return;
+      gateLive.current = true;
+      g.track.enabled = micOnRef.current;
+      g.feed.enabled = micOnRef.current;
+      rawMic.current = g.feed;
+      await room.replaceTrack(now, g.track);
+      bump((n) => n + 1);
+    };
+    if (g.running) return swap();
+    // A freshly reloaded page: the browser holds the sound engine back until a click.
+    // Until then the plain microphone keeps going out, so nobody goes silent.
+    const onClick = async () => {
+      if (gateRef.current !== g) return window.removeEventListener('pointerdown', onClick);
+      if (await g.resume()) {
+        window.removeEventListener('pointerdown', onClick);
+        await swap();
+      }
+    };
+    window.addEventListener('pointerdown', onClick);
+  };
 
   useEffect(() => {
     let alive = true;
     onSession?.(session);
-    room.join(stream, { mic: joined.micOn, cam: joined.camOn }).catch((err: unknown) => {
+    room.join(stream, { mic: joined.micOn, cam: joined.camOn }).then(() => {
+      if (alive && gate !== undefined) void applyGate(gate).catch(() => undefined);
+    }).catch((err: unknown) => {
       if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
     });
     const refresh = () => { if (!watch) void listDevices().then((d) => alive && setDevices(d)); };
@@ -79,9 +170,23 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       onSession?.(null);
       void room.leave();
       stream.getTracks().forEach((t) => t.stop());
+      rawMic.current?.stop();
+      gateRef.current?.close();
+      enforceTheme(undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Who is speaking: measured here, from the sound this page receives.
+  const voices = useMemo(() => new Voices(), []);
+  useEffect(() => {
+    voices.onChange = () => bump((n) => n + 1);
+    return () => voices.close();
+  }, [voices]);
+
+  // The GM set one theme for everyone at this table.
+  const enforced = session.enforcedTheme;
+  useEffect(() => enforceTheme(enforced), [enforced]);
 
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
@@ -107,23 +212,75 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
     stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
     stream.getVideoTracks().forEach((t) => (t.enabled = next.cam));
+    if (rawMic.current) rawMic.current.enabled = next.mic;
+    micOnRef.current = next.mic;
     setMicOn(next.mic);
     setCamOn(next.cam);
     savePrefs({ micOn: next.mic, camOn: next.cam });
     room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam });
   };
 
+  /** Open a microphone and put it where the old one was. */
+  const useMic = async (deviceId: string | undefined, clean: boolean) => {
+    const track = await openTrack('audio', deviceId, clean);
+    track.enabled = micOnRef.current;
+    const gateNow = gateRef.current;
+    if (gateNow && gateLive.current) {
+      // The gate's track stays the one that is sent; only what it listens to changes.
+      gateNow.setSource(track);
+    } else {
+      await room.replaceTrack(rawMic.current, track);
+      if (gateNow) {
+        // The gate is waiting for a click before it takes over: let it listen to the new microphone.
+        const feed = track.clone();
+        feed.enabled = true;
+        gateNow.setSource(feed);
+      }
+    }
+    rawMic.current = track;
+  };
+
   const switchDevice = async (kind: 'mic' | 'cam', deviceId: string) => {
     setOpen(null);
     try {
-      const track = await openTrack(kind === 'mic' ? 'audio' : 'video', deviceId);
-      track.enabled = kind === 'mic' ? micOn : camOn;
-      const old = kind === 'mic' ? stream.getAudioTracks()[0] : stream.getVideoTracks()[0];
-      await room.replaceTrack(old, track);
+      if (kind === 'mic') {
+        await useMic(deviceId, cleanup);
+      } else {
+        const track = await openTrack('video', deviceId);
+        track.enabled = camOn;
+        await room.replaceTrack(stream.getVideoTracks()[0], track);
+      }
       savePrefs(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
       bump((n) => n + 1);
     } catch (err) {
       setError(`Could not switch the ${kind === 'mic' ? 'microphone' : 'camera'}: ${(err as Error).message}`);
+    }
+  };
+
+  const changeCleanup = async (on: boolean) => {
+    setCleanup(on);
+    savePrefs({ cleanup: on });
+    try {
+      // The browser applies these when the microphone is opened, so open it again.
+      await useMic(rawMic.current?.getSettings().deviceId, on);
+      bump((n) => n + 1);
+    } catch (err) {
+      setError(`Could not reopen the microphone: ${(err as Error)?.message || String(err)}`);
+    }
+  };
+
+  const changeGate = (level: number | undefined) => {
+    setGate(level);
+    savePrefs({ gate: level });
+    void applyGate(level).catch((err: unknown) => setError(`Could not set the microphone sensitivity: ${(err as Error)?.message || String(err)}`));
+  };
+
+  const changeProfile = (name: string, avatar: string | undefined) => {
+    // The GM's name and picture live with the game; a player's with their link or browser.
+    if (onProfile) onProfile(name, avatar);
+    else {
+      session.setProfile(name, avatar);
+      saveIdentity(link, name, avatar);
     }
   };
 
@@ -148,9 +305,17 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
 
   const peers = session.visible().sort((a, b) =>
     a.id === session.gmId ? -1 : b.id === session.gmId ? 1 : a.name.localeCompare(b.name));
-  const count = peers.length + (watch ? 0 : 1);
-  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
-  const currentMic = stream.getAudioTracks()[0]?.getSettings().deviceId;
+  // After every render: listen to exactly the people shown, and to this page's own microphone.
+  useEffect(() => {
+    const tracks = new Map<string, MediaStreamTrack>();
+    if (!watch && micOn && rawMic.current) tracks.set(id, rawMic.current);
+    for (const p of peers) {
+      const t = p.mic ? p.stream.getAudioTracks()[0] : undefined;
+      if (t) tracks.set(p.id, t);
+    }
+    voices.sync(tracks);
+  });
+  const currentMic = rawMic.current?.getSettings().deviceId;
   const currentCam = stream.getVideoTracks()[0]?.getSettings().deviceId;
   const watchers = session.watchers();
   const connected = room.status === 'connected';
@@ -158,14 +323,18 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // A free room has no GM page, and the chat runs through the GM's page.
   const hasChat = phase !== 'free';
   const chatCount = session.chatView().length;
+  const chatOpen = hasChat && panel === 'chat';
   useEffect(() => {
     if (chatOpen) setChatSeen(chatCount);
   }, [chatOpen, chatCount]);
   const unread = chatOpen ? 0 : Math.max(0, chatCount - chatSeen);
-  const toggleChat = () => {
-    localStorage.setItem('table.chat', chatOpen ? 'closed' : 'open');
-    setChatOpen(!chatOpen);
+  // One panel at a time; clicking the lit icon closes it (UI.md §2c).
+  const togglePanel = (name: PanelName) => {
+    const next = panel === name ? null : name;
+    localStorage.setItem('table.panel', next ?? 'none');
+    setPanel(next);
   };
+  const share = session.screenStream;
 
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
@@ -189,6 +358,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
+      {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
 
       <div className="middle">
       <div className="stage">
@@ -201,35 +371,76 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         </div>
       )}
 
-      <main className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {!watch && <Tile id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} me />}
-        {peers.map((p) => (
-          <Tile
-            key={p.id}
-            id={p.id}
-            name={p.name}
-            avatar={p.avatar}
-            stream={p.stream}
-            mic={p.mic}
-            cam={p.cam}
-            link={p.link}
-            volume={volumes[p.id] ?? 1}
-            onVolume={(v) => setVolume(p.id, v)}
-            speakerId={joined.speakerId}
-            onRemove={session.isGm ? () => session.remove(p.id) : undefined}
-          />
-        ))}
-        {hint && <div className="hint">{hint}</div>}
-      </main>
+      <Stage
+        share={share}
+        shareName={session.gmName}
+        shareMuted={session.isGm}
+        speakerId={speakerId}
+        layout={layout}
+        hint={hint && <div className="hint">{hint}</div>}
+        tiles={[
+          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} me />]),
+          ...peers.map((p) => (
+            <Tile
+              key={p.id}
+              id={p.id}
+              name={p.name}
+              avatar={p.avatar}
+              stream={p.stream}
+              mic={p.mic}
+              big={session.bigAvatars}
+              cam={p.cam}
+              link={p.link}
+              speaking={voices.speaking.has(p.id)}
+              volume={volumes[p.id] ?? 1}
+              onVolume={(v) => setVolume(p.id, v)}
+              speakerId={speakerId}
+              onRemove={session.isGm ? () => session.remove(p.id) : undefined}
+            />
+          )),
+        ]}
+      />
       </div>
-      {hasChat && chatOpen && <Chat session={session} me={id} watch={watch} />}
-      {hasChat && (
-        <nav className="rail">
-          <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={toggleChat}>
+      {chatOpen && <Chat session={session} me={id} watch={watch} />}
+      {panel === 'settings' && (
+        <Settings
+          watch={watch}
+          isGm={session.isGm}
+          name={session.selfName}
+          avatar={session.selfAvatar}
+          onProfile={changeProfile}
+          devices={devices}
+          micId={currentMic}
+          camId={currentCam}
+          hasMic={hasMic}
+          hasCam={hasCam}
+          onDevice={(kind, deviceId) => void switchDevice(kind, deviceId)}
+          micTrack={rawMic.current}
+          micOn={micOn}
+          cleanup={cleanup}
+          onCleanup={(on) => void changeCleanup(on)}
+          gate={gate}
+          onGate={changeGate}
+          speakerId={speakerId}
+          onSpeaker={(deviceId) => { setSpeakerId(deviceId); savePrefs({ speakerId: deviceId }); }}
+          layout={layout}
+          onLayout={(l) => { setLayout(l); savePrefs({ layout: l }); }}
+          theme={theme}
+          onTheme={(t) => { setTheme(t); savePrefs({ theme: t }); applyTheme(); }}
+          scale={scale}
+          onScale={(v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); }}
+          enforcedTheme={enforced}
+        />
+      )}
+      <nav className="rail">
+        {hasChat && (
+          <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
             💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
           </button>
-        </nav>
-      )}
+        )}
+        <span className="grow" />
+        <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+      </nav>
       </div>
 
       <footer className="bottombar">
@@ -264,6 +475,17 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
             kind="cam"
           />
         )}
+        {session.isGm && (
+          <button
+            className={'share-btn' + (session.screenOn ? ' on' : '')}
+            data-act="share"
+            aria-pressed={session.screenOn}
+            title={session.screenOn ? 'Stop sharing your screen' : 'Share a screen, a window or a tab with everyone'}
+            onClick={() => void (session.screenOn ? session.stopShare() : session.startShare())}
+          >
+            <ShareIcon />{session.screenOn ? 'Stop sharing' : 'Share screen'}
+          </button>
+        )}
         {session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>
             <button className="leave" data-act="end" onClick={() => setOpen(open === 'end' ? null : 'end')}>End session…</button>
@@ -283,6 +505,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
       </footer>
     </div>
+  );
+}
+
+/** The usual "share screen" mark: a screen with an arrow going up (OPEN-QUESTIONS 49). */
+function ShareIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="2" y="4" width="20" height="13" rx="2" />
+      <path d="M8 21h8M12 14V8M9 10.5 12 7.5l3 3" />
+    </svg>
   );
 }
 
