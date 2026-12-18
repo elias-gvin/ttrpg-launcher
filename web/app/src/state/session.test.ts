@@ -69,21 +69,23 @@ vi.mock('../rtc/room', () => {
 import * as roomModule from '../rtc/room';
 import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { newGame, newPlayer, type Game } from './game';
-import { Session } from './session';
+import { MEDIA_TIMEOUT_MS, Session } from './session';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
 
 let game: Game;
 let log: LogEvent[];
+let seen: [string, string, boolean][];
 async function table(extra: Partial<Game> = {}) {
   game = newGame('Test');
   const ann = newPlayer('Ann');
   const bob = newPlayer('Bob');
   game = { ...game, ...extra, players: [ann, bob] };
   log = [];
+  seen = [];
   const base = { room: game.room, password: game.password };
-  const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: (_t, e) => log.push(e) } });
+  const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: (p, n, l) => { seen.push([p, n, l]); }, log: (_t, e) => log.push(e) } });
   const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
   const a = page(ann.id, ann.key, 'Ann');
   const b = page(bob.id, bob.key, 'Bob');
@@ -458,7 +460,28 @@ describe('pictures in the chat', () => {
     w.media.set(id, { state: 'loading', at: Date.now() });
     w.room.send({ app: 'table', v: 4, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
     await long();
-    expect(t.w.mediaOf(id)?.state).toBe('loading');
+    // The GM's page answers "gone", the same as for a picture it does not have, and no piece.
+    expect(t.w.mediaOf(id)?.state).toBe('gone');
+    expect(t.w.mediaOf(id)?.url).toBeUndefined();
+  });
+
+  it('a fetch that hears nothing turns from loading into failed, so it can be tried again', async () => {
+    const t = await table();
+    t.a.sayImage(picture(), meta());
+    await long();
+    const id = t.b.chatView()[0].id;
+    // The request is lost on the way.
+    (t.b.room as unknown as { send(): void }).send = () => undefined;
+    vi.useFakeTimers();
+    try {
+      t.b.openMedia(id);
+      vi.advanceTimersByTime(MEDIA_TIMEOUT_MS - 1000);
+      expect(t.b.mediaOf(id)?.state).toBe('loading');
+      vi.advanceTimersByTime(2000);
+      expect(t.b.mediaOf(id)?.state).toBe('failed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a spectator cannot send a picture', async () => {
@@ -533,6 +556,32 @@ describe('"Save full game log" (N3)', () => {
     expect(saved).toEqual([]);
   });
 
+  it('off: after a reload of the GM\'s page a picture from before is "gone", not loading for ever', async () => {
+    const t = await table({ saveLog: false });
+    t.a.sayImage(picture(), meta());
+    await long();
+    const id = t.b.chatView()[0].id;
+    await (t.gm.room as unknown as { leave(): Promise<void> }).leave();
+    const side = { game: () => game, seen: () => undefined, log: (_t: number, e: LogEvent) => { log.push(e); } };
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, saveLog: false, history: [], gm: side });
+    await (gm2.room as unknown as { join(): Promise<void> }).join();
+    tick(gm2, t.a, t.b); tick(gm2, t.a, t.b); tick(gm2, t.a, t.b);
+    await settle();
+    t.b.openMedia(id);
+    await long();
+    expect(t.b.mediaOf(id)?.state).toBe('gone');
+    // Asking again does not send another request.
+    t.b.openMedia(id);
+    expect(t.b.mediaOf(id)?.state).toBe('gone');
+  });
+
+  it('off: a join keeps the player\'s name but not the time of the visit', async () => {
+    const t = await table({ saveLog: false });
+    expect(seen).toContainEqual([t.ann.id, 'Ann', false]);
+    const t2 = await table();
+    expect(seen).toContainEqual([t2.ann.id, 'Ann', true]);
+  });
+
   it('the choice is fixed when the session starts: a change during it counts from the next one', async () => {
     const t = await table({ saveLog: false });
     game = { ...game, saveLog: undefined };
@@ -591,6 +640,49 @@ describe('"Show me private messages" (N9)', () => {
     t.a.say({ kind: 'text', text: 'now private' }, t.bob.id);
     await settle();
     expect(texts(t.gm)).toEqual([]);
+  });
+
+  it('a picture announced while it was off stays private when the box is ticked before it is finished', async () => {
+    const t = await table();
+    const THUMB = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';
+    const bytes = new Uint8Array(40_000).fill(3);
+    // Even with the sender's mark (a stale notice on its side), the GM's own setting at arrival counts.
+    (t.a as unknown as { showPrivate: boolean }).showPrivate = true;
+    t.a.sayImage(new Blob([bytes], { type: 'image/png' }), { type: 'image/png', w: 8, h: 6, bytes: bytes.length, thumb: THUMB }, t.bob.id);
+    // The announcement is in; its pieces are still on the way.
+    game = { ...game, showPrivate: true };
+    t.gm.recheck();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(t.b.chatView()).toHaveLength(1);
+    expect(t.b.chatView()[0].gmSees).toBeUndefined();
+    expect(t.gm.chatView()).toHaveLength(0);
+  });
+
+  it('a text sent while the GM\'s setting was off is not shown, even with the sender\'s mark', async () => {
+    const t = await table();
+    (t.a as unknown as { showPrivate: boolean }).showPrivate = true;
+    t.a.say({ kind: 'text', text: 'psst' }, t.bob.id);
+    game = { ...game, showPrivate: true };
+    await settle();
+    expect(texts(t.gm)).toEqual([]);
+    expect(t.b.chatView()[0].gmSees).toBeUndefined();
+  });
+
+  it('a message whose sender had not yet seen the notice stays private, though the GM\'s setting is on', async () => {
+    const t = await table();
+    // Ticked, but the roster that tells the players has not gone out yet.
+    game = { ...game, showPrivate: true };
+    expect(t.a.showPrivate).toBe(false);
+    t.a.say({ kind: 'text', text: 'psst' }, t.bob.id);
+    await settle();
+    expect(texts(t.gm)).toEqual([]);
+    expect(t.b.chatView()[0].gmSees).toBeUndefined();
+    // Once the notice shows, new messages carry the mark and the GM sees them.
+    t.gm.recheck();
+    await settle();
+    t.a.say({ kind: 'text', text: 'seen' }, t.bob.id);
+    await settle();
+    expect(texts(t.gm)).toEqual(['seen']);
   });
 
   it('a message to or from the GM is not marked', async () => {

@@ -10,7 +10,7 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type PartMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -20,6 +20,8 @@ import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 
 /** An error in words, also when it is not an Error object. */
+/** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
+export const MEDIA_TIMEOUT_MS = 20_000;
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
 
 /** What the GM's page brings to a session. */
@@ -27,7 +29,7 @@ export interface GmSide {
   /** The game as it is now; Game settings can change it while the table is open. */
   game(): Game;
   /** A player was let in: remember the name they use and when. */
-  seen(playerId: string, name: string): void;
+  seen(playerId: string, name: string, logged: boolean): void;
   /** Something happened that belongs in the session log. */
   log(startedAt: number, event: LogEvent): void;
   /** Keep a chat picture as a file with the game. */
@@ -36,8 +38,11 @@ export interface GmSide {
   loadMedia?(file: string): Promise<Blob | null>;
 }
 
-/** A chat picture on this page: being fetched, here (as an address an <img> can show), or not available. */
-export interface MediaState { state: 'loading' | 'ready' | 'failed'; url?: string }
+/**
+ * A chat picture on this page: being fetched, here (as an address an <img> can show), not
+ * fetched this time (failed: try again), or not kept by the GM's page any more (gone).
+ */
+export interface MediaState { state: 'loading' | 'ready' | 'failed' | 'gone'; url?: string }
 
 export interface SessionOptions {
   room: string;
@@ -278,6 +283,14 @@ export class Session {
   }
 
   private said = 0;
+  /**
+   * A private message from a player says whether this chat showed "the GM can read private
+   * messages" as it was sent (N9), so the GM's page never shows the GM a message whose
+   * sender was still promised privacy.
+   */
+  private gmReadsMark(to?: string): { gmReads?: true } {
+    return !this.opts.gm && to && this.showPrivate ? { gmReads: true } : {};
+  }
   /** Send a message or ask for a roll. Returns false when it could not be sent. */
   say(draft: Draft, to?: string): boolean {
     if (draft.kind !== 'text' && draft.kind !== 'roll') return false;
@@ -287,6 +300,7 @@ export class Session {
       id: `${Date.now().toString(36)}${(this.said++).toString(36)}`,
       to: draft.kind === 'text' ? to || undefined : undefined,
       ...(draft.kind === 'text' ? { text: draft.text } : { roll: draft.expr, blind: draft.blind || undefined }),
+      ...(draft.kind === 'text' ? this.gmReadsMark(to) : {}),
     };
     const msg = make<SayMsg>(this.opts.id, body);
     if (this.opts.gm) {
@@ -307,7 +321,7 @@ export class Session {
   /** Pictures this page sent, by its own message number, so it need not fetch them back. */
   private readonly sent = new Map<string, Blob>();
   /** GM: pictures being received from players, by sender. One at a time per person. */
-  private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number }>();
+  private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number; gmOn: boolean }>();
 
   /**
    * Send a picture. It travels like any chat message, through the GM's page, in small
@@ -316,7 +330,7 @@ export class Session {
   sayImage(blob: Blob, image: ChatImage, to?: string): boolean {
     if (!this.canSay || blob.size > MAX_IMAGE_BYTES) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
-    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, image: { ...image, bytes: blob.size, type: blob.type, file: undefined } });
+    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, image: { ...image, bytes: blob.size, type: blob.type, file: undefined }, ...this.gmReadsMark(to) });
     this.sent.set(id, blob);
     if (this.opts.gm) {
       void this.accept(msg, blob);
@@ -347,7 +361,7 @@ export class Session {
   /** Someone opened a picture: fetch it from the GM's page unless it is already here. */
   openMedia(itemId: string): void {
     const have = this.media.get(itemId);
-    if (have && (have.state === 'ready' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < 30_000))) return;
+    if (have && (have.state === 'ready' || have.state === 'gone' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < MEDIA_TIMEOUT_MS))) return;
     const item = this.chat.find((it) => it.id === itemId);
     if (!item?.image) return;
     // This page sent it: no need to fetch.
@@ -358,15 +372,31 @@ export class Session {
     const gm = this.opts.gm;
     if (gm) {
       const file = item.image.file;
+      // No file (the log was off) or no such file: this page will not get it back.
       void (file && gm.loadMedia ? gm.loadMedia(file) : Promise.resolve(null)).then((blob) => {
         if (blob) this.haveMedia(itemId, blob);
-        else this.failMedia(itemId);
+        else this.failMedia(itemId, 'gone');
       }, () => this.failMedia(itemId));
       return;
     }
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return this.failMedia(itemId);
     this.room.send(make<GetMsg>(this.opts.id, { t: 'get', id: itemId }), uuid);
+    this.watchMedia(itemId, MEDIA_TIMEOUT_MS);
+  }
+
+  /**
+   * A fetch that hears nothing for MEDIA_TIMEOUT_MS is given up: a GM page from before
+   * "gone" says nothing about a picture it does not have, and pieces can be lost.
+   */
+  private watchMedia(itemId: string, wait: number): void {
+    setTimeout(() => {
+      const m = this.media.get(itemId);
+      if (m?.state !== 'loading') return;
+      const left = MEDIA_TIMEOUT_MS - (Date.now() - (m.at ?? 0));
+      if (left <= 0) this.failMedia(itemId);
+      else this.watchMedia(itemId, left);
+    }, wait);
   }
 
   private haveMedia(itemId: string, blob: Blob): void {
@@ -374,8 +404,8 @@ export class Session {
     this.emit();
   }
 
-  private failMedia(itemId: string): void {
-    this.media.set(itemId, { state: 'failed' });
+  private failMedia(itemId: string, state: 'failed' | 'gone' = 'failed'): void {
+    this.media.set(itemId, { state });
     this.emit();
   }
 
@@ -394,7 +424,7 @@ export class Session {
         return;
       }
       if (blob.size > MAX_IMAGE_BYTES) return;
-      void this.accept(up.msg, blob);
+      void this.accept(up.msg, blob, up.gmOn);
       return;
     }
     const m = this.media.get(msg.id);
@@ -417,11 +447,16 @@ export class Session {
   /** GM: a page asks for the picture of a message. Only for messages that page may see. */
   private async serveMedia(msg: GetMsg, uuid: string): Promise<void> {
     const gm = this.opts.gm;
+    if (!gm || !this.roster.has(msg.from)) return;
     const item = this.chat.find((it) => it.id === msg.id);
-    if (!gm || !item?.image || !this.roster.has(msg.from) || !viewFor(item, msg.from, this.opts.id)) return;
+    // Unknown here (a reload with the log off empties the chat), not this page's to see, or
+    // not kept: the same short answer for each, so it tells nothing about other messages,
+    // and the asking page stops waiting.
+    const gone = () => this.room.send(make<GoneMsg>(this.opts.id, { t: 'gone', id: msg.id }), uuid);
+    if (!item?.image || !viewFor(item, msg.from, this.opts.id)) return gone();
     let blob = this.media.get(item.id)?.blob ?? null;
     if (!blob && item.image.file && gm.loadMedia) blob = await gm.loadMedia(item.image.file).catch(() => null);
-    if (!blob) return;
+    if (!blob) return gone();
     const b64 = await blobToBase64(blob);
     const n = Math.ceil(b64.length / PART_CHARS);
     for (let i = 0; i < n; i++) {
@@ -443,9 +478,13 @@ export class Session {
   }
 
   /** GM: a message arrived (or the GM wrote one). Check it, roll if asked, log it, pass it on. */
-  private async accept(msg: SayMsg, picture?: Blob): Promise<void> {
+  private async accept(msg: SayMsg, picture?: Blob, gmOnAtArrival?: boolean): Promise<void> {
     const gm = this.opts.gm;
     if (!gm) return;
+    // Whether the GM reads private messages is decided when the message arrives (for a
+    // picture: when it is announced), not when it is finished, so ticking the box while a
+    // picture is still coming in does not show it to the GM (N9).
+    const gmOn = gmOnAtArrival ?? !!gm.game()?.showPrivate;
     const me = this.opts.id;
     const nameOf = (id: string) => (id === me ? this.gmName : this.roster.get(id)?.name);
     const mayTalk = (id: string) => id === me || this.roster.get(id)?.role === 'player';
@@ -457,7 +496,7 @@ export class Session {
     if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
     if (msg.image && !picture) {
       // A player announced a picture: its pieces follow. The message appears when all are here.
-      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(msg.image.bytes)), got: 0 });
+      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(msg.image.bytes)), got: 0, gmOn });
       return;
     }
     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
@@ -499,9 +538,9 @@ export class Session {
       item.to = to;
       item.toName = nameOf(to);
       // Between two players while the GM reads along (N9): the GM's chat shows it too.
-      // Read from the game now, not from the last roster, so it matches what was just
-      // announced to everyone.
-      if (msg.from !== me && to !== me && gm.game()?.showPrivate) item.gmSees = true;
+      // Only when both agree: the GM's setting was on when it arrived, and the sender's
+      // chat showed the notice when it was sent. Any race then keeps it private.
+      if (msg.from !== me && to !== me && gmOn && msg.gmReads) item.gmSees = true;
     }
     this.chat = upsert(this.chat, [item]);
     this.log({ type: 'chat', item });
@@ -717,7 +756,7 @@ export class Session {
       if (known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
         // Already at the table: they changed their name in Settings.
         this.roster.set(msg.from, { ...known, name: result.name });
-        if (result.playerId) gm.seen(result.playerId, result.name);
+        if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
         this.log({ type: 'rename', id: msg.from, name: result.name, role: result.role });
         this.sendRoster();
         this.emit();
@@ -727,7 +766,7 @@ export class Session {
       this.keys.set(msg.from, msg.key);
       if (msg.guest) this.guests.set(msg.from, msg.guest);
       else this.guests.delete(msg.from);
-      if (result.playerId) gm.seen(result.playerId, result.name);
+      if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
       this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
       this.sendHistory(msg.from);
@@ -760,6 +799,8 @@ export class Session {
       this.emit();
     } else if (msg.t === 'part') {
       this.takePart(msg);
+    } else if (msg.t === 'gone') {
+      if (this.media.get(msg.id)?.state === 'loading') this.failMedia(msg.id, 'gone');
     } else if (msg.t === 'denied') {
       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';
       void this.room.leave();

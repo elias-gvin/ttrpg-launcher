@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, cleanId, parseLink, recWant } from './link';
-import { make, parse, PROTOCOL, type MediaMsg } from './messages';
+import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type SayMsg } from './messages';
 
 describe('join link', () => {
   it('reads room, password, game and name from the fragment', () => {
@@ -61,5 +61,16 @@ describe('messages', () => {
       .toEqual({ ok: false, reason: 'malformed' });
     expect(parse({ app: 'table', v: 1, from: 'u1', t: 'nope' })).toEqual({ ok: false, reason: 'malformed' });
     expect(parse({ app: 'table', v: 1, t: 'bye' })).toEqual({ ok: false, reason: 'malformed' });
+  });
+  it('"gone" for a picture: well formed or dropped', () => {
+    const m = make<GoneMsg>('gm', { t: 'gone', id: 'p_1:abc' });
+    expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'gm', t: 'gone' }).ok).toBe(false);
+  });
+  it('a private message keeps the sender\'s "the GM reads" mark only as true', () => {
+    const m = make<SayMsg>('p_1', { t: 'say', id: 'a1', to: 'p_2', text: 'hi', gmReads: true });
+    expect(parse(JSON.parse(JSON.stringify(m)))).toEqual({ ok: true, msg: m });
+    const r = parse({ ...m, gmReads: 'yes' });
+    expect(r.ok && (r.msg as SayMsg).gmReads).toBeUndefined();
   });
 });

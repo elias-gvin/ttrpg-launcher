@@ -475,8 +475,8 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
           Save full game log
           <span className="faint">
             {on
-              ? ' · the chat (private messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved and a reload of your page loses the chat.'
-              : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it.'}
+              ? ' · the chat (private messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved: a reload of your page loses the chat and its pictures, and blind rolls from before it can no longer be revealed.'
+              : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it and its pictures, and blind rolls from before it can no longer be revealed.'}
           </span>
           {running !== undefined && (
             <>

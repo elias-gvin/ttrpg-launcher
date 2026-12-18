@@ -88,12 +88,15 @@ export function GmApp() {
   // changes made in Game settings while the table is open take effect at once.
   const gmSide = useMemo<GmSide>(() => ({
     game: () => gamesRef.current.find((g) => g.id === live?.gameId)!,
-    seen: (playerId, name) => {
+    seen: (playerId, name, logged) => {
       const game = gamesRef.current.find((g) => g.id === live?.gameId);
       if (!game) return;
+      // With the log off (N3) the time of a visit is not kept either; the name still is,
+      // because the player list is where names live.
+      if (!logged && game.players.find((p) => p.id === playerId)?.name === name) return;
       void save({
         ...game,
-        players: game.players.map((p) => (p.id === playerId ? { ...p, name, lastSeen: new Date().toISOString() } : p)),
+        players: game.players.map((p) => (p.id === playerId ? { ...p, name, ...(logged ? { lastSeen: new Date().toISOString() } : {}) } : p)),
       });
     },
     log: (startedAt, event) => {

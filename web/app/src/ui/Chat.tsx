@@ -295,7 +295,8 @@ function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { sta
       <img src={ready ? media.url : it.image!.thumb} className={ready ? '' : 'loading'} alt={`Picture from ${it.name}`} style={{ aspectRatio: `${it.image!.w} / ${it.image!.h}` }} />
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
         <span>{it.name} · {time(it.at)}</span>
-        {!ready && media?.state !== 'failed' && <span className="dim">Loading the full picture…</span>}
+        {!ready && media?.state !== 'failed' && media?.state !== 'gone' && <span className="dim">Loading the full picture…</span>}
+        {media?.state === 'gone' && <span data-media-gone>This picture is no longer available.</span>}
         {media?.state === 'failed' && <span>The picture could not be fetched. <button className="quiet" onClick={onRetry}>Try again</button></span>}
         {ready && <a className="quiet" href={media.url} download={it.image!.file ?? 'picture'}>Save</a>}
         <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>

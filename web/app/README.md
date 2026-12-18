@@ -84,12 +84,15 @@ while the GM's page is away.
 - 📎 (or pasting, or dragging a file onto the chat panel) sends a picture: PNG, JPEG, WebP or GIF. Stills are shrunk to 1600 px in
   the sender's browser; a GIF goes as it is, up to 3.2 MB. The message carries a small
   preview; the full picture is kept by the GM's page as a file in `games/<id>/media/` and
-  is fetched in pieces when someone opens it.
+  is fetched in pieces when someone opens it. A picture the GM's page no longer has (a
+  reload with the log off) is answered with `gone` ("This picture is no longer available");
+  a fetch that hears nothing for 20 s fails and can be tried again.
 - "To" sends a message or a picture to one person. The GM is not shown private messages
   between players, but they are in the log. With "Show me private messages" on in Game
   settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can
   read private messages at this table", and messages between players sent from then on
-  carry `gmSees: true`: the GM's chat shows them marked "private: Ann → Bob", and the two
+  (the GM's setting on when it arrived, and the sender's `gmReads` saying its chat showed
+  the notice) carry `gmSees: true`: the GM's chat shows them marked "private: Ann → Bob", and the two
   people see "the GM can read it" on them. Older ones stay private.
 - Spectators read the chat and cannot write.
 

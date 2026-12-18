@@ -1,12 +1,15 @@
 // The "Report a problem" line at the bottom of Settings and of Game settings (N8).
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FEEDBACK_EMAIL, mailto, report } from './feedback';
 
 export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?: string }) {
   // The letter as it was when the box was opened; the panel re-renders often (the level bar).
   const [text, setText] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  // 'yes' after a copy that worked; 'no' where the browser would not copy (no clipboard
+  // access, or it refused): the text is then selected for the person to copy by hand.
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   // Made when it is used, so the time in it is the time of the report.
   const letter = () => report(role, navigator.userAgent);
   if (to) {
@@ -29,18 +32,26 @@ export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?
       {text !== null && (
         <div className="report-box" data-report-box>
           <div>No address for reports is set yet. Copy this, add what happened, and send it to whoever looks after this app.</div>
-          <textarea readOnly rows={7} value={text} onFocus={(e) => e.currentTarget.select()} />
+          <textarea ref={box} readOnly rows={7} value={text} onFocus={(e) => e.currentTarget.select()} />
           <button
             className="small-btn"
             data-act="report-copy"
             onClick={() => {
-              void navigator.clipboard.writeText(text).catch(() => undefined);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
+              const byHand = () => {
+                box.current?.focus();
+                box.current?.select();
+                setCopied('no');
+              };
+              if (!navigator.clipboard?.writeText) return byHand();
+              navigator.clipboard.writeText(text).then(() => {
+                setCopied('yes');
+                setTimeout(() => setCopied(null), 1500);
+              }, byHand);
             }}
           >
-            {copied ? 'Copied ✓' : '⧉ Copy'}
+            {copied === 'yes' ? 'Copied ✓' : '⧉ Copy'}
           </button>
+          {copied === 'no' && <span data-report-copy-by-hand>Select and copy with Ctrl+C</span>}
         </div>
       )}
     </div>

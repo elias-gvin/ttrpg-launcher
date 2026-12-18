@@ -62,6 +62,12 @@ export interface SayMsg extends Base {
   t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
   /** A picture: this announces it, its pieces follow as "part" messages with the same id. */
   image?: ChatImage;
+  /**
+   * A private message whose sender's chat showed "the GM can read private messages" when
+   * it was sent (N9). The GM's page shows it to the GM only when this is set and its own
+   * setting was on when the message arrived, so a race can only keep a message private.
+   */
+  gmReads?: true;
 }
 /**
  * One piece of a picture, as base64 text. To the GM: a piece of the picture announced by
@@ -70,10 +76,16 @@ export interface SayMsg extends Base {
 export interface PartMsg extends Base { t: 'part'; id: string; i: number; n: number; data: string }
 /** To the GM only: "send me the picture of this chat message". */
 export interface GetMsg extends Base { t: 'get'; id: string }
+/**
+ * GM to one page: "I cannot send the picture of this chat message" (unknown here, not
+ * yours to see, or no longer kept, e.g. after a reload with the log off). A page from
+ * before this message treats it as malformed and ignores it.
+ */
+export interface GoneMsg extends Base { t: 'gone'; id: string }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -140,6 +152,7 @@ export function parse(data: unknown): Parsed {
       if ((d.to !== undefined && typeof d.to !== 'string') || (d.blind !== undefined && typeof d.blind !== 'boolean')) {
         return { ok: false, reason: 'malformed' };
       }
+      if (d.gmReads !== true) delete d.gmReads;
       return { ok: true, msg: d as unknown as SayMsg };
     }
     case 'part': {
@@ -154,6 +167,9 @@ export function parse(data: unknown): Parsed {
     case 'get':
       if (typeof d.id !== 'string' || d.id.length > 200) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as GetMsg };
+    case 'gone':
+      if (typeof d.id !== 'string' || d.id.length > 200) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: d as unknown as GoneMsg };
     case 'chat':
       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as ChatMsg };
