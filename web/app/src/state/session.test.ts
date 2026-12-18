@@ -294,6 +294,26 @@ describe('screen share, theme and names during the game', () => {
     for (const s of [t.gm, t.a, t.w]) expect(s.enforcedTheme).toBeUndefined();
   });
 
+  it('a custom theme reaches every page with its colours, and goes back to plain (N7)', async () => {
+    const t = await table();
+    game = { ...game, theme: 'light', themeCustom: { accent: '#1d5fcc', tint: '#b4c6e0' } };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) {
+      expect(s.enforcedTheme).toBe('light');
+      expect(s.customTheme).toEqual({ accent: '#1d5fcc', tint: '#b4c6e0' });
+    }
+    // A new colour alone is enough to tell the table.
+    game = { ...game, themeCustom: { accent: '#ff0000', tint: '#b4c6e0' } };
+    t.gm.recheck();
+    await settle();
+    expect(t.a.customTheme?.accent).toBe('#ff0000');
+    game = { ...game, themeCustom: undefined };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect([s.enforcedTheme, s.customTheme]).toEqual(['light', undefined]);
+  });
+
   it('the GM\'s switch for big pictures reaches every page, and goes away again', async () => {
     const t = await table();
     expect(t.a.bigAvatars).toBe(false);

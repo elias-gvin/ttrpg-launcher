@@ -21,6 +21,8 @@ export interface Prefs {
   layout?: 'auto' | 'side' | 'top' | 'grid' | 'speaker';
   /** Absent: follow the computer's own setting. */
   theme?: 'system' | 'dark' | 'light';
+  /** This person's own accent colour, "#rrggbb" (N7). Absent: the theme's own. The GM's theme overrides it. */
+  accent?: string;
   /** The browser's noise suppression, echo cancelling and automatic volume. Absent: on. */
   cleanup?: boolean;
   /** Size of the whole interface, 0.8 to 1.5. Absent: 1. */

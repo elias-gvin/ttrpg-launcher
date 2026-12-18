@@ -144,8 +144,18 @@ boxes from `place()` in `layout.ts`, so a tile that moves keeps its video and so
 The ⚙ in the side rail opens the settings in the same panel as the chat. Groups: "you in
 this game" (name and picture; the GM's are the same two as in Game settings) and "this
 device" (microphone with level, sensitivity and voice cleanup; camera; speakers; layout;
-theme). The theme belongs to the device; the GM can set one for everyone in Game
-settings, which travels in the roster and greys out each person's own switch.
+theme, own accent colour). The theme belongs to the device; the GM can set one for everyone
+in Game settings, which travels in the roster and greys out each person's own switch.
+"Custom" (N7) is a base (dark or light, sent as the plain `theme`, so an older page still
+gets the base) plus `custom: { accent, tint }` in the roster (`themeCustom` in the game
+file), each exactly `#rrggbb` or dropped by `parse()`. `src/ui/colors.ts` works the colours
+out against the base's values (`BASES`, kept equal to `styles.css` by a unit test): text
+colours always come from the base; the tint is mixed into the surfaces only as far as text
+and dim text keep 4.5:1 (faint text 3:1 on the page and panels); an accent that would not
+read as words at 4.5:1 is moved towards the base's text colour; words on accent-coloured
+buttons are black or white. A person's own accent goes through the same check, and the
+GM's theme (any of the three) overrides it while it is set. `ui/theme.ts` sets the results
+as inline CSS variables on `<html>` (`data-theme-custom` = `custom` or `accent`).
 
 At the bottom of Settings and of Game settings, "✉ Report a problem" (N8) opens a mail
 letter already filled in: app version (`APP_VERSION` in `store.ts`) and protocol, role,
@@ -190,12 +200,12 @@ over (`Session.rosterUuid`), and only once let in. The session counts them (`ran
 
 ## Checks
 
-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps)
+    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent
 
 ## Layout
 

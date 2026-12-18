@@ -25,29 +25,32 @@
   --rec-bg: #0e0f12;
   color-scheme: dark;
 }
-/* Light theme (M4). The same names, lighter values; set on <html> by ui/theme.ts. */
+/* Light theme (M4, redone in N7: neutral greys instead of the warm paper tone, darker text,
+   a blue accent). The same names, lighter values; set on <html> by ui/theme.ts. The values
+   are repeated in ui/colors.ts (BASES), which works out custom colours against them; a unit
+   test keeps the two the same. */
 :root[data-theme=light] {
-  --bg: #f3f1ec;
-  --panel: #fbfaf7;
+  --bg: #eceef2;
+  --panel: #f7f8fa;
   --raised: #ffffff;
-  --line: #dcd8cf;
-  --line-strong: #c3beb2;
-  --text: #22232a;
-  --dim: #5b5f6b;
-  --faint: #8a8d96;
-  --accent: #a96a08;
-  --bad: #c62f35;
-  --good: #2f8f4a;
-  --tile: #d9d6cf;
-  --hover: #ece9e2;
-  --warn-bg: #fbefd3;
-  --warn-line: #e3c98a;
-  --warn-text: #6a4a08;
-  --bad-bg: #fbe3e4;
-  --bad-line: #e7a9ac;
-  --bad-text: #8c1d22;
+  --line: #d2d6de;
+  --line-strong: #a9b0bc;
+  --text: #14161b;
+  --dim: #454a54;
+  --faint: #5f6570;
+  --accent: #1d5fcc;
+  --bad: #c0212b;
+  --good: #1e7a3a;
+  --tile: #d4d8df;
+  --hover: #e3e6eb;
+  --warn-bg: #fdf0d2;
+  --warn-line: #dfbf72;
+  --warn-text: #573b00;
+  --bad-bg: #fce3e4;
+  --bad-line: #e5a0a4;
+  --bad-text: #7a121a;
   --on-accent: #ffffff;
-  --shadow: rgba(60, 50, 30, .22);
+  --shadow: rgba(20, 25, 35, .18);
   color-scheme: light;
 }
 
@@ -230,7 +233,7 @@ img.avatar.picture { object-fit: cover; display: block; }
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .chat-empty { margin: auto; text-align: center; color: var(--faint); font-size: 13px; line-height: 1.6; }
 .chat-item { font-size: 14px; line-height: 1.4; }
-.chat-item.private { background: rgba(224, 166, 74, .08); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
+.chat-item.private { background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
 .chat-item.error { color: var(--bad-text); font-size: 13px; }
 .chat-meta { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
 .chat-meta .faint { color: var(--faint); font-size: 11px; }
@@ -412,3 +415,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 .away-btn.on, .split.on .split-main, .split.on .split-arrow { color: var(--accent); border-color: var(--accent); }
 .away-menu { min-width: 280px; }
 .away-menu .small { white-space: normal; padding: 2px 8px 6px 34px; }
+
+/* Colour pickers (N7): the person's accent in Settings, the GM's custom theme in Game settings. */
+input[type=color] { width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); cursor: pointer; }
+input[type=color]:disabled { opacity: .45; cursor: default; }
+.theme-custom { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; flex-basis: 100%; justify-content: flex-end; }

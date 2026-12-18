@@ -198,7 +198,11 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
 
   // The GM set one theme for everyone at this table.
   const enforced = session.enforcedTheme;
-  useEffect(() => enforceTheme(enforced), [enforced]);
+  const custom = session.customTheme;
+  const customKey = custom ? `${custom.accent}${custom.tint}` : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => enforceTheme(enforced, custom), [enforced, customKey]);
+  const [accent, setAccent] = useState(() => loadPrefs().accent);
 
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
@@ -517,6 +521,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           scale={scale}
           onScale={(v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); }}
           enforcedTheme={enforced}
+          enforcedCustom={!!custom}
+          accent={accent}
+          onAccent={(a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); }}
           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}

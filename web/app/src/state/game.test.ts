@@ -107,6 +107,13 @@ describe('who is let in', () => {
     expect(linksChanged(saved, normalize(saved))).toBe(false);
     expect(normalize(saved).guestLinks).toEqual(saved.guestLinks);
   });
+  it('a custom theme read from disk keeps two "#rrggbb" colours or is dropped (N7)', () => {
+    const { g } = game();
+    const good = { ...g, theme: 'dark' as const, themeCustom: { accent: '#4c8dff', tint: '#2d4a70' } };
+    expect(normalize(good).themeCustom).toEqual(good.themeCustom);
+    expect(normalize({ ...good, themeCustom: { accent: 'blue', tint: '#2d4a70' } }).themeCustom).toBeUndefined();
+    expect(normalize({ ...good, themeCustom: 'x' as never }).themeCustom).toBeUndefined();
+  });
   it('Reset all links changes the room secret and every key, and keeps the people', () => {
     const { g, ivan, guest, watch } = game();
     const r = resetLinks(g);

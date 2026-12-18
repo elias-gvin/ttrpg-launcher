@@ -555,33 +555,73 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: (g: Game) => P
 
 /**
  * The theme for everyone at this table (GM, 2026-12-17, OPEN-QUESTIONS 64). Left alone,
- * each person keeps the theme of their own device. A custom theme is not built yet; it
- * will be one more entry here.
+ * each person keeps the theme of their own device. "Custom" (N7): a base (dark or light),
+ * an accent colour and a background tint. Text colours always come from the base, and the
+ * tint is held back where it would make text hard to read (ui/colors.ts).
  */
 function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+  const custom = p.game.theme ? p.game.themeCustom : undefined;
+  const mode = custom ? 'custom' : p.game.theme ?? '';
+  // A colour picker reports every step of a drag: show each at once, write the game file
+  // only once the picking pauses.
+  const [draft, setDraft] = useState(custom);
+  useEffect(() => setDraft(custom), [custom?.accent, custom?.tint]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!draft || !custom || (draft.accent === custom.accent && draft.tint === custom.tint)) return;
+    const t = setTimeout(() => void p.onSave({ ...p.game, themeCustom: draft }), 400);
+    return () => clearTimeout(t);
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (v: string) => {
+    if (v === 'custom') {
+      const base = p.game.theme ?? 'dark';
+      void p.onSave({ ...p.game, theme: base, themeCustom: p.game.themeCustom ?? DEFAULT_CUSTOM[base] });
+    } else {
+      void p.onSave({ ...p.game, theme: v === 'dark' || v === 'light' ? v : undefined, themeCustom: undefined });
+    }
+  };
   return (
     <section className="rowbox" data-section="theme">
       <span className="label">🎨 THEME</span>
       <span className="faint small grow">
-        {p.game.theme
-          ? `Everyone at this table sees the ${p.game.theme} theme; their own switch is greyed out while they are here.`
-          : 'Each person uses the theme of their own device. You can set one theme for everyone at this table.'}
+        {custom
+          ? `Everyone at this table sees your custom ${p.game.theme} theme; their own switch is greyed out while they are here. Text colours come from the base, so it stays readable.`
+          : p.game.theme
+            ? `Everyone at this table sees the ${p.game.theme} theme; their own switch is greyed out while they are here.`
+            : 'Each person uses the theme of their own device. You can set one theme for everyone at this table.'}
       </span>
       <label className="inline small">For everyone
-        <select
-          data-game-theme
-          value={p.game.theme ?? ''}
-          disabled={p.readOnly}
-          onChange={(e) => void p.onSave({ ...p.game, theme: e.target.value === 'dark' || e.target.value === 'light' ? e.target.value : undefined })}
-        >
+        <select data-game-theme value={mode} disabled={p.readOnly} onChange={(e) => pick(e.target.value)}>
           <option value="">Each person's own</option>
           <option value="dark">Dark</option>
           <option value="light">Light</option>
+          <option value="custom">Custom</option>
         </select>
       </label>
+      {custom && draft && (
+        <span className="theme-custom" data-theme-custom-row>
+          <label className="inline small">Base
+            <select data-game-theme-base value={p.game.theme} disabled={p.readOnly} onChange={(e) => void p.onSave({ ...p.game, theme: e.target.value === 'light' ? 'light' : 'dark' })}>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <label className="inline small">Accent
+            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, accent: e.target.value.toLowerCase() })} />
+          </label>
+          <label className="inline small">Background tint
+            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, tint: e.target.value.toLowerCase() })} />
+          </label>
+        </span>
+      )}
     </section>
   );
 }
+
+/** Where "Custom" starts: a blue accent and a faint blue-grey tint over the base. */
+const DEFAULT_CUSTOM = {
+  dark: { accent: '#6aa3ff', tint: '#2d4a70' },
+  light: { accent: '#1d5fcc', tint: '#b4c6e0' },
+} as const;
 
 /**
  * Switches for things that are being tried and not decided yet (GM, 2026-12-17). Each is

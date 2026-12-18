@@ -3,6 +3,7 @@
 
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
 import type { Quality } from '../rtc/quality';
+import { isHex } from '../ui/colors';
 
 /**
  * Version of the file layout in the storage folder. Raised on any change older code
@@ -53,6 +54,11 @@ export interface Game {
    * Absent: each person keeps the theme of their own device.
    */
   theme?: 'dark' | 'light';
+  /**
+   * The GM's custom theme (N7): with `theme` as its base, an accent colour and a background
+   * tint, both "#rrggbb". Absent: the plain dark or light theme (or none).
+   */
+  themeCustom?: { accent: string; tint: string };
   /**
    * Being tried (GM, 2026-12-17, not decided): with the camera off a person's picture
    * fills most of their tile instead of a small circle.
@@ -115,7 +121,11 @@ export const REC = 'rec';
 export const savesLog = (game: Pick<Game, 'saveLog'>): boolean => game.saveLog !== false;
 /** Brings a game read from disk to the current shape. */
 export function normalize(game: Game): Game {
-  return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
+  const out = { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
+  // A custom theme edited by hand into something that is not two "#rrggbb" colours is dropped.
+  const c = out.themeCustom;
+  if (c !== undefined && !(isHex(c?.accent) && isHex(c?.tint))) delete out.themeCustom;
+  return out;
 }
 /**
  * Whether normalize() changed the shared links of a game read from disk, so the file must

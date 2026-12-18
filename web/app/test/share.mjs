@@ -447,6 +447,40 @@ try {
     await click(gm, '[data-act=go-table]');
   });
 
+  await check('custom theme for everyone and a person\'s own accent; text stays readable (N7)', async () => {
+    const look = (page) => page.evaluate(() => {
+      const css = getComputedStyle(document.documentElement);
+      const v = (n) => css.getPropertyValue(n).trim();
+      const lum = (hex) => {
+        const n = parseInt(hex.slice(1), 16);
+        const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map((x) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => { const [h, l] = [lum(a), lum(b)].sort((x, y) => y - x); return (h + 0.05) / (l + 0.05); };
+      return { mark: document.documentElement.dataset.themeCustom ?? '', theme: document.documentElement.dataset.theme, accent: v('--accent'), bg: v('--bg'), text: ratio(v('--text'), v('--bg')), dim: ratio(v('--dim'), v('--panel')) };
+    });
+    await openSettings(ann);
+    await fill(ann, '[data-accent-pick]', '#ff00ff');
+    await until('Ann\'s own accent', async () => (await look(ann)).mark === 'accent', 5000);
+    await showSettings();
+    await fill(gm, '[data-game-theme]', 'custom');
+    await until('the custom row', () => has(gm, '[data-theme-custom-row]'), 5000);
+    await fill(gm, '[data-game-theme-base]', 'light');
+    await fill(gm, '[data-game-theme-tint]', '#000000');
+    await fill(gm, '[data-game-theme-accent]', '#ffff00');
+    for (const p of [ann, bob, eye, gm]) {
+      await until('the custom theme everywhere', async () => { const l = await look(p); return l.mark === 'custom' && l.theme === 'light' && l.accent !== '#ffff00'; }, 10000);
+      const l = await look(p);
+      if (l.text < 4.5 || l.dim < 4.5) throw new Error('text is hard to read: ' + JSON.stringify(l));
+    }
+    if (!(await disabled(ann, '[data-accent-pick]'))) throw new Error('Ann can still pick her accent');
+    await fill(gm, '[data-game-theme]', '');
+    await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'accent' && l.theme === 'dark'; }, 10000);
+    await click(ann, '[data-act=accent-reset]');
+    await until('the theme\'s own accent', async () => (await look(ann)).mark === '', 5000);
+    await click(gm, '[data-act=go-table]');
+  });
+
   await check('a recording link (OBS) joins by itself, shows the table without names, and nobody sees or counts it', async () => {
     await showSettings();
     await until('the recording section', () => has(gm, '[data-section=recording] [data-link]'), 5000);
@@ -601,6 +635,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 19;
+const TOTAL = 20;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, cleanId, parseLink, recWant } from './link';
-import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type SayMsg } from './messages';
+import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg } from './messages';
 
 describe('join link', () => {
   it('reads room, password, game and name from the fragment', () => {
@@ -88,5 +88,20 @@ describe('messages', () => {
     expect(r.ok && (r.msg as MediaMsg).away).toBeUndefined();
     expect(parse(make<RingMsg>('gm', { t: 'ring' })).ok).toBe(true);
     expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
+  });
+  it('a custom theme in the roster: two strict "#rrggbb" colours over a base, or nothing (N7)', () => {
+    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const ok = parse(make<RosterMsg>('gm', { ...base, theme: 'dark', custom: { accent: '#4C8DFF', tint: '#2d4a70' } }));
+    expect(ok.ok && (ok.msg as RosterMsg).custom).toEqual({ accent: '#4C8DFF', tint: '#2d4a70' });
+    for (const custom of [{ accent: 'red', tint: '#2d4a70' }, { accent: '#4c8dff', tint: '#2d4a7' }, { accent: '#4c8dff;x', tint: '#2d4a70' }, { accent: '#4c8dff' }, 'x']) {
+      const r = parse({ ...make<RosterMsg>('gm', { ...base, theme: 'dark' }), custom });
+      expect(r.ok && (r.msg as RosterMsg).custom).toBeUndefined();
+      expect(r.ok && (r.msg as RosterMsg).theme).toBe('dark');
+    }
+    // Without a base there is nothing to go over; extra fields are not passed on.
+    const r = parse({ ...make<RosterMsg>('gm', base), custom: { accent: '#4c8dff', tint: '#2d4a70' } });
+    expect(r.ok && (r.msg as RosterMsg).custom).toBeUndefined();
+    const extra = parse({ ...make<RosterMsg>('gm', { ...base, theme: 'light' }), custom: { accent: '#4c8dff', tint: '#2d4a70', x: 'url(a)' } });
+    expect(extra.ok && (extra.msg as RosterMsg).custom).toEqual({ accent: '#4c8dff', tint: '#2d4a70' });
   });
 });

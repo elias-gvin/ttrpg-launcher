@@ -8,6 +8,7 @@
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
+import { isHex } from '../ui/colors';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
@@ -47,6 +48,11 @@ export interface RosterMsg extends Base {
   screen?: boolean;
   /** The theme the GM set for everyone in this game; absent: each person's own. */
   theme?: 'dark' | 'light';
+  /**
+   * The GM's custom theme over that base (N7): accent colour and background tint, each
+   * exactly "#rrggbb". An older page ignores it and still gets the base theme.
+   */
+  custom?: { accent: string; tint: string };
   /** The GM switched on big pictures for tiles whose camera is off. */
   big?: boolean;
   /** Room video quality the GM set; absent: auto. */
@@ -151,6 +157,10 @@ export function parse(data: unknown): Parsed {
       }
       if (typeof d.screen !== 'boolean') delete d.screen;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
+      // Colours from another page go into the page's style: only two plain "#rrggbb" values.
+      const c = d.custom as Record<string, unknown> | undefined;
+      if (d.theme && c && typeof c === 'object' && isHex(c.accent) && isHex(c.tint)) d.custom = { accent: c.accent, tint: c.tint };
+      else delete d.custom;
       if (d.big !== true) delete d.big;
       if (d.showPrivate !== true) delete d.showPrivate;
       if (d.noLog !== true) delete d.noLog;

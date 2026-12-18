@@ -9,7 +9,11 @@ import { pickAvatar } from './avatar';
 import { ReportProblem } from './Report';
 import { LAYOUTS, type LayoutPref } from './layout';
 import { usePanelWidth } from './Panel';
+import { BASES } from './colors';
 import { SCALE_MAX, SCALE_MIN, type ThemePref } from './theme';
+
+/** The accent the colour picker starts from: the one of the theme shown now. */
+const accentOfTheme = (t: ThemePref) => BASES[t === 'system' ? (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : t].accent;
 import { Avatar } from './Tile';
 
 export interface SettingsProps {
@@ -44,6 +48,11 @@ export interface SettingsProps {
   onScale: (s: number) => void;
   /** Set by the GM for everyone at this table; the person's own switch is then greyed out. */
   enforcedTheme?: 'dark' | 'light';
+  /** The GM's theme is custom (N7): its own colours over that base. */
+  enforcedCustom?: boolean;
+  /** This person's own accent colour, "#rrggbb" (N7); absent: the theme's own. */
+  accent?: string;
+  onAccent: (a: string | undefined) => void;
   /** How this page is at the table, in words, for "Report a problem": GM, player, guest player, spectator. */
   role: string;
 }
@@ -212,11 +221,25 @@ export function Settings(p: SettingsProps) {
           </div>
           {p.enforcedTheme ? (
             <div className="small set-enforced" data-theme-enforced={p.enforcedTheme}>
-              🔒 The GM set the {p.enforcedTheme} theme for everyone in this game.{p.isGm ? ' Change it in Game settings.' : ' Your own choice comes back in other games.'}
+              🔒 The GM set {p.enforcedCustom ? `a custom ${p.enforcedTheme} theme` : `the ${p.enforcedTheme} theme`} for everyone in this game.{p.isGm ? ' Change it in Game settings.' : ' Your own choice comes back in other games.'}
             </div>
           ) : (
             <div className="faint small">System follows your computer's own setting.</div>
           )}
+          <div className="set-row">
+            <span className="set-label grow">Accent colour</span>
+            {/* A device setting like the theme; the GM's theme for everyone wins while it is set. */}
+            <input
+              type="color"
+              className="set-color"
+              data-accent-pick
+              aria-label="Accent colour"
+              disabled={!!p.enforcedTheme}
+              value={p.accent ?? accentOfTheme(p.theme)}
+              onChange={(e) => p.onAccent(e.target.value.toLowerCase())}
+            />
+            <button className="set-step" data-act="accent-reset" disabled={!!p.enforcedTheme || !p.accent} title="The theme's own accent colour" onClick={() => p.onAccent(undefined)}>Default</button>
+          </div>
           <div className="set-row">
             <span className="set-label grow">Interface size</span>
             <button className="set-step" data-act="scale-down" aria-label="Smaller" disabled={p.scale <= SCALE_MIN} onClick={() => p.onScale(p.scale - 0.1)}>A−</button>

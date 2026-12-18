@@ -21,6 +21,8 @@ import { admit, savesLog, type Game } from './game';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
+/** The GM's custom theme colours (N7), only with a base theme to go over. */
+const customOf = (game: Game | undefined) => (game?.theme && game.themeCustom ? { accent: game.themeCustom.accent, tint: game.themeCustom.tint } : undefined);
 /** An error in words, also when it is not an Error object. */
 /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
 export const MEDIA_TIMEOUT_MS = 20_000;
@@ -127,6 +129,7 @@ export class Session {
       this.gmName = opts.name;
       this.chat = opts.history ?? [];
       this.enforcedTheme = opts.gm.game()?.theme;
+      this.customTheme = customOf(opts.gm.game());
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
@@ -195,6 +198,8 @@ export class Session {
   shareProblem: string | undefined;
   /** The theme the GM set for everyone, if any. */
   enforcedTheme: 'dark' | 'light' | undefined;
+  /** The colours of the GM's custom theme over that base (N7), if it is custom. */
+  customTheme: { accent: string; tint: string } | undefined;
   /** The GM's switch for this game: big pictures in tiles whose camera is off. */
   bigAvatars = false;
   /**
@@ -857,7 +862,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
+    if (changed || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -882,11 +887,13 @@ export class Session {
   private sendRoster(uuid?: string): void {
     if (!this.opts.gm || this.startedAt === null) return;
     const theme = this.opts.gm.game()?.theme;
+    const custom = customOf(this.opts.gm.game());
     const big = !!this.opts.gm.game()?.bigAvatars;
     const quality = this.opts.gm.game()?.quality;
     const showPrivate = !!this.opts.gm.game()?.showPrivate;
     this.showPrivate = showPrivate;
     this.enforcedTheme = theme;
+    this.customTheme = custom;
     this.bigAvatars = big;
     this.quality = quality ?? 'auto';
     this.applyCaps();
@@ -894,6 +901,7 @@ export class Session {
       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(theme ? { theme } : {}),
+      ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
@@ -969,6 +977,7 @@ export class Session {
       this.gmName = msg.gmName;
       this.screenOn = !!msg.screen;
       this.enforcedTheme = msg.theme;
+      this.customTheme = msg.custom;
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
       this.showPrivate = !!msg.showPrivate;
