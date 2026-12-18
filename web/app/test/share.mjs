@@ -738,6 +738,51 @@ try {
     return `the rectangle within ${ms} ms`;
   });
 
+  await check('a player on a phone (N13): faces fill the screen, panels cover it with a ✕, the rail sits in the bottom bar', async () => {
+    const phone = (page) => page.evaluate(() => document.querySelector('.table').classList.contains('phone'));
+    const covers = (page) => page.evaluate(() => {
+      const r = document.querySelector('.middle > aside.chat')?.getBoundingClientRect();
+      return !!r && r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight;
+    });
+    const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.bottombar').scrollWidth <= innerWidth);
+    try {
+      for (const [w, h] of [[390, 844], [844, 390]]) {
+        for (const p of [ann, eye]) await p.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
+        await sleep(800);
+        for (const p of [ann, eye]) {
+          if (!(await phone(p))) throw new Error(`not the phone layout at ${w}x${h}`);
+          if (!(await has(p, '.bottombar .rail [data-act=chat-toggle]'))) throw new Error('the rail is not in the bottom bar');
+          if (!(await noScroll(p))) throw new Error(`something sticks out at ${w}x${h}`);
+          const a = await allInside(p);
+          if (a.outside || a.parts < 3) throw new Error(`${w}x${h}: ` + JSON.stringify(a));
+        }
+        if (!(await ann.evaluate(() => [...document.querySelectorAll('.bottombar .wide-only')].every((el) => getComputedStyle(el).display === 'none')))) throw new Error('the bottom bar shows words');
+        for (const panel of ['chat', 'settings', 'files']) {
+          await click(ann, `[data-act=${panel}-toggle]`);
+          await until(panel + ' covers the table', () => covers(ann), 3000);
+          await click(ann, '[data-act=panel-close]');
+          await until(panel + ' closed', async () => !(await has(ann, '.middle > aside.chat')), 3000);
+        }
+      }
+      // A share on top of the faces when the phone is upright.
+      await ann.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+      await toggleShare();
+      await until('the share on top', async () => {
+        const s = await share(ann);
+        const y = await ann.evaluate(() => Math.min(...[...document.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect().top)));
+        const top = await ann.evaluate(() => document.querySelector('[data-share-view]').getBoundingClientRect().bottom);
+        return s?.playing && s.kind === 'big' && top <= y;
+      }, 30000);
+      await toggleShare();
+      // The GM's page keeps the desktop layout, also in a narrow window.
+      await gm.setViewport({ width: 600, height: 760 });
+      await sleep(500);
+      if (await phone(gm)) throw new Error('the GM page turned into the phone layout');
+    } finally {
+      for (const p of [ann, eye, gm]) await view(p);
+    }
+  });
+
   await check('ending the session during a share ends it cleanly', async () => {
     await toggleShare();
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);

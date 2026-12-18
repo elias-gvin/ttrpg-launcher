@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitGrid, GAP, place, plan, type Rect } from './layout';
+import { FILL, fillGrid, fitGrid, GAP, phonePlan, place, plan, type Rect } from './layout';
 
 const fits = (n: number, W: number, H: number) => {
   const f = fitGrid(n, W, H);
@@ -115,5 +115,51 @@ describe('"Speaker big" (N6)', () => {
     const g = place(plan('speaker', false, 1, 800, 600), 1, 800, 600);
     expect(g.big).toBeUndefined();
     expect(g.tiles[0]).toEqual({ x: 0, y: 75, w: 800, h: 450 });
+  });
+});
+
+describe('the phone layout (N13)', () => {
+  const inside = (f: { cols: number; rows: number; w: number; h: number }, n: number, W: number, H: number) => {
+    expect(f.cols * f.rows).toBeGreaterThanOrEqual(n);
+    expect(f.cols * f.w + GAP * (f.cols - 1)).toBeLessThanOrEqual(W);
+    expect(f.rows * f.h + GAP * (f.rows - 1)).toBeLessThanOrEqual(H);
+  };
+  it('fills an upright phone with one or two columns, and a sideways one with one or two rows', () => {
+    for (let n = 1; n <= 8; n++) {
+      const up = fillGrid(n, 378, 740);
+      inside(up, n, 378, 740);
+      expect(up.cols).toBeLessThanOrEqual(2);
+      const side = fillGrid(n, 830, 290);
+      inside(side, n, 830, 290);
+      expect(side.rows).toBeLessThanOrEqual(2);
+    }
+    // Three people upright: one column; four or five: two.
+    expect(fillGrid(3, 378, 740).cols).toBe(1);
+    expect(fillGrid(4, 378, 740).cols).toBe(2);
+    expect(fillGrid(5, 378, 740).cols).toBe(2);
+    // The tiles use the whole height (not 16:9).
+    const f = fillGrid(2, 378, 740);
+    expect(f.rows * f.h + GAP * (f.rows - 1)).toBeGreaterThan(730);
+  });
+  it('puts a share on top when upright, at the left when sideways, and the faces in what is left', () => {
+    const up = phonePlan(true, 4, 378, 740, 16 / 9);
+    expect(up.mode).toBe('top');
+    expect(up.share!.w).toBe(378);
+    expect(up.share!.h + GAP + up.faces.h).toBeLessThanOrEqual(740);
+    inside(up.tile, 4, up.faces.w, up.faces.h);
+    // The board (no size of its own) takes just over half the height.
+    const board = phonePlan(true, 4, 378, 740, FILL);
+    expect(board.share!.h).toBe(Math.floor(740 * 0.55));
+    const side = phonePlan(true, 4, 830, 290, 16 / 9);
+    expect(side.mode).toBe('side');
+    expect(side.faces.w + GAP + side.share!.w).toBeLessThanOrEqual(830);
+    inside(side.tile, 4, side.faces.w, side.faces.h);
+    expect(phonePlan(false, 3, 378, 740).mode).toBe('grid');
+    expect(phonePlan(true, 0, 378, 740).share!.w).toBe(378);
+  });
+  it('survives an empty stage', () => {
+    expect(fillGrid(0, 300, 300).w).toBe(0);
+    expect(fillGrid(3, 0, 0).w).toBe(0);
+    expect(phonePlan(true, 3, 0, 0).tile.w).toBe(0);
   });
 });

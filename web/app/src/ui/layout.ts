@@ -148,3 +148,56 @@ export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; t
   const big = { x: Math.round((W - s.w) / 2), y: Math.round(y0 + (strip ? p.faces.h + GAP : 0)), w: s.w, h: s.h };
   return { big, tiles: strip ? grid(0, y0, W, p.faces.h) : [] };
 }
+
+/**
+ * A phone (N13): n tiles that fill the box, in the number of columns that makes them
+ * closest to square. Tiles are not kept at 16:9 here: the video is cropped to the tile,
+ * and on a small screen a bigger face is worth more than the whole picture. A tall box
+ * (a phone held upright) gets one or two columns, a wide one (held sideways) one or two rows.
+ */
+export function fillGrid(n: number, W: number, H: number, gap = GAP): Fit {
+  if (n <= 0 || W <= 0 || H <= 0) return { cols: 1, rows: 1, w: 0, h: 0 };
+  const tall = H >= W;
+  let best: Fit | null = null;
+  let score = Infinity;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    if (tall ? cols > 2 : rows > 2) continue;
+    // A column or row left empty would only waste room.
+    if (cols > 1 && rows * cols - n >= rows) continue;
+    const w = (W - gap * (cols - 1)) / cols;
+    const h = (H - gap * (rows - 1)) / rows;
+    if (w <= 0 || h <= 0) continue;
+    const s = Math.abs(Math.log(w / h));
+    if (s < score) {
+      score = s;
+      best = { cols, rows, w: Math.floor(w), h: Math.floor(h) };
+    }
+  }
+  return best ?? { cols: 1, rows: n, w: Math.floor(W), h: Math.max(0, Math.floor((H - gap * (n - 1)) / n)) };
+}
+
+/**
+ * The phone layout (N13), for players' pages on a narrow screen. Nothing shared: the faces
+ * fill the stage. A shared screen or the board: on top of the faces when the phone is held
+ * upright (the faces fill what is left below), at the left when it is held sideways (the
+ * faces in a column beside it). The person's own layout choice does not apply here: a
+ * phone has room for one way only.
+ */
+export function phonePlan(hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT): Plan {
+  if (!hasShare) return { mode: 'grid', faces: { w: W, h: H }, tile: fillGrid(n, W, H) };
+  if (n === 0) return { mode: 'top', faces: { w: 0, h: 0 }, tile: fillGrid(0, 0, 0), share: contain(W, H, shareAspect) };
+  if (H >= W) {
+    // Upright: the share's picture as wide as the screen, at most 60 % of the height
+    // (the board takes 55 %), so the faces keep a useful size below it.
+    const share = contain(W, Math.floor(H * (shareAspect > 0 ? 0.6 : 0.55)), shareAspect);
+    const left = Math.max(0, H - share.h - GAP);
+    return { mode: 'top', faces: { w: W, h: left }, tile: fillGrid(n, W, left), share };
+  }
+  // Sideways: the faces in one column (two with many people), about a quarter of the width.
+  const cols = n > 3 ? 2 : 1;
+  const stripW = Math.floor(clamp(W * (cols === 2 ? 0.34 : 0.24), 110, 320));
+  const rows = Math.ceil(n / cols);
+  const tile = { cols, rows, w: Math.floor((stripW - GAP * (cols - 1)) / cols), h: Math.max(0, Math.floor((H - GAP * (rows - 1)) / rows)) };
+  return { mode: 'side', faces: { w: stripW, h: H }, tile, share: contain(W - stripW - GAP, H, shareAspect) };
+}

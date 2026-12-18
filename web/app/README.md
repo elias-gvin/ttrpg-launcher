@@ -317,6 +317,14 @@ except from a tab, which plays itself. ☕ Away silences the music for the perso
 GM away sends silence until back. Title, cover and play/pause come later with an optional
 helper on the GM's machine (MPRIS over a localhost WebSocket).
 
+## On a phone (N13)
+
+Players' and spectators' pages switch to a phone layout under 700 px wide or 480 px high
+(`PHONE_QUERY` in `src/ui/Table.tsx`, class `.table.phone`; never the GM's page): panels
+cover the screen with a ✕, the rail moves into the bottom bar, the bottom bar shows icons
+only, the faces fill the screen in one or two columns (`phonePlan` in `src/ui/layout.ts`),
+and a share or the board sits on top of them (at the left when the phone is sideways).
+
 ## Checks
 
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
@@ -324,7 +332,7 @@ helper on the GM's machine (MPRIS over a localhost WebSocket).
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
+    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board; N13: phone layout
     node test/files.mjs                    # N11: files and notes
     node test/music.mjs                    # N12: music from an input or a tab, the music bar
 

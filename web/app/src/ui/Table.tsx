@@ -53,6 +53,25 @@ function savedPanel(): PanelName | null {
   return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
 }
 
+/**
+ * A narrow screen (N13): a phone upright (under about 700 px wide) or sideways (under 480 px
+ * high). Players' pages then use the phone layout; the GM's page never does (it needs a
+ * desktop browser for the game folder anyway).
+ */
+export const PHONE_QUERY = '(max-width: 700px), (max-height: 480px)';
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia(PHONE_QUERY);
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
 /** Re-render whenever the session reports a change. */
 export function useSession(session: Session | null): number {
   const store = useMemo(() => {
@@ -86,7 +105,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null>(null);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
-  const [panel, setPanel] = useState<PanelName | null>(savedPanel);
+  // On a phone a panel covers the whole table (N13), so a player there starts at the table.
+  const [panel, setPanel] = useState<PanelName | null>(() => (!gm && typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches ? null : savedPanel()));
   const [chatSeen, setChatSeen] = useState(0);
   const [speakerId, setSpeakerId] = useState(joined.speakerId);
   const [layout, setLayout] = useState<LayoutPref>(() => loadPrefs().layout ?? 'auto');
@@ -94,6 +114,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [scale, setScale] = useState(() => clampScale(loadPrefs().scale ?? 1));
   const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
   const [gate, setGate] = useState(() => loadPrefs().gate);
+  const phone = useNarrow() && !gm;
   const stream = joined.stream;
   // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
   // `beforeAway` is what "I'm back" gives back.
@@ -427,6 +448,22 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const gmMusic = useGmMusic(session, away, link.fake);
   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
 
+  // The icon rail: beside the panels on a wide screen, in the bottom bar on a phone (N13).
+  const rail = (
+    <nav className="rail">
+      {hasChat && (
+        <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
+          💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
+        </button>
+      )}
+      {session.hasFiles && (
+        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
+      )}
+      <span className="grow" />
+      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+    </nav>
+  );
+
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
   else if (connected && phase === 'waiting') {
@@ -434,10 +471,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (
-    <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
+    <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
-        {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
+        {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></span>}
         {(session.isGm || phase === 'in') && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
         <span className="grow" />
         {topSlot}
@@ -497,6 +534,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         shareMuted={session.isGm || away}
         speakerId={speakerId}
         layout={layout}
+        phone={phone}
         big={bigId}
         hint={hint && <div className="hint">{hint}</div>}
         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
@@ -527,6 +565,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         ]}
       />
       </div>
+      {/* On a phone a panel covers the table (N13); this closes it again. */}
+      {phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || session.hasFiles) && (
+        <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table" onClick={() => togglePanel(panel)}>✕</button>
+      )}
       {chatOpen && <Chat session={session} me={id} watch={watch} />}
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
       {panel === 'files' && session.hasFiles && <Files session={session} />}
@@ -564,27 +606,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}
-      <nav className="rail">
-        {hasChat && (
-          <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
-            💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
-          </button>
-        )}
-        {session.hasFiles && (
-          <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
-        )}
-        <span className="grow" />
-        <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
-      </nav>
+      {!phone && rail}
       </div>
 
       <footer className="bottombar">
         <span className="side">
-          {watch && <span className="spectator" title="You came in through a spectator link">👁 Spectator · you see and hear the table; nobody sees or hears you</span>}
+          {watch && <span className="spectator" title="You came in through a spectator link: you see and hear the table; nobody sees or hears you">👁<span className="wide-only"> Spectator · you see and hear the table; nobody sees or hears you</span></span>}
         </span>
         {!watch && (
           <DeviceButton
-            label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}
+            label={<>🎤<span className="wide-only"> {hasMic ? (micOn ? 'Mic' : 'Mic off') : 'No mic'}</span></>}
             on={micOn && hasMic}
             disabled={!hasMic || away}
             onToggle={() => toggle('mic')}
@@ -598,7 +629,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         )}
         {!watch && (
           <DeviceButton
-            label={hasCam ? (camOn ? '📷 Camera' : '📷 Camera off') : '📷 No camera'}
+            label={<>📷<span className="wide-only"> {hasCam ? (camOn ? 'Camera' : 'Camera off') : 'No camera'}</span></>}
             on={camOn && hasCam}
             disabled={!hasCam || away}
             onToggle={() => toggle('cam')}
@@ -674,7 +705,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
             )}
           </div>
         ) : (
-          <button className="leave" onClick={leave}>Leave</button>
+          <>
+            {phone && rail}
+            <button className="leave" title="Leave the table" aria-label="Leave" onClick={leave}><span className="icon" aria-hidden>🚪</span><span className="wide-only">Leave</span></button>
+          </>
         )}
         <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
       </footer>
@@ -705,7 +739,7 @@ function Timer({ since }: { since: number }) {
 }
 
 function DeviceButton(p: {
-  label: string;
+  label: ReactNode;
   on: boolean;
   disabled: boolean;
   onToggle: () => void;

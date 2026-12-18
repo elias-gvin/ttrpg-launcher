@@ -123,7 +123,7 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
         aria-expanded={p.open}
         title="Music for everyone: from a sound device or a browser tab"
         onClick={p.onOpen}
-      >🎵<span className="label"> {on ? 'Music' : 'Music…'} ▾</span></button>
+      >🎵<span className="wide-only"> {on ? 'Music' : 'Music…'} ▾</span></button>
       {p.open && (
         <div className="popover up music-menu" data-menu="music" role="menu">
           <span className="small dim menu-head">Music source</span>
@@ -193,7 +193,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
   const fromTab = session.isGm && session.musicSource === 'tab';
   return (
     <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
-      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="label"> Music</span></span>
+      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="wide-only"> Music</span></span>
       {fromTab ? (
         <span className="small dim" data-music-from-tab>from a tab · you hear the tab itself</span>
       ) : (
@@ -223,7 +223,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
               setMuted(!muted);
               savePrefs({ musicMuted: !muted });
             }}
-          >{muted ? '🔇 Unmute' : 'Mute for me'}</button>
+          >{muted ? '🔇' : '🔈'}<span className="wide-only">{muted ? ' Unmute' : ' Mute for me'}</span></button>
           {stream && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
         </>
       )}

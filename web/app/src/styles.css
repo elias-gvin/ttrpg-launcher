@@ -492,5 +492,59 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .music-bar input[type=range] { width: 96px; padding: 0; accent-color: var(--accent); }
 .music-bar .music-level { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0; color: var(--dim); }
 .music-bar .sep { width: 1px; align-self: stretch; background: var(--line); }
+.music-bar .music-mute { white-space: nowrap; }
 .music-bar .music-mute.on { color: var(--bad); }
 .music-bar .danger { color: var(--bad); }
+
+/* N13: the phone layout, on players' and spectators' pages only (`.table.phone`, set from
+   Table.tsx when "(max-width: 700px), (max-height: 480px)" matches; never on the GM's page).
+   The panels cover the table with a ✕ to go back, the rail moves into the bottom bar, the
+   bottom bar shows icons only, and the faces fill the screen (phonePlan in layout.ts). */
+.leave .icon { display: none; }
+.panel-close { display: none; }
+.table.phone .topbar { height: 44px; gap: 8px; padding: 0 8px; }
+.table.phone .topbar .game { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.table.phone .banner { margin: 0 6px 6px; padding: 6px 10px; font-size: 13px; }
+.table.phone .stage-inner { inset: 0 6px; }
+.table.phone .stage-inner.phone.top { flex-direction: column; }
+.table.phone .stage-inner.phone.side { flex-direction: row; }
+.table.phone .middle > aside.chat {
+  position: fixed; inset: 0; z-index: 30; width: auto !important; max-width: none;
+  border: 0; border-radius: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.table.phone .middle > aside.chat .chat-resize { display: none; }
+/* Room for the ✕ at the right of every panel's head. */
+.table.phone .middle > aside.chat .chat-head { padding-right: 56px; min-height: 48px; align-items: center; flex-wrap: wrap; }
+.table.phone .panel-close {
+  display: block; position: fixed; top: 6px; right: 8px; z-index: 31;
+  width: 40px; height: 40px; padding: 0; border-radius: 8px; font-size: 18px;
+}
+.table.phone .bottombar { height: 56px; gap: 6px; padding: 0 6px; padding-bottom: env(safe-area-inset-bottom); justify-content: center; }
+.table.phone .bottombar .wide-only { display: none; }
+.table.phone .bottombar .side { flex: 0 0 auto; }
+.table.phone .bottombar .side.right { display: none; }
+.table.phone .bottombar .side:empty { display: none; }
+.table.phone .split-main { padding: 9px 10px; }
+.table.phone .split-arrow { padding: 9px 6px; }
+.table.phone .away-btn { padding: 9px 10px; }
+.table.phone .leave { padding: 9px 10px; }
+.table.phone .leave .icon { display: inline; }
+.table.phone .spectator { padding: 6px 8px; }
+/* The rail, laid flat in the bottom bar. */
+.table.phone .bottombar .rail { width: auto; flex-direction: row; gap: 2px; padding: 0; border: 0; }
+.table.phone .bottombar .rail .grow { display: none; }
+.table.phone .bottombar .rail-btn { width: 38px; height: 40px; }
+.table.phone .bottombar .rail-btn.on { box-shadow: inset 0 -2px 0 var(--accent); }
+/* Menus that open upwards stay on the screen. */
+.table.phone .popover.up { max-width: calc(100vw - 12px); }
+.table.phone .popover .item { white-space: normal; }
+/* The music bar: the note only, its slider shorter. */
+.table.phone .music-bar { gap: 6px; padding: 2px 6px; }
+.table.phone .topbar .wide-only { display: none; }
+.table.phone .topbar > span { white-space: nowrap; }
+.table.phone .music-bar input[type=range] { width: 70px; }
+/* Tiles have no hover on a touch screen: their ⋯ menu stays visible. */
+@media (hover: none) { .table.phone .tile-menu { opacity: 1; } }
+/* The join screen on a phone: less padding around its card. */
+@media (max-width: 480px) { .center { padding: 8px; } .card { padding: 20px 16px; } }

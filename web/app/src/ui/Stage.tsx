@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { canPickSpeakers } from '../rtc/media';
-import { FILL, place, plan, type LayoutPref } from './layout';
+import { FILL, phonePlan, place, plan, type LayoutPref } from './layout';
 
 interface Props {
   /** The shared screen, if any. */
@@ -27,9 +27,11 @@ interface Props {
    * fills the space the faces leave, since it has no picture size of its own.
    */
   board?: ReactNode;
+  /** A player's page on a phone (N13): the faces fill the screen, a share sits on top of them. */
+  phone?: boolean;
 }
 
-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board }: Props) {
+export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone }: Props) {
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
@@ -42,7 +44,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+    // The measured element is another one when the page switches between placed tiles
+    // ("Speaker big") and the flex layout, e.g. a phone turned to the phone layout (N13).
+  }, [layout === 'speaker' && !phone]);
 
   // "Speaker big" animates tiles that move, but not on the first render, when every size
   // is still 0 and they would fly in from the corner. Once the real places are in the DOM,
@@ -71,13 +75,14 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   const boardHere = !share && board ? createPortal(board, boardHome) : null;
 
   const shown = !!share || !!board;
-  const p = plan(layout, shown, tiles.length, size.w, size.h, share ? aspect : board ? FILL : 16 / 9);
+  const shareAspect = share ? aspect : board ? FILL : 16 / 9;
+  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect) : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
   /** The middle: the shared screen, or the place of the board. */
   const middle = (style?: CSSProperties, tile?: boolean) => share
     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
     : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style} ref={holdBoard} />;
 
-  if (layout === 'speaker') {
+  if (layout === 'speaker' && !phone) {
     // Every tile is placed by hand in one parent, so a tile that moves between the strip and
     // the big place stays the same element: its video and sound go on without a break.
     const bigTile = p.speaker ? (tiles.find((t) => t.key === bigKey) ?? tiles[0]) : undefined;
@@ -112,7 +117,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
 
   return (
     <main className="stage-area">
-      <section className={'stage-inner ' + p.mode} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
         {big && middle({ width: p.share!.w, height: p.share!.h })}
         <div className="faces" style={facesStyle}>
           {shown && !big && middle(undefined, true)}
