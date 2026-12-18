@@ -67,10 +67,19 @@ async function remembered(): Promise<Dir | null> {
 
 // --- small file helpers ---
 
+// Creating a file handle makes an empty file at once, before anything is
+// written, so a first save cut short (reload, closed tab) leaves an empty file:
+// that reads as "not there yet". Damaged non-empty text still throws, because
+// that is real damage and must not be written over silently.
+export function parseJsonFile<T>(text: string): T | null {
+  if (text.trim() === '') return null;
+  return JSON.parse(text) as T;
+}
+
 async function readJson<T>(dir: Dir, name: string): Promise<T | null> {
   try {
     const file = await (await dir.getFileHandle(name)).getFile();
-    return JSON.parse(await file.text()) as T;
+    return parseJsonFile<T>(await file.text());
   } catch (err) {
     if ((err as DOMException).name === 'NotFoundError') return null;
     throw err;
