@@ -308,7 +308,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // After every render: listen to exactly the people shown, and to this page's own microphone.
   useEffect(() => {
     const tracks = new Map<string, MediaStreamTrack>();
-    if (!watch && micOn && rawMic.current) tracks.set(id, rawMic.current);
+    // Own outline: what the others actually receive. With a threshold set by hand that is
+    // the sound after the threshold, not the microphone itself (GM, 2026-12-18).
+    const sent = gateLive.current && gateRef.current ? gateRef.current.track : rawMic.current;
+    if (!watch && micOn && sent) tracks.set(id, sent);
     for (const p of peers) {
       const t = p.mic ? p.stream.getAudioTracks()[0] : undefined;
       if (t) tracks.set(p.id, t);
