@@ -434,6 +434,20 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     localStorage.setItem('table.panel', next ?? 'none');
     setPanel(next);
   };
+  // On a phone an open panel covers the table (N13). The table behind it is then inert, so
+  // a screen reader or Tab cannot wander into what is hidden, and Esc goes back to it.
+  const phonePanel = phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || session.hasFiles) ? panel : null;
+  useEffect(() => {
+    if (!phonePanel) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A picture shown over the panel closes first (its own Esc).
+      if (e.key !== 'Escape' || document.querySelector('.overlay')) return;
+      localStorage.setItem('table.panel', 'none');
+      setPanel(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phonePanel]);
   const share = session.screenStream;
   // The GM away with a screen share running (review of N5): the picture stays (the table
   // keeps its map or handout), but the share's sound (a tab's music, a video) is paused
@@ -507,7 +521,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       )}
 
       <div className="middle">
-      <div className="stage">
+      <div className="stage" inert={!!phonePanel}>
       {/* Above the tiles, not over them: the person's own camera picture made it hard to read (GM, 2026-12-16). */}
       {connected && phase === 'waiting' && !session.gmPresent && (
         <div className="not-started" data-waiting="1">
@@ -566,8 +580,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       />
       </div>
       {/* On a phone a panel covers the table (N13); this closes it again. */}
-      {phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || session.hasFiles) && (
-        <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table" onClick={() => togglePanel(panel)}>✕</button>
+      {phonePanel && (
+        <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table (Esc)" onClick={() => togglePanel(phonePanel)}>✕</button>
       )}
       {chatOpen && <Chat session={session} me={id} watch={watch} />}
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
@@ -609,13 +623,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {!phone && rail}
       </div>
 
-      <footer className="bottombar">
+      <footer className="bottombar" inert={!!phonePanel}>
         <span className="side">
           {watch && <span className="spectator" title="You came in through a spectator link: you see and hear the table; nobody sees or hears you">👁<span className="wide-only"> Spectator · you see and hear the table; nobody sees or hears you</span></span>}
         </span>
         {!watch && (
           <DeviceButton
             label={<>🎤<span className="wide-only"> {hasMic ? (micOn ? 'Mic' : 'Mic off') : 'No mic'}</span></>}
+            name={hasMic ? (micOn ? 'Mic on' : 'Mic off') : 'No mic'}
             on={micOn && hasMic}
             disabled={!hasMic || away}
             onToggle={() => toggle('mic')}
@@ -630,6 +645,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         {!watch && (
           <DeviceButton
             label={<>📷<span className="wide-only"> {hasCam ? (camOn ? 'Camera' : 'Camera off') : 'No camera'}</span></>}
+            name={hasCam ? (camOn ? 'Camera on' : 'Camera off') : 'No camera'}
             on={camOn && hasCam}
             disabled={!hasCam || away}
             onToggle={() => toggle('cam')}
@@ -740,6 +756,8 @@ function Timer({ since }: { since: number }) {
 
 function DeviceButton(p: {
   label: ReactNode;
+  /** The full state in words ("Mic off"): the label's words are hidden on a phone (N13). */
+  name: string;
   on: boolean;
   disabled: boolean;
   onToggle: () => void;
@@ -752,7 +770,7 @@ function DeviceButton(p: {
 }) {
   return (
     <div className={'split' + (p.on ? '' : ' off')} data-kind={p.kind} onClick={(e) => e.stopPropagation()}>
-      <button className="split-main" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on}>{p.label}</button>
+      <button className="split-main" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.label}</button>
       <button className="split-arrow" onClick={p.onOpen} disabled={p.list.length === 0} aria-label="Choose device">▾</button>
       {p.open && (
         <div className="popover up">

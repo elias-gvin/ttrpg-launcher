@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers, listDevices } from '../rtc/media';
-import { captureMusic, clampLevel, isMusicDevice, MUSIC_DEVICE, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
+import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MUSIC_DEVICE, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
 
@@ -18,11 +18,17 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
   const [level, setLevelState] = useState(() => clampLevel(loadPrefs().musicLevel ?? 1));
   const [deviceId, setDeviceId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // Whether the GM's page plays what it sends. Only the music device by default: any other
+  // input (a microphone, "Monitor of" the real speakers) already reaches the GM, and
+  // playing it again here would feed it back into itself.
+  const [hear, setHear] = useState(false);
+  const [label, setLabel] = useState<string | undefined>();
 
   const close = () => {
     mix.current?.close();
     mix.current = null;
     setDeviceId(undefined);
+    setLabel(undefined);
   };
 
   const stop = async () => {
@@ -51,22 +57,28 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     }
     const next = new MusicMix(input, level);
     next.setPaused(away);
+    // The tab was closed or "Stop sharing" was pressed, or the device went away. Listened
+    // for before the wait below, and checked after it, so an end during the wait counts.
+    const ended = () => input.getAudioTracks().some((t) => t.readyState === 'ended');
+    for (const t of input.getAudioTracks()) {
+      t.addEventListener('ended', () => {
+        if (mix.current === next) void stop();
+      });
+    }
     const ok = await session.startMusic(next.output, source.kind);
     setBusy(false);
     if (!ok) return next.close();
     // The old mix's output was stopped by the room when the new stream took its place.
     mix.current?.close();
     mix.current = next;
+    const name = input.getAudioTracks()[0]?.label ?? '';
+    setLabel(source.kind === 'device' ? name : undefined);
+    setHear(source.kind === 'device' && isMusicDevice(name));
     // The ID the browser actually opened (the one asked for, or the default input when none was).
     const opened = source.kind === 'device' ? input.getAudioTracks()[0]?.getSettings().deviceId || source.deviceId : undefined;
     setDeviceId(opened);
     if (opened) savePrefs({ musicId: opened });
-    // The tab was closed or "Stop sharing" was pressed, or the device went away.
-    for (const t of input.getAudioTracks()) {
-      t.addEventListener('ended', () => {
-        if (mix.current === next) void stop();
-      });
-    }
+    if (ended()) void stop();
   };
 
   const setLevel = (v: number) => {
@@ -86,10 +98,12 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     if (!session.musicOn && mix.current) close();
   });
 
-  return { level, setLevel, start, stop, deviceId, busy };
+  return { level, setLevel, start, stop, deviceId, busy, hear, setHear, label };
 }
 
 export type GmMusic = ReturnType<typeof useGmMusic>;
+
+const MONITOR_WARNING = 'This is everything your computer plays, the players’ voices too: they will hear themselves. Use “TTRPG Music” or a browser tab.';
 
 /** GM: the 🎵 button in the bottom bar and its menu. */
 export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDeviceInfo[]; open: boolean; onOpen: () => void; onClose: () => void }) {
@@ -139,8 +153,10 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
                 role="menuitemradio"
                 aria-checked={current}
                 disabled={music.busy}
+                title={isOutputMonitor(d.label) ? MONITOR_WARNING : undefined}
+                data-music-monitor={isOutputMonitor(d.label) ? '1' : undefined}
                 onClick={() => pick({ kind: 'device', deviceId: d.deviceId })}
-              >🎚 {d.label || `Input ${i + 1}`}{current ? ' ✓' : ''}</button>
+              >🎚 {d.label || `Input ${i + 1}`}{isOutputMonitor(d.label) ? ' ⚠' : ''}{current ? ' ✓' : ''}</button>
             );
           })}
           <button
@@ -191,6 +207,9 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
   const stream = session.musicStream;
   // The GM playing a tab hears the tab itself; playing it here as well would double it.
   const fromTab = session.isGm && session.musicSource === 'tab';
+  // The GM's page plays a device's sound only when asked (useGmMusic: feedback otherwise).
+  const play = !session.isGm || !!p.music?.hear;
+  const monitor = session.isGm && !fromTab && !!p.music?.label && isOutputMonitor(p.music.label);
   return (
     <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
       <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="wide-only"> Music</span></span>
@@ -198,6 +217,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
         <span className="small dim" data-music-from-tab>from a tab · you hear the tab itself</span>
       ) : (
         <>
+          {play && (<>
           <input
             type="range"
             min={0}
@@ -224,9 +244,16 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
               savePrefs({ musicMuted: !muted });
             }}
           >{muted ? '🔇' : '🔈'}<span className="wide-only">{muted ? ' Unmute' : ' Mute for me'}</span></button>
-          {stream && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
+          </>)}
+          {session.isGm && p.music && (
+            <label className="small music-hear" title="Play what you send on this page too. Leave off when you already hear the source, or it loops back.">
+              <input type="checkbox" checked={p.music.hear} data-music-hear onChange={(e) => p.music!.setHear(e.target.checked)} /> Hear it here
+            </label>
+          )}
+          {stream && play && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
         </>
       )}
+      {monitor && <span className="small warn" data-music-monitor-warning title={MONITOR_WARNING}>⚠ Players will hear themselves</span>}
       {session.isGm && p.music && (
         <>
           <span className="sep" />

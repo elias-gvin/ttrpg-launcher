@@ -297,8 +297,10 @@ export class Session {
   musicProblem: string | undefined;
 
   /**
-   * The music to play on this page: on the GM's page what is sent (the GM hears what the
-   * players hear), elsewhere the GM's music stream once it arrived.
+   * The music this page could play: on the GM's page what is sent, elsewhere the GM's
+   * music stream once it arrived. The GM's page plays it only when the source is the music
+   * device or the GM asked to hear it (Music.tsx): an input that already reaches the GM's
+   * speakers, played again, would loop back into itself.
    */
   get musicStream(): MediaStream | null {
     return this.opts.gm ? this.room.localMusic : this.musicOn ? this.room.music : null;
@@ -314,6 +316,9 @@ export class Session {
     try {
       await this.room.shareMusic(stream);
     } catch (err) {
+      // Stopped, or another source chosen, while this one was connecting: whoever did that
+      // already set the state; nothing to report.
+      if ((err as Error)?.name === 'MusicCancelled' || (this.room.localMusic && this.room.localMusic !== stream)) return false;
       // The SDK rejects with a plain Event when its link to the signalling server fails.
       this.musicProblem = `Could not send the music to the room: ${err instanceof Error ? why(err) : 'no connection to the room'}`;
       if (this.musicOn) {
@@ -325,6 +330,8 @@ export class Session {
       this.emit();
       return false;
     }
+    // The same race, seen from here: only the stream the room is sending now turns music on.
+    if (this.room.localMusic !== stream) return false;
     const was = this.musicOn;
     this.musicOn = true;
     this.musicSource = source;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampLevel, isMusicDevice, musicSdp, pickMusicDevice } from './music';
+import { clampLevel, isMusicDevice, isOutputMonitor, musicSdp, pickMusicDevice } from './music';
 
 describe('music input (N12)', () => {
   const inputs = [
@@ -15,6 +15,12 @@ describe('music input (N12)', () => {
     expect(pickMusicDevice([{ deviceId: 'x', label: 'ttrpg music (virtual)' }])).toBe('x');
     expect(isMusicDevice('Monitor of TTRPG Music')).toBe(true);
     expect(isMusicDevice('USB Mic')).toBe(false);
+  });
+  it('tells the monitor of a real output (it would loop the voices back) from the music device', () => {
+    expect(isOutputMonitor('Monitor of Built-in Audio Analog Stereo')).toBe(true);
+    expect(isOutputMonitor('  monitor of HDMI')).toBe(true);
+    expect(isOutputMonitor('Monitor of TTRPG Music')).toBe(false);
+    expect(isOutputMonitor('USB Mic')).toBe(false);
   });
   it('keeps the level between 0 and 1', () => {
     expect(clampLevel(0.4)).toBe(0.4);

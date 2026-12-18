@@ -499,6 +499,8 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .music-bar .music-mute { white-space: nowrap; }
 .music-bar .music-mute.on { color: var(--bad); }
 .music-bar .danger { color: var(--bad); }
+.music-bar .music-hear { display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 0; white-space: nowrap; color: var(--dim); }
+.music-bar .warn { padding: 2px 8px; white-space: nowrap; }
 
 /* N13: the phone layout, on players' and spectators' pages only (`.table.phone`, set from
    Table.tsx when "(max-width: 700px), (max-height: 480px)" matches; never on the GM's page).

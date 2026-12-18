@@ -317,15 +317,21 @@ automatic volume off and two channels, goes through a gain (the **level sent to 
 `MusicMix` in `src/rtc/music.ts`), and is sent as stereo Opus aimed at 128 kbps: the SDK's
 `audioBitrate` puts a 128 kbps cap on the sender, and the music SDK object edits every answer
 it receives to say `stereo=1; sprop-stereo=1; maxaveragebitrate=128000` (`musicSdp`;
-without it Chrome sends mono at about 32 kbps). The roster says `music: true` while it plays,
+without it Chrome sends mono at about 32 kbps). Every page that receives the music makes the
+same edit to its own answer before using it (`stereoMusicViews` on the main SDK object, for
+connections viewing a `_music` stream), because Chrome's Opus decoder takes its channel
+count from the receiver's own description. The roster says `music: true` while it plays,
 and pages fetch the stream only then (like the screen). Recording pages play it wherever
 their sound is on, except a one-person link.
 
 **The music bar** in the top bar, while music plays, for everyone at the table: "🎵 Music",
 their own volume and **Mute for me** (kept on this device, `musicVolume`/`musicMuted` in the
 prefs; the volume starts at 70 %). Players cannot stop it. The GM's bar also has the level
-sent to everyone and ⏹ Stop. The GM hears what is sent (after the level) through the page,
-except from a tab, which plays itself. ☕ Away silences the music for the person away; the
+sent to everyone and ⏹ Stop. The GM's page plays what is sent (after the level) only when the
+input is "TTRPG Music" or the GM ticks **Hear it here** (`data-music-hear`): any other input
+already reaches the GM, and an input named "Monitor of …" (a real output) would loop the
+voices back, so the menu marks those with ⚠ and the bar warns. A tab plays itself; the picker
+asks for a tab only (`systemAudio: 'exclude'`, a window or screen is refused). ☕ Away silences the music for the person away; the
 GM away sends silence until back. Title, cover and play/pause come later with an optional
 helper on the GM's machine (MPRIS over a localhost WebSocket).
 

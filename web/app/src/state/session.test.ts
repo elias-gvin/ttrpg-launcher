@@ -289,6 +289,31 @@ describe('music (N12)', () => {
     expect(t.b.musicOn).toBe(true);
   });
 
+  it('Stop or another source while the music is connecting: the late start does not turn it on (review of N12)', async () => {
+    const t = await table();
+    const room = t.gm.room as unknown as { localMusic: unknown; shareMusic: (s: unknown) => Promise<void> };
+    const plain = room.shareMusic;
+    let release = () => undefined as void;
+    room.shareMusic = async (s: unknown) => {
+      room.localMusic = s;
+      await new Promise<void>((r) => { release = r; });
+    };
+    const late = t.gm.startMusic(fakeStream, 'device');
+    await t.gm.stopMusic();
+    release();
+    expect(await late).toBe(false);
+    expect(t.gm.musicOn).toBe(false);
+    expect(t.gm.musicProblem).toBeUndefined();
+    // The room's own word for it: the start was cancelled. Nothing to report either.
+    room.shareMusic = async () => { throw Object.assign(new Error('stopped'), { name: 'MusicCancelled' }); };
+    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(false);
+    expect(t.gm.musicProblem).toBeUndefined();
+    room.shareMusic = plain;
+    await settle();
+    expect(t.a.musicOn).toBe(false);
+    expect(log.filter((e) => e.type === 'music')).toEqual([]);
+  });
+
   it('a room that refuses the stream leaves the music off with a reason', async () => {
     const t = await table();
     (t.gm.room as unknown as { musicFails: boolean }).musicFails = true;

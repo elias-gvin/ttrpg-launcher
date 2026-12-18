@@ -81,12 +81,13 @@ const browser = await puppeteer.launch({
 const errors = [];
 const contexts = [];
 /** A page in its own browser profile, like a separate person. */
-async function open(label, url, own = true) {
+async function open(label, url, own = true, init) {
   const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
   if (own) contexts.push(ctx);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
   await page.setViewport({ width: 1280, height: 760 });
+  if (init) await page.evaluateOnNewDocument(init);
   await page.goto(url);
   return page;
 }
@@ -166,16 +167,43 @@ const loudness = (page) => page.evaluate(async () => {
   return peak;
 });
 
+/** Keeps every connection a page makes in window.__pcs, to look at how the music comes in or goes out. */
+const trackPcs = () => {
+  const Orig = window.RTCPeerConnection;
+  window.__pcs = [];
+  window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc); return pc; };
+  window.RTCPeerConnection.prototype = Orig.prototype;
+};
+/** How far apart the left and right of the music this page receives are, over a second (0: mono). */
+const leftRight = (page) => page.evaluate(async () => {
+  const a = document.querySelector('audio[data-music-sound]');
+  if (!a?.srcObject) return -1;
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(a.srcObject);
+  const split = ctx.createChannelSplitter(2);
+  const l = ctx.createAnalyser();
+  const r = ctx.createAnalyser();
+  src.connect(split);
+  split.connect(l, 0);
+  split.connect(r, 1);
+  const bl = new Float32Array(l.fftSize);
+  const br = new Float32Array(r.fftSize);
+  let diff = 0;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((res) => setTimeout(res, 50));
+    l.getFloatTimeDomainData(bl);
+    r.getFloatTimeDomainData(br);
+    for (let k = 0; k < bl.length; k++) diff = Math.max(diff, Math.abs(bl[k] - br[k]));
+  }
+  void ctx.close();
+  return diff;
+});
+
 let gm, ann, bob, eye, rec;
 try {
   gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
   // Every connection the GM's page makes, to look at how the music is sent.
-  await gm.evaluateOnNewDocument(() => {
-    const Orig = window.RTCPeerConnection;
-    window.__pcs = [];
-    window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc); return pc; };
-    window.RTCPeerConnection.prototype = Orig.prototype;
-  });
+  await gm.evaluateOnNewDocument(trackPcs);
   await gm.reload();
 
   await check('a table with the GM, two players, a spectator and a recording link with sound', async () => {
@@ -196,7 +224,7 @@ try {
     const recUrl = await attr(gm, '[data-section=recording] [data-link]', 'data-link');
     await showTable();
     await until('the GM at the table', async () => (await phase(gm)) === 'in', 30000);
-    ann = await open('ann', test(annLink));
+    ann = await open('ann', test(annLink), true, trackPcs);
     bob = await open('bob', test(bobLink));
     eye = await open('eye', test(watchUrl, '&name=Eye'));
     rec = await open('rec', recUrl);
@@ -229,6 +257,13 @@ try {
     // Chrome's fake input beeps about once a second, so a second of listening hears it.
     if (!(peak > 0.005)) throw new Error('Ann hears nothing: peak ' + peak);
     if (!(await text(gm, '[data-act=music-menu]')).includes('Music')) throw new Error('the button does not say Music');
+    // The fake input is not "TTRPG Music": the GM's page does not play it back (it could loop), until asked.
+    if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays an input that is not the music device');
+    if (await gm.evaluate(() => document.querySelector('[data-music-hear]')?.checked !== false)) throw new Error('"Hear it here" is not there, or is ticked');
+    await click(gm, '[data-music-hear]');
+    await until('the GM hears it after ticking', async () => (await music(gm)).playing, 5000);
+    await click(gm, '[data-music-hear]');
+    await until('and not after unticking', async () => !(await has(gm, 'audio[data-music-sound]')), 5000);
     return `peak ${peak.toFixed(3)}`;
   });
 
@@ -243,6 +278,18 @@ try {
     // The voice connections stay as they were.
     if (out.some((c) => !/maxaveragebitrate=128000/.test(c.sdp) && /stereo=1;sprop-stereo=1/.test(c.sdp))) throw new Error('a voice connection was changed');
     return `${musicConns.length} music connections`;
+  });
+
+  await check('a player\'s own answer for the music asks for stereo (Chrome decodes by it); its voice answers do not', async () => {
+    const out = await ann.evaluate(() => window.__pcs.filter((pc) => pc.connectionState === 'connected').map((pc) => ({
+      sdp: pc.localDescription?.sdp ?? '',
+      type: pc.localDescription?.type,
+      video: pc.getReceivers().some((r) => r.track?.kind === 'video' && r.track.readyState === 'live'),
+    })));
+    const stereo = out.filter((c) => c.type === 'answer' && /stereo=1;sprop-stereo=1/.test(c.sdp));
+    if (stereo.length !== 1) throw new Error(`${stereo.length} of Ann's answers ask for stereo; expected 1 (the music)`);
+    if (stereo[0].video) throw new Error('the stereo answer is for a connection with a picture, not the music');
+    return `${out.length} connections`;
   });
 
   await check('a player: own volume and "Mute for me", on this device only and kept after a reload; no Stop', async () => {
@@ -292,6 +339,9 @@ try {
     if (!(await has(gm, '[data-music-from-tab]'))) throw new Error('the GM\'s bar does not say the tab plays itself');
     if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays the tab again');
     for (const p of [ann, bob, eye]) await until('the tab\'s music plays', async () => (await music(p)).playing && (await loudness(p)) > 0.005, 30000);
+    // The test tab's tone differs per ear: a player decoding in mono would hear the same on both.
+    const lr = await leftRight(ann);
+    if (!(lr > 0.01)) throw new Error('left and right are the same for Ann (mono?): ' + lr);
     // Back to the input the GM picked first, which the menu now marks.
     await musicPick(`[data-act=music-device][data-device-id="${first}"]`);
     await until('the device again', async () => (await musicState()) === 'device', 15000);
@@ -322,6 +372,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 10;
+const TOTAL = 11;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

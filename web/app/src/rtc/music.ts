@@ -24,6 +24,13 @@ export function pickMusicDevice(inputs: readonly { deviceId: string; label: stri
 export const isMusicDevice = (label: string) => label.toLowerCase().includes(MUSIC_DEVICE.toLowerCase());
 
 /**
+ * True for an input that is the sound of a real output ("Monitor of Built-in Audio"):
+ * it carries everything the computer plays, the players' voices included, so they would
+ * hear themselves. The music device's own monitor is the one that is meant.
+ */
+export const isOutputMonitor = (label: string) => /^monitor of /i.test(label.trim()) && !isMusicDevice(label);
+
+/**
  * Ask for stereo Opus at MUSIC_KBPS in a session description. Used on the answer that
  * comes back to the music's sending page: what the receiver says it wants is what the
  * browser's Opus encoder follows (without it, Chrome sends mono at about 32 kbps, which
@@ -89,11 +96,19 @@ export async function captureMusic(source: MusicSource, fake = false): Promise<M
     video: true,
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } },
     // Hints: offer tabs first, never this tab, and let the GM switch tabs without stopping.
+    // No whole-system sound: it holds the players' voices too, which would come back to them.
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
-    systemAudio: 'include',
+    systemAudio: 'exclude',
   } as DisplayMediaStreamOptions);
+  // A window or a whole screen may still bring the system's sound (Chrome on Windows): only
+  // a tab is taken. A browser that does not say what was picked is trusted.
+  const surface = (s.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface;
+  if (surface && surface !== 'browser') {
+    for (const t of s.getTracks()) t.stop();
+    throw new Error('Pick a browser tab, not a window or a screen.');
+  }
   for (const t of s.getVideoTracks()) t.stop();
   const audio = s.getAudioTracks();
   if (!audio.length) throw new Error('No sound came with it. Pick a tab and tick "Share tab audio".');

@@ -13,6 +13,14 @@ import { capFor, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
+/** Thrown by shareMusic when the music was stopped or switched while it was connecting. */
+export class MusicCancelled extends Error {
+  constructor() {
+    super('Music was stopped while it was starting.');
+    this.name = 'MusicCancelled';
+  }
+}
+
 export interface Peer {
   /** Stream ID; stable for a person across reloads. */
   id: string;
@@ -103,6 +111,7 @@ export class Room {
     });
     this.sdk = sdk;
     this.wire(sdk);
+    stereoMusicViews(sdk);
     await sdk.connect();
     await sdk.joinRoom({ room: this.opts.room });
     if (this.opts.watch) await sdk.announce({ streamID: this.opts.id, label: this.opts.name });
@@ -262,12 +271,22 @@ export class Room {
     this.musicSdk = sdk;
     this.localMusic = stream;
     this.onChange();
+    // Stop (or another source) while this one is still connecting replaces this.musicSdk;
+    // this object is then dropped after each step, so it never goes on publishing unseen.
+    const still = async () => {
+      if (this.musicSdk === sdk) return;
+      await sdk.disconnect().catch(() => undefined);
+      throw new MusicCancelled();
+    };
     try {
       await sdk.connect();
+      await still();
       await sdk.joinRoom({ room: this.opts.room });
+      await still();
       // audioBitrate caps the sender at that many kbps (the SDK sets maxBitrate on it);
       // the answer's fmtp (stereoAnswers) makes the encoder aim for it.
       await sdk.publish(stream, { streamID: Room.musicId(this.opts.id), label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
+      await still();
     } catch (err) {
       if (this.musicSdk === sdk) await this.stopMusic();
       throw err;
@@ -603,6 +622,30 @@ function stereoAnswers(sdk: SDK): void {
         set(desc?.type === 'answer' && desc.sdp ? { type: desc.type, sdp: musicSdp(desc.sdp) } : desc)) as typeof pc.setRemoteDescription;
     }
     return conn;
+  };
+}
+
+/**
+ * The receiving side of stereoAnswers (N12 review): Chrome's Opus decoder takes its
+ * channel count from this page's own answer, so an answer without stereo=1 is decoded
+ * as mono even when stereo arrives. The SDK's answer maker is wrapped on the main SDK
+ * object: for a connection that views a music stream (ID ending in "_music"), the answer
+ * is edited before setLocalDescription, and the edited one is what is sent back. Every
+ * other connection goes through the SDK unchanged. If the SDK changes shape, nothing is
+ * wrapped and the music plays in mono, which still works.
+ */
+function stereoMusicViews(sdk: SDK): void {
+  type Conn = { pc?: RTCPeerConnection; streamID?: string | null };
+  const inner = sdk as unknown as { _createAnswer?: (conn: Conn) => Promise<RTCSessionDescriptionInit> };
+  const make = inner._createAnswer;
+  if (typeof make !== 'function') return;
+  inner._createAnswer = async (conn: Conn) => {
+    const pc = conn?.pc;
+    if (!pc || !conn.streamID?.endsWith('_music')) return make.call(sdk, conn);
+    const answer = await pc.createAnswer();
+    const edited: RTCSessionDescriptionInit = { type: answer.type, sdp: answer.sdp ? musicSdp(answer.sdp) : answer.sdp };
+    await pc.setLocalDescription(edited);
+    return edited;
   };
 }
 
