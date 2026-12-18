@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PART_CHARS } from './chat';
 import {
   BoardClient, BoardHost, cut, diff, differs, fileIdsOf, MAX_BOARD_PARTS, merge, parsePayload, Pieces, scrollFor,
-  SEND_MS, validBoardFile, validEl, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
+  SEND_MS, validBg, validBoardFile, validEl, ASK_MS, HIGH_WATER, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
 } from './board';
 
 const el = (id: string, version = 1, more: Partial<BoardEl> = {}): BoardEl => ({ id, type: 'rectangle', version, versionNonce: version * 7, index: `a${id}`, x: 0, y: 0, ...more });
@@ -43,6 +43,11 @@ describe('board payloads', () => {
     expect(cut({ k: 'els', els: [el('a', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) })] }, 'z')).toBeNull();
   });
 
+  it('background colours: what Excalidraw offers and takes, nothing that loads anything', () => {
+    for (const ok of ['#fff', '#ffffff80', 'transparent', 'red', 'rgb(1, 2, 3)', 'rgba(1,2,3,.5)', 'hsl(120deg 50% 50% / 0.5)', 'hsla(1,2%,3%,1)']) expect(validBg(ok), ok).toBe(true);
+    for (const bad of ['url(x)', 'var(--a)', 'red;x', 'rgb(a)', '#ggg', '', 'a'.repeat(41), 7]) expect(validBg(bad), String(bad)).toBe(false);
+  });
+
   it('checks elements, pictures and the whole payload', () => {
     expect(validEl(el('a'))).toBe(true);
     expect(validEl({ ...el('a'), type: 'embeddable' })).toBe(false);
@@ -57,8 +62,12 @@ describe('board payloads', () => {
     expect(validBoardFile({ ...png('f1'), dataURL: 'data:image/png;base64,<script>' })).toBe(false);
     expect(validBoardFile(png('f1', 4_300_000))).toBe(false);
     expect(parsePayload('nonsense')).toBeNull();
-    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a'), { id: 'b' }] }))).toBeNull();
-    expect(parsePayload(JSON.stringify({ k: 'els', els: [], bg: 'url(x)' }))).toBeNull();
+    expect(parsePayload(JSON.stringify({ k: 'els', els: 'x' }))).toBeNull();
+    // One element that is not taken is dropped alone; the rest of the payload stands.
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a'), { id: 'b' }, { ...el('c'), type: 'embeddable' }] }))).toEqual({ k: 'els', els: [el('a')] });
+    // A background that is not taken is left out, not the payload.
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a')], bg: 'url(x)' }))).toEqual({ k: 'els', els: [el('a')] });
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [], gone: ['a', '../b'] }))).toEqual({ k: 'els', els: [], gone: ['a'] });
     expect(parsePayload(JSON.stringify({ k: 'els', els: [], gone: ['a'], bg: '#fff' }))).toEqual({ k: 'els', els: [], gone: ['a'], bg: '#fff' });
     // Only the known fields of a picture are kept.
     expect(parsePayload(JSON.stringify({ k: 'file', file: { ...png('f'), extra: 1 } }))).toEqual({ k: 'file', file: png('f') });
@@ -73,12 +82,16 @@ describe('changes between the GM and a page', () => {
     expect(gone).toEqual(['c']);
   });
 
-  it('merge: newer versions win, late older ones change nothing, gone ones go, order by index', () => {
+  it('merge: any other version wins (also a lower one: an older copy opened), gone ones go, order by index', () => {
     let have = merge([], { els: [el('b', 1), el('a', 1)], full: true });
     expect(have.map((e) => e.id)).toEqual(['a', 'b']);
     have = merge(have, { els: [el('a', 3, { x: 30 })] });
-    have = merge(have, { els: [el('a', 2, { x: 20 })] });
     expect(have.find((e) => e.id === 'a')!.x).toBe(30);
+    have = merge(have, { els: [el('a', 2, { x: 20 })] });
+    expect(have.find((e) => e.id === 'a')!.x).toBe(20);
+    // The same version again changes nothing.
+    const same = merge(have, { els: [el('a', 2, { x: 99 })] });
+    expect(same.find((e) => e.id === 'a')!.x).toBe(20);
     have = merge(have, { els: [el('c', 1, { index: 'a0' })], gone: ['b'] });
     expect(have.map((e) => e.id)).toEqual(['c', 'a']);
     // A full scene replaces everything, without the deleted ones.
@@ -216,6 +229,127 @@ describe('BoardHost and BoardClient', () => {
     await drain();
     expect(sent.length).toBe(n);
     expect(host.watching).toBe(0);
+  });
+
+  it('the GM opens an older copy of the board: the pages take its lower versions', async () => {
+    const { host, join } = wire();
+    host.setScene([el('a', 9, { x: 9 })], {});
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    host.setScene([el('a', 4, { x: 4 })], {});
+    await drain();
+    expect(ann.els[0].x).toBe(4);
+  });
+
+  it('a web embed and an odd background are not sent; the rest is', async () => {
+    const { host, join } = wire();
+    host.setScene([el('a'), el('w', 1, { type: 'embeddable' }), el('f', 1, { type: 'iframe' })], {}, 'red');
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    expect(ann.els.map((e) => e.id)).toEqual(['a']);
+    expect(ann.bg).toBe('red');
+    host.setScene([el('a', 2)], {}, 'url(x)');
+    await drain();
+    expect(ann.els[0].version).toBe(2);
+    expect(ann.bg).toBe('red');
+  });
+
+  it('asking for the whole board again within a few seconds, or while it is still queued, adds nothing', async () => {
+    const { host, join, sent } = wire();
+    host.setScene([el('a')], {});
+    host.flush();
+    join('ann', 'u1');
+    host.subscribe('ann', 'u1');
+    await drain();
+    const n = sent.length;
+    expect(n).toBe(1);
+    host.subscribe('ann', 'u1');
+    await drain();
+    expect(sent.length).toBe(n);
+    await vi.advanceTimersByTimeAsync(ASK_MS);
+    host.subscribe('ann', 'u1');
+    await drain();
+    expect(sent.length).toBe(n + 1);
+  });
+
+  it('pictures the pages do not take (SVG, AVIF, BMP) are not sent', async () => {
+    const { host, join } = wire();
+    const svg: BoardFile = { id: 's1', mimeType: 'image/svg+xml', dataURL: 'data:image/svg+xml;base64,AAAA', created: 1 };
+    host.setScene([el('i', 1, { type: 'image', fileId: 's1' }), el('j', 1, { type: 'image', fileId: 'p1' })], { s1: svg, p1: png('p1') });
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    expect([...ann.files.keys()]).toEqual(['p1']);
+  });
+
+  it('a change too large to send: the GM is told, it is not counted as sent, and goes once it is small again', async () => {
+    const { host, join } = wire();
+    host.setScene([el('a')], {});
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    let notes = 0;
+    host.onNote = () => notes++;
+    const huge = el('h', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) });
+    host.setScene([el('a'), huge], {});
+    host.flush();
+    await drain();
+    expect(host.tooLarge).toBe(true);
+    expect(notes).toBe(1);
+    expect(ann.els.map((e) => e.id)).toEqual(['a']);
+    // Made smaller: the same element, now small, goes.
+    host.setScene([el('a'), el('h', 2)], {});
+    host.flush();
+    await drain();
+    expect(host.tooLarge).toBe(false);
+    expect(ann.els.map((e) => e.id)).toEqual(['a', 'h']);
+  });
+
+  it('a whole board too large to send: the GM is told, and the page may ask again', async () => {
+    const { host, join } = wire();
+    host.setScene([el('h', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) })], {});
+    host.flush();
+    const ann = join('ann', 'u1');
+    await drain();
+    expect(host.tooLarge).toBe(true);
+    expect(ann.whole).toBe(false);
+    expect(host.watching).toBe(0);
+    host.setScene([el('h', 2)], {});
+    host.flush();
+    host.subscribe('ann', 'u1');
+    await drain();
+    expect(ann.whole).toBe(true);
+    expect(host.tooLarge).toBe(false);
+  });
+
+  it('closing the board drops what is still queued', async () => {
+    const { host, join, sent } = wire();
+    host.setScene([el('i', 1, { type: 'image', fileId: 'f1' })], { f1: png('f1', 400_000) });
+    host.flush();
+    join('ann', 'u1');
+    await vi.advanceTimersByTimeAsync(20);
+    const n = sent.length;
+    expect(n).toBeGreaterThan(0);
+    host.reset();
+    await drain();
+    await drain();
+    expect(sent.length).toBe(n);
+  });
+
+  it('waits while the data channel holds too much', async () => {
+    let buffered = HIGH_WATER * 2;
+    const got: BoardPiece[] = [];
+    const host = new BoardHost({ piece: (_u, p) => got.push(p), view: () => undefined, uuidOf: () => 'u1', buffered: () => buffered });
+    host.setScene([el('a')], {});
+    host.flush();
+    host.subscribe('ann', 'u1');
+    await drain();
+    expect(got.length).toBe(0);
+    buffered = 0;
+    await drain();
+    expect(got.length).toBe(1);
   });
 
   it('a page ignores changes until it has the whole board, and starts over after reset', () => {

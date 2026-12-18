@@ -691,6 +691,19 @@ try {
     await until('Bob still follows', () => follows(bob, bobR), 5000);
     await click(ann, '[data-act=board-follow]');
     await until('Ann follows again', async () => (await follows(ann, annR)) && (await board(ann)).following === '1', 5000);
+    // A change of layout moves the board, it does not make a new one: the GM keeps undo and
+    // nothing is loaded again (the same element, marked before, is still there).
+    for (const p of [gm, ann]) {
+      await p.evaluate(() => { document.querySelector('[data-board]').kept = true; });
+      await openSettings(p);
+      await click(p, '[data-layout-pick=grid]');
+      await until('the board as a tile', () => has(p, '[data-board-view=tile] [data-board]'), 5000);
+      await click(p, '[data-layout-pick=auto]');
+      await until('the board big again', () => has(p, '[data-board-view=big] [data-board]'), 5000);
+      if (!(await p.evaluate(() => document.querySelector('[data-board]').kept))) throw new Error('the board was made again after a change of layout');
+      await click(p, '[data-act=settings-toggle]');
+    }
+    if ((await board(ann)).els !== before + 1) throw new Error('Ann lost the board after a change of layout');
     // The recording page ("everything players see") shows it too.
     if (rec) await until('the recording page shows the board', async () => (await board(rec))?.els === before + 1, 20000);
     // Kept: a player's reload, the file in the game folder, and the GM's own reload.

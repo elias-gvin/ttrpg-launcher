@@ -1,7 +1,8 @@
 // The middle of the table: the faces, and the shared screen when there is one.
 // Sizes come from layout.ts, fed with the free space measured here.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { canPickSpeakers } from '../rtc/media';
 import { FILL, place, plan, type LayoutPref } from './layout';
 
@@ -54,12 +55,27 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     setMoving(true);
   }, [measured, moving]);
 
+  // The board is drawn into one element of its own that stays in the same place in React's
+  // tree whatever the layout (a portal, the last child of <main> below); only that element
+  // moves into the board's place on the page. Otherwise a change of layout would make a new
+  // Excalidraw: the GM would lose undo and the board would load from disk again, and every
+  // other page would ask the GM for the whole board again.
+  const [boardHome] = useState(() => {
+    const d = document.createElement('div');
+    d.className = 'board-home';
+    return d;
+  });
+  const holdBoard = useCallback((el: HTMLDivElement | null) => {
+    if (el && boardHome.parentNode !== el) el.appendChild(boardHome);
+  }, [boardHome]);
+  const boardHere = !share && board ? createPortal(board, boardHome) : null;
+
   const shown = !!share || !!board;
   const p = plan(layout, shown, tiles.length, size.w, size.h, share ? aspect : board ? FILL : 16 / 9);
-  /** The middle: the shared screen, or the board. */
+  /** The middle: the shared screen, or the place of the board. */
   const middle = (style?: CSSProperties, tile?: boolean) => share
     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
-    : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style}>{board}</div>;
+    : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style} ref={holdBoard} />;
 
   if (layout === 'speaker') {
     // Every tile is placed by hand in one parent, so a tile that moves between the strip and
@@ -80,6 +96,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
           })}
         </section>
         {hint}
+        {boardHere}
       </main>
     );
   }
@@ -103,6 +120,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
         </div>
       </section>
       {hint}
+      {boardHere}
     </main>
   );
 }

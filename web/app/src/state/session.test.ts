@@ -1090,6 +1090,24 @@ describe('the board (N10)', () => {
     expect(ids(t.a)).toEqual(['r1', 'r9']);
   });
 
+  it('the board shown again on the same page (a change of layout) keeps what came, without asking again', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    t.gm.boardHost.setScene([el('r1')] as never, {});
+    t.gm.boardHost.flush();
+    t.a.wantBoard(true);
+    await wait();
+    expect(ids(t.a)).toEqual(['r1']);
+    const asked = vi.spyOn(t.gm.boardHost, 'subscribe');
+    t.a.wantBoard(false);
+    t.a.wantBoard(true);
+    tick(t.a);
+    await wait();
+    expect(asked).not.toHaveBeenCalled();
+    expect(ids(t.a)).toEqual(['r1']);
+    expect(t.gm.boardHost.watching).toBe(1);
+  });
+
   it('board pieces from anyone but the GM page that let this page in are ignored', async () => {
     const t = await table();
     await t.gm.openBoard();

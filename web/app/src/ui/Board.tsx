@@ -12,7 +12,7 @@ import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMen
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
-import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
 import type { Session } from '../state/session';
 
 // Excalidraw's fonts come from this site (copied next to the build by vite.config.ts), not
@@ -35,6 +35,11 @@ function usePageTheme(): 'dark' | 'light' {
 
 const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
 
+/** What decides whether the board needs saving: the elements, the pictures, and the background. */
+const saveKey = (els: readonly OrderedExcalidrawElement[], files: BinaryFiles, bg: string) => `${getSceneVersion(els)}:${Object.keys(files).length}:${bg}`;
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+
 /** For tests and for a look in the page's inspector: how many elements are shown, and at what zoom. */
 function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] | null, app: AppState | null) {
   if (!box) return;
@@ -53,9 +58,16 @@ function GmBoard({ session }: { session: Session }) {
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
   const seen = useRef({ version: -1, files: 0, bg: '' });
-  const saved = useRef(-1);
+  const saved = useRef('');
+  /**
+   * The saved board could not be read: this board is never saved, or the empty board would
+   * be written over the GM's drawing a second later.
+   */
+  const noSave = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [tooBig, setTooBig] = useState(0);
+  /** What the others do not get: pictures too large, pictures of a kind they do not take, web embeds. */
+  const [held, setHeld] = useState({ big: 0, kind: 0, embeds: 0 });
+  const [tooLarge, setTooLarge] = useState(session.boardHost.tooLarge);
   const [problem, setProblem] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
 
@@ -66,8 +78,8 @@ function GmBoard({ session }: { session: Session }) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const l = last.current;
-    if (!l || !ready.current) return;
-    const version = getSceneVersion(l.els) + Object.keys(l.files).length;
+    if (!l || !ready.current || noSave.current) return;
+    const version = saveKey(l.els, l.files, l.app.viewBackgroundColor);
     if (version === saved.current) return;
     saved.current = version;
     const text = serializeAsJSON(l.els, l.app, l.files, 'local');
@@ -76,20 +88,34 @@ function GmBoard({ session }: { session: Session }) {
 
   // Load the board saved with the game, then let changes through.
   const start = async (a: ExcalidrawImperativeAPI) => {
+    let text: string | null = null;
     try {
-      const text = await session.loadBoardFile();
+      text = await session.loadBoardFile();
       if (text) {
         const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
         if (data.files) a.addFiles(Object.values(data.files));
         a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
         a.history.clear();
         a.scrollToContent();
-        saved.current = getSceneVersion(a.getSceneElementsIncludingDeleted()) + Object.keys(a.getFiles()).length;
+        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState.viewBackgroundColor);
       } else {
-        saved.current = 0;
+        // No board yet: an untouched empty one is not written.
+        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState().viewBackgroundColor);
       }
     } catch (e) {
-      setProblem(`The saved board could not be read: ${(e as Error)?.message || e}`);
+      // Never saved over: first a copy of the file that could not be read, then the GM is told.
+      noSave.current = true;
+      const why = (e as Error)?.message || String(e);
+      if (text) {
+        try {
+          const name = await session.setAsideBoardFile(text);
+          setProblem(`The saved board could not be read; it was kept as ${name}. Changes are not saved until board.excalidraw is fixed or moved out of the game's folder.`);
+        } catch (e2) {
+          setProblem(`The saved board could not be read (${why}), nor copied aside (${(e2 as Error)?.message || e2}). It is left as it is; changes are not saved until it is fixed or moved out of the game's folder.`);
+        }
+      } else {
+        setProblem(`The saved board could not be read (${why}). Changes are not saved, so that it is not written over.`);
+      }
     }
     ready.current = true;
     report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
@@ -110,8 +136,17 @@ function GmBoard({ session }: { session: Session }) {
     session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor);
     const used = fileIdsOf(els as unknown as BoardEl[]);
     let big = 0;
-    for (const id of used) if (files[id] && fileBytes(files[id] as unknown as BoardFile) > MAX_BOARD_FILE_BYTES) big++;
-    setTooBig(big);
+    let kind = 0;
+    for (const id of used) {
+      const f = files[id] as unknown as BoardFile | undefined;
+      if (!f || sendableFile(f)) continue;
+      if (fileBytes(f) > MAX_BOARD_FILE_BYTES) big++;
+      else kind++;
+    }
+    // Web embeds would make every page load a site somebody chose; BoardHost leaves them out.
+    // (Excalidraw has no option to take the tool away, only the picture tool.)
+    const embeds = els.filter((e) => !e.isDeleted && !validEl(e)).length;
+    setHeld((h) => (h.big === big && h.kind === kind && h.embeds === embeds ? h : { big, kind, embeds }));
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(save, SAVE_MS);
   };
@@ -119,6 +154,21 @@ function GmBoard({ session }: { session: Session }) {
   // Closing the board (or the table) saves what is waiting to be saved.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (saveTimer.current) save(); }, []);
+
+  useEffect(() => {
+    const host = session.boardHost;
+    host.onNote = () => setTooLarge(host.tooLarge);
+    setTooLarge(host.tooLarge);
+    return () => { host.onNote = () => undefined; };
+  }, [session]);
+
+  const notes = [
+    problem,
+    tooLarge && 'The board is too large to send: the others do not see the latest changes. Remove some of it (large pictures first).',
+    held.big > 0 && `${plural(held.big, 'A picture', 'pictures')} on the board ${held.big === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${held.big === 1 ? 'it' : 'them'}.`,
+    held.kind > 0 && `${plural(held.kind, 'A picture', 'pictures')} on the board ${held.kind === 1 ? 'is' : 'are'} not PNG, JPEG, WebP or GIF: the others do not see ${held.kind === 1 ? 'it' : 'them'}.`,
+    held.embeds > 0 && `${plural(held.embeds, 'A web embed', 'web embeds')} on the board ${held.embeds === 1 ? 'is' : 'are'} not shown to the others.`,
+  ].filter((n): n is string => !!n);
 
   return (
     <div className="board-in" data-board="gm" ref={box}>
@@ -143,9 +193,9 @@ function GmBoard({ session }: { session: Session }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
-      {(tooBig > 0 || problem) && (
+      {notes.length > 0 && (
         <div className="board-note bad" data-board-note>
-          {problem ?? `${tooBig === 1 ? 'A picture' : `${tooBig} pictures`} on the board ${tooBig === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${tooBig === 1 ? 'it' : 'them'}.`}
+          {notes.map((n) => <div key={n}>{n}</div>)}
         </div>
       )}
     </div>

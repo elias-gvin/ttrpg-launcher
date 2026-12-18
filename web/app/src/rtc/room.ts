@@ -274,6 +274,20 @@ export class Room {
     }
   }
 
+  /**
+   * How much is still waiting to go in the data channel to one connection (bytes), as
+   * sendData would pick it (publisher side first); undefined when no channel is open.
+   * The board (N10) waits on it before it sends more.
+   */
+  buffered(uuid: string): number | undefined {
+    const conns = this.sdk?.connections?.get(uuid) as { publisher?: { dataChannel?: RTCDataChannel | null }; viewer?: { dataChannel?: RTCDataChannel | null } } | undefined;
+    for (const c of [conns?.publisher, conns?.viewer]) {
+      const dc = c?.dataChannel;
+      if (dc && dc.readyState === 'open') return dc.bufferedAmount;
+    }
+    return undefined;
+  }
+
   private sayBye(): void {
     this.send(make<ByeMsg>(this.opts.id, { t: 'bye' }));
   }

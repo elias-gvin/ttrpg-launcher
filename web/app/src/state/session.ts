@@ -51,6 +51,8 @@ export interface GmSide {
   saveBoard?(text: string): Promise<void>;
   /** The saved board, or null when there is none. */
   loadBoard?(): Promise<string | null>;
+  /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
+  setAsideBoard?(text: string): Promise<string>;
 }
 
 /**
@@ -277,6 +279,8 @@ export class Session {
     piece: (uuid, p) => this.room.send(make<BoardMsg>(this.opts.id, { t: 'board', ...p }), uuid),
     view: (uuid, v) => this.room.send(make<BoardViewMsg>(this.opts.id, { t: 'bview', ...v }), uuid),
     uuidOf: (id) => (this.roster.has(id) ? this.room.peers.get(id)?.uuid ?? undefined : undefined),
+    // Optional: the tests' room has no data channels to look at.
+    buffered: (uuid) => this.room.buffered?.(uuid),
   });
   /** Other pages: the board as it came from the GM's page. */
   readonly boardClient = new BoardClient();
@@ -319,6 +323,11 @@ export class Session {
     return this.opts.gm?.loadBoard?.() ?? Promise.resolve(null);
   }
 
+  /** GM: copy a saved board that could not be read aside; resolves with the copy's file name. */
+  setAsideBoardFile(text: string): Promise<string> {
+    return this.opts.gm?.setAsideBoard?.(text) ?? Promise.reject(new Error('no folder to keep it in'));
+  }
+
   /** GM: keep the board with the game (whatever the log switch says: the board is game content, not the session log). */
   saveBoardFile(text: string): Promise<void> {
     return this.opts.gm?.saveBoard?.(text) ?? Promise.resolve();
@@ -336,10 +345,12 @@ export class Session {
 
   private askBoard(): void {
     if (this.opts.gm || !this.opts.gmId) return;
-    if (!this.boardOn || this.boardWanted === 0 || this.phase !== 'in') {
+    if (!this.boardOn || this.phase !== 'in') {
       this.boardAsked = null;
       return;
     }
+    // No board shown for a moment (the layout changed): what came stays, and is not asked again.
+    if (this.boardWanted === 0) return;
     const uuid = this.rosterUuid;
     if (!uuid || this.room.peers.get(this.opts.gmId)?.uuid !== uuid) return;
     // Asked already on this connection: again only when the whole scene has not come within 15 s.

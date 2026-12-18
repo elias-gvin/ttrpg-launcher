@@ -321,6 +321,23 @@ export class Store {
     });
   }
 
+  /**
+   * A saved board that could not be read is copied aside before anything else is done,
+   * as board.unreadable-<time>.excalidraw next to it, so nothing the GM drew is lost.
+   * Returns the name of the copy.
+   */
+  async setAsideBoard(gameId: string, text: string): Promise<string> {
+    if (this.readOnly) throw new Error('the folder is read-only');
+    const name = `board.unreadable-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.excalidraw`;
+    await this.inTurn(async () => {
+      const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    });
+    return name;
+  }
+
   /** The game's board as text, or null when it has none. */
   async loadBoard(gameId: string): Promise<string | null> {
     // In turn with the writes, so a board closed and opened again at once reads what was just saved.

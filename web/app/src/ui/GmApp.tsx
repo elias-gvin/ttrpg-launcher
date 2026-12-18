@@ -116,6 +116,10 @@ export function GmApp() {
       await store.saveBoard(live.gameId, text);
     },
     loadBoard: async () => (live && store ? store.loadBoard(live.gameId) : null),
+    setAsideBoard: async (text) => {
+      if (!live || !store) throw new Error('no folder');
+      return store.setAsideBoard(live.gameId, text);
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 

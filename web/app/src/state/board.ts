@@ -29,6 +29,17 @@ export const MAX_BOARD_PARTS = 640;
 export const MAX_BOARD_FILE_BYTES = MAX_IMAGE_BYTES;
 /** A payload whose pieces stop coming for this long is thrown away (ms). */
 const STALE_MS = 60_000;
+/** A page that asked for the whole board is not served again within this time (ms): asking costs the GM a whole copy. */
+export const ASK_MS = 5000;
+/** While this much is still waiting in a page's data channel, the next piece waits (bytes). */
+export const HIGH_WATER = 1_000_000;
+/**
+ * Without a way to see the data channel's queue, a pause after every piece that keeps the
+ * board to about 2 MB/s (ms per piece).
+ */
+export const PIECE_MS = Math.ceil(PART_CHARS / 2000);
+/** A piece that cannot go for this long (the channel is stuck) gives up the rest of its payload (ms). */
+const STUCK_MS = 30_000;
 
 /**
  * Element types a viewing page takes. Not "embeddable" or "iframe": those make every
@@ -38,6 +49,8 @@ const STALE_MS = 60_000;
 const TYPES = new Set(['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'image', 'frame', 'magicframe', 'selection']);
 /** Pictures a viewing page takes; no SVG, as in the chat (it can carry scripts). */
 const FILE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+/** A picture the others can be sent: of a type they take, and not too large. */
+export const sendableFile = (f: BoardFile) => FILE_TYPES.has(f.mimeType) && fileBytes(f) <= MAX_BOARD_FILE_BYTES;
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** One Excalidraw element, as plain JSON. Only the fields this file reads are named. */
@@ -102,9 +115,18 @@ export function validView(x: unknown): x is BoardView {
     && Math.abs(v.x) <= BIG && Math.abs(v.y) <= BIG && v.w > 0 && v.h > 0 && v.w <= BIG && v.h <= BIG;
 }
 
-const validBg = (v: unknown): v is string => typeof v === 'string' && /^(#[0-9a-fA-F]{3,8}|transparent)$/.test(v);
+/**
+ * A background colour as Excalidraw lets the GM pick or type it: hex, rgb()/hsl() with
+ * numbers, or a colour name ("red", "transparent"). Nothing that could be url() or var().
+ */
+const COLOR = /^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?)\((?:[0-9.,%\s/+-]|deg)*\)|[A-Za-z]+)$/;
+export const validBg = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && COLOR.test(v);
 
-/** A whole payload, checked; null when anything in it is wrong. */
+/**
+ * A whole payload, checked; null when its shape is wrong. Elements that are not taken
+ * (a web embed, a bad ID) are dropped one by one, and a background colour that is not
+ * taken is left out, so one odd thing on the board does not stop everything else.
+ */
 export function parsePayload(text: string): BoardPayload | null {
   let d: Record<string, unknown>;
   try {
@@ -114,21 +136,27 @@ export function parsePayload(text: string): BoardPayload | null {
   }
   if (!d || typeof d !== 'object') return null;
   if (d.k === 'file') return validBoardFile(d.file) ? { k: 'file', file: { id: d.file.id, mimeType: d.file.mimeType, dataURL: d.file.dataURL, created: d.file.created } } : null;
-  if (d.k !== 'els' || !Array.isArray(d.els) || !d.els.every(validEl)) return null;
-  if (d.gone !== undefined && (!Array.isArray(d.gone) || !d.gone.every((g) => typeof g === 'string' && ID.test(g)))) return null;
-  if (d.bg !== undefined && !validBg(d.bg)) return null;
+  if (d.k !== 'els' || !Array.isArray(d.els)) return null;
+  if (d.gone !== undefined && !Array.isArray(d.gone)) return null;
+  const gone = Array.isArray(d.gone) ? d.gone.filter((g): g is string => typeof g === 'string' && ID.test(g)) : [];
   return {
     k: 'els',
-    els: d.els as BoardEl[],
+    els: d.els.filter(validEl),
     ...(d.full === true ? { full: true as const } : {}),
-    ...(Array.isArray(d.gone) && d.gone.length ? { gone: d.gone as string[] } : {}),
+    ...(gone.length ? { gone } : {}),
     ...(validBg(d.bg) ? { bg: d.bg } : {}),
   };
 }
 
 /** Cuts a payload into pieces; null when it is too large to send at all. */
 export function cut(payload: BoardPayload, id: string): BoardPiece[] | null {
-  const text = JSON.stringify(payload);
+  return cutText(JSON.stringify(payload), id);
+}
+
+/** True when a payload's text is too large to send at all. */
+const tooLarge = (text: string) => Math.ceil(text.length / PART_CHARS) > MAX_BOARD_PARTS;
+
+function cutText(text: string, id: string): BoardPiece[] | null {
   const n = Math.max(1, Math.ceil(text.length / PART_CHARS));
   if (n > MAX_BOARD_PARTS) return null;
   const out: BoardPiece[] = [];
@@ -193,16 +221,17 @@ function ordered(els: BoardEl[]): BoardEl[] {
 }
 
 /**
- * A viewing page's scene after a payload: newer versions win (an older or equal version
- * that arrives late changes nothing), gone IDs are dropped, and a full scene replaces
- * everything.
+ * A viewing page's scene after a payload: any version other than the one held wins, also
+ * a lower one (the GM opened an older copy of the board, whose versions start lower).
+ * Payloads come from the GM's page alone, in the order it made them, so the last one is
+ * the GM's. Gone IDs are dropped, and a full scene replaces everything.
  */
 export function merge(have: readonly BoardEl[], p: { els: BoardEl[]; full?: true; gone?: string[] }): BoardEl[] {
   if (p.full) return ordered(p.els.filter((e) => !e.isDeleted));
   const byId = new Map(have.map((e) => [e.id, e]));
   for (const e of p.els) {
     const old = byId.get(e.id);
-    if (!old || e.version > old.version) byId.set(e.id, e);
+    if (!old || e.version !== old.version) byId.set(e.id, e);
   }
   for (const id of p.gone ?? []) byId.delete(id);
   return ordered([...byId.values()]);
@@ -263,7 +292,15 @@ export interface HostIo {
   view(uuid: string, v: BoardView): void;
   /** The connection a page is on now; undefined when it left. */
   uuidOf(id: string): string | undefined;
+  /**
+   * How much is still waiting in the data channel to this connection (bytes); undefined
+   * when that cannot be seen. Pieces wait while it is high, so a big board does not pile
+   * up in the browser while the voices wait behind it.
+   */
+  buffered?(uuid: string): number | undefined;
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * The GM's page: holds the board as the GM's Excalidraw last reported it, and keeps every
@@ -275,26 +312,42 @@ export class BoardHost {
   files = new Map<string, BoardFile>();
   bg: string | undefined;
   view: BoardView | null = null;
+  /** The board, or one change of it, was too large to send: the GM's board says so. */
+  tooLarge = false;
+  /** Called when `tooLarge` changes. */
+  onNote: () => void = () => undefined;
+  /** What was too large: the last change, or the whole board for a page that asked. */
+  private readonly big = { change: false, board: false };
   /** Element versions as last sent to everyone. */
   private readonly sent = new Map<string, number>();
   private sentBg: string | undefined;
   private sentView: BoardView | null = null;
   /** Pages that asked for the board, by stream ID: their connection and the pictures they have. */
   private readonly subs = new Map<string, { uuid: string; files: Set<string> }>();
+  /** When each connection was last given the whole board (ASK_MS). */
+  private readonly served = new Map<string, number>();
+  /** Connections whose whole board is still waiting in the queue: asking again adds nothing. */
+  private readonly fullWaiting = new Set<string>();
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
   private viewTimer: ReturnType<typeof setTimeout> | null = null;
   /** One queue for everything sent, so a page gets payloads in the order they were made. */
   private queue: Promise<void> = Promise.resolve();
+  /** Goes up when the board closes; whatever is still queued from before is dropped. */
+  private gen = 0;
   private seq = 0;
   private readonly tag = Math.random().toString(36).slice(2, 6);
 
   constructor(private readonly io: HostIo) {}
 
-  /** The GM's Excalidraw changed. Sent SEND_MS after the last change. */
+  /**
+   * The GM's Excalidraw changed. Sent SEND_MS after the last change. Elements the others
+   * do not take (web embeds) and a background they do not take are not sent; the GM's
+   * board says so (Board.tsx).
+   */
   setScene(els: readonly BoardEl[], files: Record<string, BoardFile>, bg?: string): void {
-    this.els = [...els];
+    this.els = els.filter(validEl);
     for (const f of Object.values(files)) if (!this.files.has(f.id)) this.files.set(f.id, f);
-    this.bg = bg;
+    if (bg === undefined || validBg(bg)) this.bg = bg;
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = setTimeout(() => this.flush(), SEND_MS);
   }
@@ -307,30 +360,50 @@ export class BoardHost {
     this.viewTimer = setTimeout(() => this.flushView(), VIEW_MS);
   }
 
-  /** A page asks for the whole board (it opened it, or reloaded). */
-  subscribe(id: string, uuid: string): void {
+  /**
+   * A page asks for the whole board (it opened it, or reloaded). Not again within ASK_MS
+   * on the same connection, nor while its last copy is still waiting to go: every copy
+   * is the whole board and all its pictures.
+   */
+  subscribe(id: string, uuid: string, now = Date.now()): void {
+    const last = this.served.get(uuid);
+    if ((last !== undefined && now - last < ASK_MS) || this.fullWaiting.has(uuid)) return;
+    this.served.set(uuid, now);
     const sub = { uuid, files: new Set<string>() };
     this.subs.set(id, sub);
     const live = this.els.filter((e) => !e.isDeleted);
-    this.enqueue(uuid, { k: 'els', els: live, full: true, ...(this.bg ? { bg: this.bg } : {}) });
+    const payload: BoardPayload = { k: 'els', els: live, full: true, ...(this.bg ? { bg: this.bg } : {}) };
+    this.fullWaiting.add(uuid);
+    this.enqueue(uuid, () => JSON.stringify(payload), {
+      still: () => this.subs.get(id) === sub,
+      done: () => this.fullWaiting.delete(uuid),
+      // Not marked as sent: the page asks again, and gets it once the GM made the board smaller.
+      tooLarge: () => {
+        if (this.subs.get(id) === sub) this.subs.delete(id);
+        this.served.delete(uuid);
+      },
+    });
     this.sendFiles(id, sub, live);
-    if (this.view) {
-      const v = this.view;
-      this.queue = this.queue.then(() => this.io.view(uuid, v));
-    }
+    if (this.view) this.queueView(uuid, this.view);
   }
 
-  /** The board was closed: forget who watched it and what was sent. */
+  /** The board was closed: forget who watched it and what was sent, and drop what is still queued. */
   reset(): void {
     if (this.sendTimer) clearTimeout(this.sendTimer);
     if (this.viewTimer) clearTimeout(this.viewTimer);
     this.sendTimer = this.viewTimer = null;
+    this.gen++;
+    this.queue = Promise.resolve();
     this.subs.clear();
+    this.served.clear();
+    this.fullWaiting.clear();
     this.sent.clear();
     this.els = [];
     this.files.clear();
     this.bg = this.sentBg = undefined;
     this.view = this.sentView = null;
+    this.setTooLarge('change', false);
+    this.setTooLarge('board', false);
   }
 
   /** How many pages watch the board now (tests, and the GM's note). */
@@ -343,12 +416,22 @@ export class BoardHost {
     this.prune();
     const { changed, gone } = diff(this.sent, this.els);
     const bgChanged = this.bg !== this.sentBg;
-    for (const e of this.els) this.sent.set(e.id, e.version);
-    for (const id of gone) this.sent.delete(id);
-    this.sentBg = this.bg;
     if (changed.length || gone.length || bgChanged) {
-      const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), ...(this.bg ? { bg: this.bg } : {}) };
-      for (const sub of this.subs.values()) this.enqueue(sub.uuid, payload);
+      // Made into text once for every page, now, so that it can be checked before it is
+      // counted as sent: a change too large to send is tried again with the next one.
+      let ok = true;
+      if (this.subs.size) {
+        const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), ...(this.bg ? { bg: this.bg } : {}) };
+        const text = JSON.stringify(payload);
+        ok = !tooLarge(text);
+        if (ok) for (const [id, sub] of this.subs) this.enqueue(sub.uuid, text, { still: () => this.subs.get(id) === sub });
+        this.setTooLarge('change', !ok);
+      }
+      if (ok) {
+        for (const e of this.els) this.sent.set(e.id, e.version);
+        for (const id of gone) this.sent.delete(id);
+        this.sentBg = this.bg;
+      }
     }
     const live = this.els.filter((e) => !e.isDeleted);
     for (const [id, sub] of this.subs) this.sendFiles(id, sub, live);
@@ -360,15 +443,30 @@ export class BoardHost {
     if (!v || (this.sentView && !viewChanged(this.sentView, v))) return;
     this.sentView = v;
     this.prune();
-    for (const sub of this.subs.values()) {
-      const uuid = sub.uuid;
-      this.queue = this.queue.then(() => this.io.view(uuid, v));
-    }
+    for (const sub of this.subs.values()) this.queueView(sub.uuid, v);
+  }
+
+  private queueView(uuid: string, v: BoardView): void {
+    const gen = this.gen;
+    this.queue = this.queue.then(() => { if (gen === this.gen) this.io.view(uuid, v); });
+  }
+
+  private setTooLarge(what: keyof BoardHost['big'], on: boolean): void {
+    this.big[what] = on;
+    const now = this.big.change || this.big.board;
+    if (this.tooLarge === now) return;
+    this.tooLarge = now;
+    this.onNote();
   }
 
   /** Pages that left, or came back on another connection (they ask again), are dropped. */
   private prune(): void {
-    for (const [id, sub] of this.subs) if (this.io.uuidOf(id) !== sub.uuid) this.subs.delete(id);
+    for (const [id, sub] of this.subs) {
+      if (this.io.uuidOf(id) !== sub.uuid) {
+        this.subs.delete(id);
+        this.served.delete(sub.uuid);
+      }
+    }
   }
 
   private sendFiles(id: string, sub: { uuid: string; files: Set<string> }, live: readonly BoardEl[]): void {
@@ -376,27 +474,57 @@ export class BoardHost {
       if (sub.files.has(fid)) continue;
       const f = this.files.get(fid);
       if (!f) continue; // Excalidraw has not given it to us yet; the next change brings it
-      // Too large to send: the GM's board says so (Board.tsx).
-      if (fileBytes(f) > MAX_BOARD_FILE_BYTES) continue;
+      // Too large, or a kind the others do not take (SVG...): the GM's board says so (Board.tsx).
+      if (!sendableFile(f)) continue;
       sub.files.add(fid);
-      this.enqueue(sub.uuid, { k: 'file', file: f }, () => this.subs.get(id) === sub);
+      this.enqueue(sub.uuid, () => JSON.stringify({ k: 'file', file: f } satisfies BoardPayload), { still: () => this.subs.get(id) === sub });
     }
   }
 
-  private enqueue(uuid: string, payload: BoardPayload, still: () => boolean = () => true): void {
-    const pieces = cut(payload, `${this.tag}${(this.seq++).toString(36)}`);
-    if (!pieces) {
-      console.warn('The board is too large to send');
-      return;
-    }
+  /**
+   * Queues one payload for one connection. The text is made (for a whole board) and cut
+   * only when its turn comes, so a queue holds plain references, not copies.
+   */
+  private enqueue(uuid: string, text: string | (() => string), o: { still: () => boolean; done?: () => void; tooLarge?: () => void }): void {
+    const gen = this.gen;
+    const id = `${this.tag}${(this.seq++).toString(36)}`;
+    const go = () => gen === this.gen && o.still();
     this.queue = this.queue.then(async () => {
-      for (const p of pieces) {
-        if (!still()) return;
-        this.io.piece(uuid, p);
-        // A breath every few pieces, so a big picture does not push the voices aside.
-        if (p.i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
+      try {
+        if (!go()) return;
+        const pieces = cutText(typeof text === 'string' ? text : text(), id);
+        if (!pieces) {
+          o.tooLarge?.();
+          return this.setTooLarge('board', true);
+        }
+        for (const p of pieces) {
+          if (!(await this.room(uuid, go))) return;
+          this.io.piece(uuid, p);
+        }
+        if (o.tooLarge) this.setTooLarge('board', false);
+      } finally {
+        if (gen === this.gen) o.done?.();
       }
-    });
+    }).catch((e) => console.warn('The board could not be sent', e));
+  }
+
+  /**
+   * Waits until a piece may go to this connection: while its data channel holds more
+   * than HIGH_WATER, or, when that cannot be seen, for PIECE_MS. False when the payload
+   * should be given up (the board closed, the page left, the channel is stuck).
+   */
+  private async room(uuid: string, go: () => boolean): Promise<boolean> {
+    const first = this.io.buffered?.(uuid);
+    if (first === undefined) {
+      await sleep(PIECE_MS);
+      return go();
+    }
+    const start = Date.now();
+    for (let b: number | undefined = first; b !== undefined && b > HIGH_WATER; b = this.io.buffered?.(uuid)) {
+      if (!go() || Date.now() - start > STUCK_MS) return false;
+      await sleep(20);
+    }
+    return go();
   }
 }
 

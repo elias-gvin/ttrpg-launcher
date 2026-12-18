@@ -307,7 +307,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .faces > .board.tile { display: block; }
 .stage-inner.placed > .board { position: absolute; }
 .stage-inner.placed.moving > .board { transition: left .25s, top .25s, width .25s, height .25s; }
-.board-in { position: absolute; inset: 0; }
+.board-home, .board-in { position: absolute; inset: 0; }
 .board-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 .board-wait.bad, .board-note.bad { color: var(--bad); }
 .board-note { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 4; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; font-size: .9em; pointer-events: none; }

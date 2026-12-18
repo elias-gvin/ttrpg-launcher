@@ -144,7 +144,9 @@ roster says `board: true` while it is shown. The GM's page draws; everyone else 
 spectators, the recording link) sees it in view mode. Pages that show it send `bget` to the
 GM's page, which answers with the whole scene and from then on sends only the elements
 whose version changed (150 ms after the GM stops for a moment), and each picture on the
-board once per page; everything as JSON text cut into `board` pieces like chat pictures
+board once per page; everything as JSON text cut into `board` pieces like chat pictures,
+made only when its turn in one queue comes, waiting while the data channel holds over 1 MB
+(`Room.buffered`), at most one whole copy per page every 5 s
 (`src/state/board.ts`: `BoardHost` on the GM's page, `BoardClient` elsewhere, pure and
 unit-tested). The GM's view goes out as `bview` (the centre and the visible width and height
 in board units, 200 ms after it stops moving); each page fits that part into its own space.
@@ -152,10 +154,14 @@ A person who moves the view themselves stops following and gets "Follow the GM"
 (`data-act=board-follow`); the recording link always follows. The GM's page saves the board
 as `games/<id>/board.excalidraw` a second after the last change and when it is closed,
 **whatever "Save full game log" says** (the board is game content, not the session log),
-and opens it from there. A board that was shown stays shown after a reload of the GM's page
+and opens it from there; a saved board that cannot be read is copied aside as
+`board.unreadable-<time>.excalidraw` and never written over. `Stage` draws the board through
+a portal into one element that only moves between layouts, so Excalidraw is not made anew
+when the layout changes. A board that was shown stays shown after a reload of the GM's page
 (`table.gm.live` remembers it). Pictures dropped or pasted onto the board work as in
-Excalidraw; one over 3.2 MB is not sent (the GM's board says so). Viewing pages take no
-SVG pictures and no embedded web pages. The log gets `board` lines for on and off.
+Excalidraw; one over 3.2 MB, or not PNG/JPEG/WebP/GIF, is not sent, nor are web embeds,
+and a board too large to send is not counted as sent (the GM's board says each of these).
+Elements are checked one by one: one that is not taken is dropped alone. The log gets `board` lines for on and off.
 
 `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
 fits, and with a share the share in the middle and the faces in a strip at the side or
