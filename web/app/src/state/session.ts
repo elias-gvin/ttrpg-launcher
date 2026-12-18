@@ -19,7 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
-import { cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
+import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, maxBytes, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -64,6 +64,10 @@ export class FileProblem extends Error {
     super(code);
   }
 }
+/** GM: requests one player's page may have waiting in its folder's queue; more are answered "busy" (review of N11). */
+export const MAX_QUEUED = 20;
+/** GM: files one player's page may be sending at once. */
+export const MAX_UPLOADS = 2;
 /** A file request (or a read's pieces) that hears nothing for this long is given up. */
 export const FILE_TIMEOUT_MS = 20_000;
 
@@ -476,7 +480,13 @@ export class Session {
 
   /** The files of this page's person; on the GM's page also a player's (`person`), read only. */
   async fileList(person?: string): Promise<FileEntry[]> {
-    return (await this.fileAsk({ op: 'list' }, person)).files ?? [];
+    return (await this.fileListing(person)).files;
+  }
+
+  /** The same, with how many more files the folder has past the MAX_LISTED in the list. */
+  async fileListing(person?: string): Promise<{ files: FileEntry[]; more: number }> {
+    const r = await this.fileAsk({ op: 'list' }, person);
+    return { files: r.files ?? [], more: r.more ?? 0 };
   }
 
   /** A file's bytes (typed by its name: a picture type, plain text, or plain bytes) and its entry. */
@@ -514,8 +524,37 @@ export class Session {
     /** A read: its answer carries the entry, and the bytes follow in pieces. */
     read: boolean; entry?: FileEntry; parts?: string[]; got: number; name?: string;
   }>();
-  /** GM: a player's file coming in, one per person at a time, by the player's ID. */
-  private readonly fileUploads = new Map<string, { msg: FileReqMsg; uuid: string; parts: string[]; got: number }>();
+  /**
+   * GM: players' files coming in, by "<player ID>/<request ID>", at most MAX_UPLOADS per
+   * person (a new one does not replace one under way: review of N11). One that hears
+   * nothing for FILE_TIMEOUT_MS is dropped.
+   */
+  private readonly fileUploads = new Map<string, { msg: FileReqMsg; uuid: string; parts: string[]; got: number; timer: ReturnType<typeof setTimeout> }>();
+  /**
+   * GM: one queue per person's folder (review of N11). Every request about a folder, from
+   * its player or from the GM's page, is served in turn, one at a time: the list, the
+   * checks and the write of one request happen with nothing else in between, so the
+   * 100-file limit and "changed since you opened it" hold however many requests come at
+   * once; and only one read's bytes are in memory per person. A player's page may have
+   * MAX_QUEUED requests waiting; more are answered "busy".
+   */
+  private readonly fileQueues = new Map<string, { tail: Promise<unknown>; waiting: number }>();
+  /** Player pages: writes go one at a time (an autosave waits for a picture being sent, rather than the GM's page dropping one). */
+  private fileWriteTail: Promise<unknown> = Promise.resolve();
+
+  /** Runs a job in a folder's queue; null (and nothing run) when `cap` requests already wait. */
+  private fileTurn<T>(person: string, job: () => Promise<T>, cap = Infinity): Promise<T> | null {
+    let q = this.fileQueues.get(person);
+    if (!q) this.fileQueues.set(person, (q = { tail: Promise.resolve(), waiting: 0 }));
+    if (q.waiting >= cap) return null;
+    const mine = q;
+    mine.waiting++;
+    const run = mine.tail.then(job);
+    mine.tail = run.catch(() => undefined).finally(() => {
+      if (--mine.waiting === 0 && this.fileQueues.get(person) === mine) this.fileQueues.delete(person);
+    });
+    return run;
+  }
 
   /** One request, answered here (the GM's page) or by the GM's page. Throws FileProblem when it did not go through. */
   private async fileAsk(req: FileReq, person?: string, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
@@ -525,12 +564,17 @@ export class Session {
       // In the app the GM changes only their own files; players' files only through the folder (item 77).
       if (!this.filesHost || (who !== GM_FILES && req.op !== 'list' && req.op !== 'read')) throw new FileProblem('denied');
       if (who !== GM_FILES && !this.opts.gm.game().players.some((p) => p.id === who)) throw new FileProblem('denied');
-      r = await this.filesHost.serve(who, who === GM_FILES, req, blob);
+      const host = this.filesHost;
+      r = await this.fileTurn(who, () => host.serve(who, who === GM_FILES, req, blob))!;
     } else {
       if (!this.hasFiles || person !== undefined) throw new FileProblem('denied');
       // The GM's page checks again; a name it would refuse is not sent at all.
       if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
-      r = await this.fileRemote(req, blob);
+      if (req.op === 'write') {
+        const turn = this.fileWriteTail.then(() => this.fileRemote(req, blob));
+        this.fileWriteTail = turn.catch(() => undefined);
+        r = await turn;
+      } else r = await this.fileRemote(req, blob);
     }
     if (!r.ok) throw new FileProblem(r.error, r.entry);
     return r;
@@ -539,7 +583,7 @@ export class Session {
   private async fileRemote(req: FileReq, blob?: Blob): Promise<FileResult> {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid || !this.canSay) return { ok: false, error: 'away' };
-    if (req.op === 'write' && (!blob || blob.size > MAX_PICTURE_BYTES)) return { ok: false, error: 'big' };
+    if (req.op === 'write' && (!blob || blob.size > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(req.name) ?? 'note')))) return { ok: false, error: 'big' };
     const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
     const b64 = blob ? await blobToBase64(blob) : '';
     return new Promise<FileResult>((resolve) => {
@@ -598,7 +642,7 @@ export class Session {
       w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
       return;
     }
-    w.done({ ok: true, ...(msg.files ? { files: msg.files } : {}), ...(msg.entry ? { entry: msg.entry } : {}) });
+    w.done({ ok: true, ...(msg.files ? { files: msg.files } : {}), ...(msg.more ? { more: msg.more } : {}), ...(msg.entry ? { entry: msg.entry } : {}) });
   }
 
   /** Player page: a piece of a file being read. */
@@ -638,21 +682,37 @@ export class Session {
     const answer = (r: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...r }), uuid);
     if (!this.fileAsker(msg.from, uuid)) return answer({ ok: false, error: 'denied' });
     if (msg.op === 'write') {
+      // Refused before any bytes come: a kind this person does not keep, or more than its kind may be.
+      const kind = kindOf(msg.name!);
+      if (!kind || !allowed(msg.name!, false)) return answer({ ok: false, error: 'kind' });
+      if (msg.bytes! > maxBytes(kind)) return answer({ ok: false, error: 'big' });
+      if ((this.fileQueues.get(msg.from)?.waiting ?? 0) >= MAX_QUEUED) return answer({ ok: false, error: 'busy' });
       const n = Math.ceil(Math.ceil(msg.bytes! / 3) * 4 / PART_CHARS);
-      // A new upload from the same person replaces one that never finished.
-      if (n > 0) return void this.fileUploads.set(msg.from, { msg, uuid, parts: new Array<string>(n), got: 0 });
-      return void this.serveFileReq(msg, uuid, new Blob([]));
+      if (n > 0) {
+        const key = `${msg.from}/${msg.id}`;
+        if (this.fileUploads.has(key)) return;
+        let mine = 0;
+        for (const k of this.fileUploads.keys()) if (k.startsWith(msg.from + '/')) mine++;
+        if (mine >= MAX_UPLOADS) return answer({ ok: false, error: 'busy' });
+        const timer = setTimeout(() => this.fileUploads.delete(key), FILE_TIMEOUT_MS);
+        return void this.fileUploads.set(key, { msg, uuid, parts: new Array<string>(n), got: 0, timer });
+      }
+      return this.queueFileReq(msg, uuid, new Blob([]));
     }
-    void this.serveFileReq(msg, uuid);
+    this.queueFileReq(msg, uuid);
   }
 
   /** GM: a piece of a player's file coming in. */
   private takeFileUpload(msg: FilePartMsg, uuid: string): void {
-    const up = this.fileUploads.get(msg.from);
-    if (!up || up.msg.id !== msg.id || up.uuid !== uuid || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
+    const key = `${msg.from}/${msg.id}`;
+    const up = this.fileUploads.get(key);
+    if (!up || up.uuid !== uuid || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
     up.parts[msg.i] = msg.data;
+    clearTimeout(up.timer);
+    up.timer = setTimeout(() => this.fileUploads.delete(key), FILE_TIMEOUT_MS);
     if (++up.got < up.parts.length) return;
-    this.fileUploads.delete(msg.from);
+    clearTimeout(up.timer);
+    this.fileUploads.delete(key);
     let blob: Blob;
     try {
       blob = base64ToBlob(up.parts.join(''), typeOf(up.msg.name!));
@@ -660,7 +720,14 @@ export class Session {
       return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
     }
     if (blob.size !== up.msg.bytes) return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
-    void this.serveFileReq(up.msg, uuid, blob);
+    this.queueFileReq(up.msg, uuid, blob);
+  }
+
+  /** GM: a player's request into the queue of their folder, or "busy" when MAX_QUEUED already wait. */
+  private queueFileReq(msg: FileReqMsg, uuid: string, blob?: Blob): void {
+    const turn = this.fileTurn(msg.from, () => this.serveFileReq(msg, uuid, blob), MAX_QUEUED);
+    if (!turn) this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'busy' }), uuid);
+    else void turn.catch(() => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid));
   }
 
   private async serveFileReq(msg: FileReqMsg, uuid: string, blob?: Blob): Promise<void> {
@@ -673,7 +740,7 @@ export class Session {
     const r = await this.filesHost!.serve(msg.from, false, req, blob);
     const send = (body: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...body }), uuid);
     if (!r.ok) return send({ ok: false, error: r.error, ...(r.entry ? { entry: r.entry } : {}) });
-    send({ ok: true, ...(r.files ? { files: r.files } : {}), ...(r.entry ? { entry: r.entry } : {}) });
+    send({ ok: true, ...(r.files ? { files: r.files } : {}), ...(r.more ? { more: r.more } : {}), ...(r.entry ? { entry: r.entry } : {}) });
     if (msg.op === 'read' && r.blob && r.blob.size > 0) await this.sendFileParts(await blobToBase64(r.blob), msg.id, uuid);
   }
 

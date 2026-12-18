@@ -10,7 +10,7 @@ import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
-import { FILE_ERRORS, MAX_PICTURE_BYTES, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, maxBytes, validEntry, validName, type FileEntry, type FileError } from '../state/files';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
@@ -139,6 +139,8 @@ export interface FileReqMsg extends Base {
 /** GM to one page (N11): the answer to "freq". After a read that went through, `entry.bytes` arrive as "fpart" pieces. */
 export interface FileResMsg extends Base {
   t: 'fres'; id: string; ok: boolean; error?: FileError; files?: FileEntry[]; entry?: FileEntry;
+  /** A list cut at MAX_LISTED: how many more files the folder has (optional; older pages ignore it). */
+  more?: number;
 }
 /** One piece of a file's bytes, as base64 text (N11): to the GM for a write, from the GM for a read. */
 export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
@@ -273,7 +275,8 @@ export function parse(data: unknown): Parsed {
       }
       if (op === 'write') {
         const bytes = d.bytes;
-        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > MAX_PICTURE_BYTES) return { ok: false, reason: 'malformed' };
+        // No more than the largest file that travels, and no more than its own kind may be (a note: 200 kB).
+        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(out.name!)!))) return { ok: false, reason: 'malformed' };
         out.bytes = bytes;
         if (d.base !== undefined) {
           if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };
@@ -291,8 +294,12 @@ export function parse(data: unknown): Parsed {
         out.error = d.error as FileError;
       }
       if (d.files !== undefined) {
-        if (!Array.isArray(d.files) || d.files.length > 1000 || !d.files.every(validEntry)) return { ok: false, reason: 'malformed' };
+        if (!Array.isArray(d.files) || d.files.length > MAX_LISTED || !d.files.every(validEntry)) return { ok: false, reason: 'malformed' };
         out.files = (d.files as FileEntry[]).map((e) => ({ name: e.name, bytes: e.bytes, at: e.at }));
+      }
+      if (d.more !== undefined) {
+        if (typeof d.more !== 'number' || !Number.isInteger(d.more) || d.more < 0) return { ok: false, reason: 'malformed' };
+        out.more = d.more;
       }
       if (d.entry !== undefined) {
         if (!validEntry(d.entry)) return { ok: false, reason: 'malformed' };

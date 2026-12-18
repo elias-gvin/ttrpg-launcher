@@ -268,10 +268,16 @@ the page with unsaved text asks first. Last write wins, except that a note chang
 game's folder since it was opened here is not written over without asking ("Keep mine" or
 "Load theirs"): each save carries the time the writer last read or saved the file, and the
 GM's page compares it with the file's time on disk. A save that fails because the GM's page
-is away keeps the text and is tried again every 5 s. The preview is our own small Markdown
+is away keeps the text and is tried again every 5 s; so does a note closed with text not
+saved (`src/state/unsaved.ts` keeps it for as long as the page is open, the list marks it
+"Not saved", and the editor takes it back when the note is opened again). A note renamed or
+deleted in the folder meanwhile offers "Keep mine" (make it again) or "Drop mine". The preview is our own small Markdown
 reader (`src/ui/markdown.ts`): headings, paragraphs, lists and task boxes, quotes, code,
 emphasis, links (plain http(s) only), drawn as React elements, so no HTML is ever made from
-a note.
+a note. Link text that looks like another address gets the real host next to it. The reader
+uses no pattern that can backtrack on a note's text: a line over 2000 characters is shown
+as plain text, and a note over 50,000 characters is shown as plain text until "Show
+formatted" is pressed.
 
 A player's page reaches its files through the GM's page (`freq` requests: list, read, write,
 rename, delete; `fres` answers; the bytes in `fpart` pieces, like chat pictures), so files
@@ -280,7 +286,13 @@ connection the request came on: only a listed player, let in, on that connection
 their own folder; the request names no person. `src/state/files.ts` (`FilesHost`) holds the
 rules (kinds, sizes, count, names, "changed since you opened it") for the GM's own files and
 every player request alike. Pictures are checked to start like a PNG, JPEG, GIF or WebP, and
-notes to be UTF-8 text.
+notes to be UTF-8 text. The GM's page serves each person's folder **in turn**, one request at a time
+(`Session.fileTurn`), the GM's own requests included: list, checks and write of one request
+happen with nothing in between, so the limits and the "changed" check hold however many
+requests come at once, and only one read's bytes per person are in memory. A player's page
+may have 20 requests waiting and 2 files being sent; more are answered "busy". A player's
+page also sends its writes one at a time. A list carries at most 1000 files ("…and N more").
+Deleted files go to `removed-files/<person>/`; a player's keeps the newest 50 files and 50 MB.
 
 ## Music (N12)
 

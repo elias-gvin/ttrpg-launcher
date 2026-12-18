@@ -13,23 +13,36 @@ const URL_RE = /https?:\/\/[^\s<>"]+/gi;
 const TRAILING = /[.,;:!?'"*_~]$/;
 const PAIRS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
 
-/** Takes trailing punctuation off an address, keeping a closing bracket that has its opening one inside. */
+/**
+ * Takes trailing punctuation off an address, keeping a closing bracket that has its opening
+ * one inside. The brackets are counted once and the counts kept up to date as characters
+ * come off, so an address ending in 40,000 ")" is still quick (review of N11).
+ */
 function trim(url: string): string {
-  for (;;) {
-    const last = url.at(-1)!;
-    const open = PAIRS[last];
-    if (TRAILING.test(last)) url = url.slice(0, -1);
-    else if (open && count(url, open) < count(url, last)) url = url.slice(0, -1);
-    else return url;
+  const opens: Record<string, number> = { '(': 0, '[': 0, '{': 0 };
+  const closes: Record<string, number> = { ')': 0, ']': 0, '}': 0 };
+  for (const c of url) {
+    if (c in opens) opens[c]++;
+    else if (c in closes) closes[c]++;
   }
+  let end = url.length;
+  while (end > 0) {
+    const last = url[end - 1];
+    const open = PAIRS[last];
+    if (TRAILING.test(last)) end--;
+    else if (open && opens[open] < closes[last]) {
+      closes[last]--;
+      end--;
+    } else break;
+  }
+  return url.slice(0, end);
 }
-const count = (s: string, c: string) => s.split(c).length - 1;
 
 /**
  * Characters that change the direction text is shown in: with them a link can show one
  * address and lead to another ("moc.knab" read backwards), so such text gets no links.
  */
-const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /**
  * A plain http(s) address the browser reads the same way; null for anything else. Also

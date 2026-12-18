@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowed, cleanName, FilesHost, freeName, kindOf, MAX_FILES, MAX_NOTE_BYTES, memoryDisk, validName, validPerson } from './files';
+import { allowed, cleanName, FilesHost, freeName, kindOf, MAX_FILES, MAX_LISTED, MAX_NOTE_BYTES, memoryDisk, sameName, validName, validPerson } from './files';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const png = () => new Blob([PNG], { type: 'image/png' });
@@ -53,6 +53,15 @@ describe('file names', () => {
   it('finds a free name for a new note, whatever the case', () => {
     expect(freeName('Note', 'md', [])).toBe('Note.md');
     expect(freeName('Note', 'md', ['note.md', 'Note 2.md'])).toBe('Note 3.md');
+  });
+
+  it('more names Windows refuses, a direction mark, and one name in two Unicode forms (review of N11)', () => {
+    for (const n of ['con .md', 'COM\u00b9.md', 'lpt\u00b3.png', 'CONIN$.md', 'conout$.md', 'Aux  .md']) expect(cleanName(n).startsWith('_')).toBe(true);
+    expect(cleanName('console.md')).toBe('console.md');
+    expect(cleanName('Note\u061c.md')).toBe('Note.md');
+    const nfd = 'Cafe\u0301.md';
+    expect(sameName(nfd, 'CAF\u00c9.md')).toBe(true);
+    expect(freeName('Caf\u00e9', 'md', [nfd])).toBe('Caf\u00e9 2.md');
   });
 });
 
@@ -119,5 +128,22 @@ describe('the rules the GM page applies', () => {
     const host = new FilesHost(disk);
     expect(await host.serve('p_a', false, { op: 'list' })).toMatchObject({ ok: true, files: [{ name: 'notes.md' }] });
     expect(await host.serve('p_a', false, { op: 'read', name: 'secret.excalidraw' })).toMatchObject({ ok: false, error: 'kind' });
+  });
+});
+
+describe('more rules from review (N11)', () => {
+  it('a new name in another Unicode form of a file that is there counts as taken', async () => {
+    const disk = memoryDisk();
+    const host = new FilesHost(disk);
+    await disk.write('p_1', 'Cafe\u0301.md', md('x'));
+    expect(await host.serve('p_1', false, { op: 'write', name: 'Caf\u00e9.md' }, md('y'))).toMatchObject({ ok: false, error: 'exists' });
+  });
+
+  it('a list is cut at MAX_LISTED, saying how many more', async () => {
+    const disk = memoryDisk();
+    for (let i = 0; i < MAX_LISTED + 3; i++) await disk.write('p_1', `n${i}.md`, md(''));
+    const r = await new FilesHost(disk).serve('p_1', false, { op: 'list' });
+    expect(r).toMatchObject({ ok: true, more: 3 });
+    expect(r.ok && r.files!.length).toBe(MAX_LISTED);
   });
 });

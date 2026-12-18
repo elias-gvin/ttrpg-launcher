@@ -21,6 +21,8 @@ export const MAX_BOARD_BYTES = 50_000_000;
 export const MAX_MUSIC_BYTES = 500_000_000;
 /** Files one person may keep, so a page cannot fill the GM's disk. */
 export const MAX_FILES = 100;
+/** The most entries one list carries; the rest are counted ("and N more"), so the answer stays a size every page takes. */
+export const MAX_LISTED = 1000;
 /** The longest file name, extension included. */
 export const MAX_NAME = 100;
 /** The folder of the GM's own files (players' folders are their player IDs, "p_..."). */
@@ -67,8 +69,14 @@ export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KIN
 /** The extensions a person may give their files, for a file dialog. */
 export const extsFor = (gm: boolean): string[] => kindsFor(gm).flatMap((k) => EXTS[k]);
 
-// Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved).
-const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+// Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved);
+// Windows also ignores spaces before the dot ("con .md") and counts the superscript digits
+// ¹ ² ³ as digits here ("COM¹"); CONIN$ and CONOUT$ are reserved too (review of N11).
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])\s*(\..*)?$/i;
+
+/** One file on Windows and macOS: the same name in another letter case or Unicode form. */
+export const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
+export const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
 
 /**
  * A file name made safe for the GM's disk, from what someone typed or what a dropped file
@@ -81,7 +89,7 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 export function cleanName(raw: string): string {
   const ends = (s: string) => s.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
   let name = ends(raw
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .replace(/.*[\\/]/, '')
     .replace(/[<>:"|?*]/g, '_')
     .replace(/\s+/g, ' '));
@@ -108,12 +116,12 @@ export function allowed(name: string, gm: boolean): boolean {
 
 /** "Session 3" + ".md": a name for a new note that is not taken yet. */
 export function freeName(stem: string, ext: string, taken: readonly string[]): string {
-  const lower = new Set(taken.map((t) => t.toLowerCase()));
+  const lower = new Set(taken.map(nameKey));
   const base = cleanName(`${stem}.${ext}`);
-  if (!lower.has(base.toLowerCase())) return base;
+  if (!lower.has(nameKey(base))) return base;
   for (let i = 2; ; i++) {
     const n = cleanName(`${stem} ${i}.${ext}`);
-    if (!lower.has(n.toLowerCase())) return n;
+    if (!lower.has(nameKey(n))) return n;
   }
 }
 
@@ -132,8 +140,8 @@ export function validEntry(v: unknown): v is FileEntry {
 
 /** Why a file request did not go through. The words are in errorText(). */
 export type FileError =
-  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'away' | 'timeout' | 'picture';
-export const FILE_ERRORS: readonly FileError[] = ['name', 'kind', 'big', 'full', 'exists', 'missing', 'changed', 'denied', 'failed', 'away', 'timeout', 'picture'];
+  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'away' | 'timeout' | 'picture' | 'busy';
+export const FILE_ERRORS: readonly FileError[] = ['name', 'kind', 'big', 'full', 'exists', 'missing', 'changed', 'denied', 'failed', 'away', 'timeout', 'picture', 'busy'];
 
 export function errorText(e: FileError, name?: string): string {
   const it = name ? `“${name}”` : 'The file';
@@ -142,13 +150,14 @@ export function errorText(e: FileError, name?: string): string {
     case 'kind': return 'This kind of file cannot be kept here.';
     case 'big': return `${it} is too large (notes up to 200 kB, pictures up to 3.2 MB).`;
     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
-    case 'exists': return 'There is already a file with that name.';
+    case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
     case 'missing': return `${it} is not there any more.`;
     case 'changed': return `${it} was changed in the game's folder since you opened it.`;
     case 'denied': return 'You cannot change these files here.';
     case 'away': return "The GM's page is not connected: your files are kept there. Try again when it is back.";
     case 'timeout': return "The GM's page did not answer. Try again.";
     case 'picture': return 'This is not a PNG, JPEG, WebP or GIF picture.';
+    case 'busy': return "The GM's page is still busy with your earlier requests. Try again in a moment.";
     default: return `${it} could not be saved or read.`;
   }
 }
@@ -176,7 +185,8 @@ export type FileReq =
   | { op: 'delete'; name: string };
 
 export type FileResult =
-  | { ok: true; files?: FileEntry[]; entry?: FileEntry; blob?: Blob }
+  /** `more`: files in the folder past the MAX_LISTED in `files`. */
+  | { ok: true; files?: FileEntry[]; more?: number; entry?: FileEntry; blob?: Blob }
   | { ok: false; error: FileError; entry?: FileEntry };
 
 const fail = (error: FileError, entry?: FileEntry): FileResult => ({ ok: false, error, ...(entry ? { entry } : {}) });
@@ -219,8 +229,10 @@ export class FilesHost {
     try {
       const shown = (list: FileEntry[]) => list.filter((e) => allowed(e.name, gm)).sort((a, b) => a.name.localeCompare(b.name));
       switch (req.op) {
-        case 'list':
-          return { ok: true, files: shown(await this.disk.list(person)) };
+        case 'list': {
+          const all = shown(await this.disk.list(person));
+          return all.length > MAX_LISTED ? { ok: true, files: all.slice(0, MAX_LISTED), more: all.length - MAX_LISTED } : { ok: true, files: all };
+        }
         case 'read': {
           if (!allowed(req.name, gm)) return fail('kind');
           const got = await this.disk.read(person, req.name);
@@ -237,7 +249,7 @@ export class FilesHost {
           if (kind === 'picture' && !(await looksLikePicture(blob))) return fail('picture');
           if (kind === 'note' && !(await isText(blob))) return fail('kind');
           const list = await this.disk.list(person);
-          const same = list.find((e) => e.name.toLowerCase() === req.name.toLowerCase());
+          const same = list.find((e) => sameName(e.name, req.name));
           if (same) {
             // A new file whose name is taken, or one with a different case (one file on Windows and macOS).
             if (req.base === undefined || same.name !== req.name) return fail('exists', same);
@@ -257,7 +269,7 @@ export class FilesHost {
           const list = await this.disk.list(person);
           if (!list.some((e) => e.name === req.name)) return fail('missing');
           if (req.to === req.name) return { ok: true, entry: list.find((e) => e.name === req.name) };
-          const taken = list.find((e) => e.name.toLowerCase() === req.to.toLowerCase() && e.name !== req.name);
+          const taken = list.find((e) => sameName(e.name, req.to) && e.name !== req.name);
           if (taken) return fail('exists', taken);
           return { ok: true, entry: await this.disk.rename(person, req.name, req.to) };
         }

@@ -13,7 +13,7 @@
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
-import { validName, validPerson, type FileDisk, type FileEntry } from './files';
+import { GM_FILES, sameName, validName, validPerson, type FileDisk, type FileEntry } from './files';
 
 export const APP_VERSION = '0.2.0';
 /** The game's board (N10), in the game's folder. */
@@ -427,7 +427,7 @@ export class Store {
         await dir.removeEntry(a);
         return handle.getFile();
       };
-      if (from.toLowerCase() === to.toLowerCase()) {
+      if (sameName(from, to)) {
         const tmp = `rename-${Date.now()}.tmp`;
         await copy(from, tmp);
         const f = await copy(tmp, to);
@@ -441,7 +441,11 @@ export class Store {
   /**
    * "Delete" in the app moves the file to games/<id>/removed-files/<person>/, with the time
    * in front of its name, never erases it (as with removed games): a lost character sheet
-   * costs more than disk space.
+   * costs more than disk space. The time has milliseconds and a counter, so two deletes of
+   * the same name in one second keep both. A player's bin keeps the last REMOVED_KEEP files
+   * and REMOVED_KEEP_BYTES (oldest dropped first, the one just moved always kept), so a page
+   * that writes and deletes in a loop cannot fill the GM's disk (review of N11). The GM's own
+   * bin has no limit: only the GM fills it, and a deleted music file can be large.
    */
   async removeFile(gameId: string, person: string, name: string): Promise<void> {
     this.guard();
@@ -451,13 +455,16 @@ export class Store {
       const data = await (await dir.getFileHandle(name)).getFile();
       const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
       const bin = await (await game.getDirectoryHandle('removed-files', { create: true })).getDirectoryHandle(person, { create: true });
-      const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
-      const w = await (await bin.getFileHandle(`${stamp} ${name}`, { create: true })).createWritable();
+      const stamp = new Date().toISOString().slice(0, 23).replace(/[:.]/g, '-');
+      const kept = `${stamp} ${String(++this.removedSeq % 1000).padStart(3, '0')} ${name}`;
+      const w = await (await bin.getFileHandle(kept, { create: true })).createWritable();
       await w.write(data);
       await w.close();
       await dir.removeEntry(name);
+      if (person !== GM_FILES) await trimBin(bin, kept);
     });
   }
+  private removedSeq = 0;
 
   /** The files of one game as a FileDisk, for the session's FilesHost. */
   filesOf(gameId: string): FileDisk {
@@ -480,5 +487,29 @@ export class Store {
     } catch {
       return '';
     }
+  }
+}
+
+/** A player's removed-files folder keeps at most this many files (review of N11)… */
+export const REMOVED_KEEP = 50;
+/** …and at most this many bytes. */
+export const REMOVED_KEEP_BYTES = 50_000_000;
+
+/** Drops the oldest files of a bin over the limits; `keep` (the file just moved there) always stays. */
+async function trimBin(bin: Dir, keep: string): Promise<void> {
+  const all: { name: string; bytes: number; at: number }[] = [];
+  for await (const [n, entry] of bin as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+    if (entry.kind !== 'file') continue;
+    const f = await (entry as FileSystemFileHandle).getFile();
+    all.push({ name: n, bytes: f.size, at: f.lastModified });
+  }
+  // Newest first: by time, then by name (the stamp in front of it).
+  all.sort((a, b) => b.at - a.at || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+  let count = 0;
+  let bytes = 0;
+  for (const f of all) {
+    count++;
+    bytes += f.bytes;
+    if (f.name !== keep && (count > REMOVED_KEEP || bytes > REMOVED_KEEP_BYTES)) await bin.removeEntry(f.name).catch(() => undefined);
   }
 }

@@ -160,6 +160,8 @@ describe('file messages (N11)', () => {
       { op: 'write', name: 'a.md', bytes: 99_000_000 },
       { op: 'write', name: 'a.md' },
       { op: 'write', name: 'a.md', bytes: 1, base: 'x' },
+      // More than a note may be (review of N11): refused before any bytes come.
+      { op: 'write', name: 'a.md', bytes: 200_001 },
     ]) expect(parse({ ...base, t: 'freq', id: 'f1', ...bad })).toEqual({ ok: false, reason: 'malformed' });
   });
   it('checks answers and pieces', () => {
@@ -167,6 +169,11 @@ describe('file messages (N11)', () => {
     expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'changed', entry: { name: 'a.md', bytes: 1, at: 2 } }).ok).toBe(true);
     expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'nope' }).ok).toBe(false);
     expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: '../a.md', bytes: 1, at: 2 }] }).ok).toBe(false);
+    // A list cut at 1000 says how many more (review of N11).
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [], more: 5 })).toMatchObject({ ok: true, msg: { more: 5 } });
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [], more: -1 }).ok).toBe(false);
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'busy' }).ok).toBe(true);
+    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: Array.from({ length: 1001 }, (_, i) => ({ name: `n${i}.md`, bytes: 1, at: 2 })) }).ok).toBe(false);
     expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 2, data: 'AAAA' }).ok).toBe(true);
     expect(parse({ ...base, t: 'fpart', id: 'f1', i: 2, n: 2, data: 'AAAA' }).ok).toBe(false);
     expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 100_000, data: 'AAAA' }).ok).toBe(false);

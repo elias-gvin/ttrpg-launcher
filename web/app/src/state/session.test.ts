@@ -1219,13 +1219,21 @@ describe('the board (N10)', () => {
 
 describe('files and notes (N11)', () => {
   /** A table whose GM page has a files folder in memory, plus a guest player. */
-  async function filesTable() {
+  async function filesTable(slow = false) {
     game = newGame('Test');
     const ann = newPlayer('Ann');
     const bob = newPlayer('Bob');
     game = { ...game, players: [ann, bob] };
     log = [];
     const disk = memoryDisk();
+    if (slow) {
+      // A disk that takes a moment for each step, as a real folder does: requests served side by side would interleave.
+      const pause = () => new Promise((r) => setTimeout(r, 2));
+      for (const k of ['list', 'read', 'write', 'rename', 'remove'] as const) {
+        const real = disk[k].bind(disk) as (...a: unknown[]) => Promise<unknown>;
+        (disk as unknown as Record<string, unknown>)[k] = async (...a: unknown[]) => { await pause(); const r = await real(...a); await pause(); return r; };
+      }
+    }
     const base = { room: game.room, password: game.password };
     const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: () => undefined, files: disk } });
     const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
@@ -1252,6 +1260,22 @@ describe('files and notes (N11)', () => {
     room.onMessage = was;
     return got;
   }
+  /** Sends many requests at once straight from a page's room; resolves with the answers by request ID. */
+  async function rawMany(s: Session, reqs: object[], wait = 600): Promise<Map<string, { ok: boolean; error?: string }>> {
+    const room = s.room as unknown as { onMessage: (m: { t: string; id?: string }, u: string) => void; send(m: unknown, u?: string): void };
+    const was = room.onMessage;
+    const got = new Map<string, { ok: boolean; error?: string }>();
+    room.onMessage = (m, u) => { if (m.t === 'fres' && m.id?.startsWith('many')) got.set(m.id, m as never); else was(m, u); };
+    reqs.forEach((req, i) => room.send({ app: 'table', v: PROTOCOL, from: (s.room as unknown as { opts: { id: string } }).opts.id, t: 'freq', id: `many${i}`, ...req }, 'u-' + game.gmId));
+    await new Promise((r) => setTimeout(r, wait));
+    room.onMessage = was;
+    return got;
+  }
+  const tally = (m: Map<string, { ok: boolean; error?: string }>) => {
+    const out: Record<string, number> = {};
+    for (const r of m.values()) out[r.ok ? 'ok' : r.error!] = (out[r.ok ? 'ok' : r.error!] ?? 0) + 1;
+    return out;
+  };
   const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof FileProblem ? e.code : String(e)));
 
   it('a player keeps notes in their own folder on the GM side, and reads them back', async () => {
@@ -1358,5 +1382,57 @@ describe('files and notes (N11)', () => {
     await t.gm.openOnBoard('Map.excalidraw');
     expect(t.gm.boardOn).toBe(true);
     expect(t.gm.boardLoad).toMatchObject({ name: 'Map.excalidraw', text: '{"type":"excalidraw"}', seq: 1 });
+  });
+
+  it('requests come in all at once: the 100-file limit holds, and the queue answers "busy" past 20 (review of N11)', async () => {
+    const t = await filesTable(true);
+    for (let i = 0; i < 99; i++) await t.disk.write(t.ann.id, `n${i}.md`, new Blob(['x']));
+    const answers = await rawMany(t.a, Array.from({ length: 30 }, (_, i) => ({ op: 'write', name: `new${i}.md`, bytes: 0 })));
+    expect(answers.size).toBe(30);
+    expect(tally(answers)).toEqual({ ok: 1, full: 19, busy: 10 });
+    expect((await t.disk.list(t.ann.id)).length).toBe(100);
+    // Reads wait in the same queue, so a page cannot have hundreds of pictures read into memory at once.
+    expect(tally(await rawMany(t.a, Array.from({ length: 25 }, () => ({ op: 'read', name: 'n1.md' }))))).toEqual({ ok: 20, busy: 5 });
+    // After the rush, the queue is empty again.
+    expect(await code(t.a.fileRead('n1.md'))).toBe('ok');
+  });
+
+  it('two writes over the same version: one goes through, the other hears "changed" (review of N11)', async () => {
+    const t = await filesTable(true);
+    const first = await t.disk.write(t.ann.id, 'n.md', new Blob(['one']));
+    const answers = await rawMany(t.a, [0, 1].map(() => ({ op: 'write', name: 'n.md', bytes: 0, base: first.at })));
+    expect(tally(answers)).toEqual({ ok: 1, changed: 1 });
+    // The GM's own requests go through the same kind of queue.
+    const g = await t.gm.fileWrite('g.md', new Blob(['a']));
+    const both = await Promise.all([0, 1].map(() => code(t.gm.fileWrite('g.md', new Blob(['b']), g.at))));
+    expect(both.sort()).toEqual(['changed', 'ok']);
+  });
+
+  it('a note saved while a picture is being sent does not cancel it: the page sends them in turn (review of N11)', async () => {
+    const t = await filesTable();
+    const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
+    bytes.set([0x89, 0x50, 0x4e, 0x47]);
+    const [pic, note] = await Promise.all([
+      code(t.a.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }))),
+      code(t.a.fileWrite('n.md', new Blob(['hello']))),
+    ]);
+    expect([pic, note]).toEqual(['ok', 'ok']);
+    expect(t.disk.files.get(`${t.ann.id}/map.png`)?.blob.size).toBe(bytes.length);
+  });
+
+  it('a write of a kind or size the player may not keep is refused before any bytes come (review of N11)', async () => {
+    const t = await filesTable();
+    expect(await raw(t.a, { op: 'write', name: 'x.excalidraw', bytes: 10 })).toMatchObject({ ok: false, error: 'kind' });
+    expect(await raw(t.a, { op: 'write', name: 'big.md', bytes: 300_000 })).toMatchObject({ ok: false, error: 'big' });
+    expect(await code(t.a.fileWrite('big.md', new Blob(['x'.repeat(300_000)])))).toBe('big');
+    expect((t.gm as unknown as { fileUploads: Map<string, unknown> }).fileUploads.size).toBe(0);
+  });
+
+  it('a list over 1000 files is cut, with how many more there are (review of N11)', async () => {
+    const t = await filesTable();
+    for (let i = 0; i < 1005; i++) await t.disk.write(t.ann.id, `n${String(i).padStart(4, '0')}.md`, new Blob(['']));
+    const l = await t.a.fileListing();
+    expect(l.files.length).toBe(1000);
+    expect(l.more).toBe(5);
   });
 });

@@ -178,6 +178,17 @@ const editInFolder = (playerId, name, value) => gm.evaluate(async (id, n, v) => 
   }
   throw new Error('no such file ' + n);
 }, playerId, name, value);
+/** Deletes a player's file in the GM's folder, as the GM tidying up outside the app would. */
+const removeInFolder = (playerId, name) => gm.evaluate(async (id, n) => {
+  const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
+  for await (const [, g] of games) {
+    try {
+      await (await (await g.getDirectoryHandle('files')).getDirectoryHandle(id)).removeEntry(n);
+      return true;
+    } catch { /* another game */ }
+  }
+  throw new Error('no such file ' + n);
+}, playerId, name);
 const board = (page) => page.evaluate(() => {
   const b = document.querySelector('[data-board]');
   return b ? { kind: b.dataset.board, els: Number(b.dataset.els ?? -1) } : null;
@@ -335,13 +346,42 @@ try {
     await until('in Bob\'s list', async () => (await listed(bob))?.some((n) => n.startsWith('Picture from')), 15000);
   });
 
+  await check('a note deleted in the folder while open: "Keep mine" makes it again; leaving asks first (review of N11)', async () => {
+    await openFiles(ann);
+    await until('her list', async () => (await listed(ann))?.includes('Sheet.md'), 15000);
+    await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
+    await until('her editor', () => has(ann, '[data-file-text]'), 15000);
+    await removeInFolder(annId, 'Sheet.md');
+    await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp');
+    await until('the warning', () => has(ann, '[data-files-conflict=missing]'), 15000);
+    await click(ann, '[data-act=file-back]');
+    await until('asked before leaving', () => has(ann, '[data-files-confirm=leave]'), 3000);
+    await click(ann, '[data-act=file-leave-stay]');
+    await click(ann, '[data-act=file-overwrite]');
+    await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
+    const now = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
+    if (!now?.includes('a lamp')) throw new Error('not made again: ' + now);
+    await click(ann, '[data-act=file-back]');
+  });
+
+  await check('a note with a link whose text names another site shows the real one (review of N11)', async () => {
+    await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
+    await until('her editor', () => has(ann, '[data-file-text]'), 15000);
+    await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp\n\n[mybank.com](https://example.org/x)');
+    await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
+    await click(ann, '[data-act=file-preview]');
+    await until('the real host', async () => (await text(ann, '[data-link-host]')).includes('example.org'), 3000);
+    await click(ann, '[data-act=file-preview]');
+    await click(ann, '[data-act=file-back]');
+  });
+
   await check('Ann\'s note is still there after a reload of her page', async () => {
     await ann.reload();
     await until('Ann back in', async () => (await phase(ann)) === 'in', 30000);
     await openFiles(ann);
     await until('her list', async () => (await listed(ann))?.includes('Sheet.md'), 15000);
     await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
-    await until('her text', () => ann.evaluate(() => document.querySelector('[data-file-text]')?.value.includes('a sword')), 15000);
+    await until('her text', () => ann.evaluate(() => document.querySelector('[data-file-text]')?.value.includes('a lamp')), 15000);
   });
 } catch (e) {
   console.log('STOPPED: ' + e.message);
@@ -350,6 +390,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 10;
+const TOTAL = 12;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
