@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AVATAR_PX, wantsLarge } from '../ui/avatar';
 import { PART_CHARS } from './chat';
 import { BigPictures, FETCH_TIMEOUT_MS, forgetMade, keepLarge, KEEP, LARGE_MAX_CHARS, largeFor, pictureKey, RESEND_AFTER_MS, RETRY_AFTER_MS, validKey, validLarge } from './bigPicture';
-import { make, parse } from '../protocol/messages';
+import { make, parse, type MediaMsg, type PicGetMsg, type PicPartMsg } from '../protocol/messages';
 
 const small = (n: number) => `data:image/jpeg;base64,${'A'.repeat(100)}${n}`;
 const large = (n: number, len = 40_000) => `data:image/jpeg;base64,${String(n).padStart(4, '0')}${'B'.repeat(len)}`;
@@ -186,19 +186,19 @@ describe('fetched from the person who chose it', () => {
 
 describe('on the wire', () => {
   it('reads the large picture key and the new messages, and drops what is wrong', () => {
-    const m = parse(make('a', { t: 'media', mic: true, cam: false, name: 'Ann', avatar: small(1), pic: 'abc123' }));
+    const m = parse(make<MediaMsg>('a', { t: 'media', mic: true, cam: false, name: 'Ann', avatar: small(1), pic: 'abc123' }));
     expect(m.ok && m.msg.t === 'media' && m.msg.pic).toBe('abc123');
-    const noAvatar = parse(make('a', { t: 'media', mic: true, cam: false, name: 'Ann', pic: 'abc123' }));
+    const noAvatar = parse(make<MediaMsg>('a', { t: 'media', mic: true, cam: false, name: 'Ann', pic: 'abc123' }));
     expect(noAvatar.ok && noAvatar.msg.t === 'media' && noAvatar.msg.pic).toBeUndefined();
-    const badKey = parse(make('a', { t: 'media', mic: true, cam: false, name: 'Ann', avatar: small(1), pic: 'A B' }));
+    const badKey = parse(make<MediaMsg>('a', { t: 'media', mic: true, cam: false, name: 'Ann', avatar: small(1), pic: 'A B' }));
     expect(badKey.ok && badKey.msg.t === 'media' && badKey.msg.pic).toBeUndefined();
 
-    expect(parse(make('a', { t: 'pget', key: 'abc' })).ok).toBe(true);
-    expect(parse({ ...make('a', { t: 'pget', key: 'abc' }), extra: 1 })).toEqual({ ok: true, msg: make('a', { t: 'pget', key: 'abc' }) });
-    expect(parse(make('a', { t: 'pget', key: '../x' })).ok).toBe(false);
-    expect(parse(make('a', { t: 'ppart', key: 'abc', i: 0, n: 2, data: 'xx' })).ok).toBe(true);
-    expect(parse(make('a', { t: 'ppart', key: 'abc', i: 2, n: 2, data: 'xx' })).ok).toBe(false);
-    expect(parse(make('a', { t: 'ppart', key: 'abc', i: 0, n: 999, data: 'xx' })).ok).toBe(false);
-    expect(parse(make('a', { t: 'ppart', key: 'abc', i: 0, n: 1, data: 'x'.repeat(PART_CHARS + 1) })).ok).toBe(false);
+    expect(parse(make<PicGetMsg>('a', { t: 'pget', key: 'abc' })).ok).toBe(true);
+    expect(parse({ ...make<PicGetMsg>('a', { t: 'pget', key: 'abc' }), extra: 1 })).toEqual({ ok: true, msg: make<PicGetMsg>('a', { t: 'pget', key: 'abc' }) });
+    expect(parse(make<PicGetMsg>('a', { t: 'pget', key: '../x' })).ok).toBe(false);
+    expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 0, n: 2, data: 'xx' })).ok).toBe(true);
+    expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 2, n: 2, data: 'xx' })).ok).toBe(false);
+    expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 0, n: 999, data: 'xx' })).ok).toBe(false);
+    expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 0, n: 1, data: 'x'.repeat(PART_CHARS + 1) })).ok).toBe(false);
   });
 });
