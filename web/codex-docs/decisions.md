@@ -52,6 +52,8 @@ The layout follows available space. Rotating a phone or resizing a desktop windo
 
 ## Recording scope
 
+**GM decision after testing.** Keep browser recording behind `browserRecording`, off by default pending a full rehearsal. The name describes where capture runs, including when a participant saves clips locally. OBS links and game logging stay available independently.
+
 **GM clarification.** Automatic video editing is outside the project, including long-term plans. Reconsider only on an explicit change of direction. The table supplies recordable sources and useful timestamps. External software handles any cutting, mixing for publication or assembly of a finished video.
 
 **GM interest.** Keep OBS as the first recording priority. Explore a browser-only workflow inspired by VDO.Ninja’s remote recording. Capturing each person at the source can preserve footage lost in transit and spread the recording workload across devices.

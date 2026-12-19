@@ -46,11 +46,11 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 | `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
 | `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
 | `peerSync` | Preserve existing availability | Storage, trusted copies and background traffic. Stop replica exchange. Local files, manual Send a copy and existing stored data survive. Both user opt-ins still default off. |
-| `distributedRecording` | Preserve existing availability | CPU, consent, storage and transfer costs. No new requests, capture or automatic clip uploads. Keep previous clips recoverable, OBS links and event logging independent. |
+| `browserRecording` | Off | No recording controls, local capture or clip transfers. Re-enable on the same origin to access existing clips. OBS and game logs remain independent. |
 | `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Save data. |
 | `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. The game default still updates links that follow it. |
 
-**Deployment policy.** Keep configuration free of secrets. Reload between games, after saving and exporting work. Preserve the behavior of deployed features when the new configuration is absent. New risky capabilities start unavailable. This avoids silently removing working backup or recording paths.
+**Deployment policy.** Keep configuration free of secrets. Reload between games, after saving and exporting work. A missing setting uses the default above. The former `distributedRecording` key is ignored. [Browser recording](decisions.md#recording-scope) requires explicit deployment opt-in.
 
 1. **Availability** controls entry points, loading, background work and protocol handlers. Hide unavailable controls, avoid starting workers, timers, storage writes and network requests for that feature, and load optional code on demand where practical.
 2. **Policy and consent** still apply when available. The GM may allow annotations or select a route. Each participant retains their local limits, replica choices and recording consent. A URL parameter or a peer message cannot enable a disabled feature or grant privileges.

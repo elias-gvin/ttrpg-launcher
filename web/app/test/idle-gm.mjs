@@ -40,12 +40,13 @@ try {
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
   const errors = [];
+  const features = { boardAnnotations: true };
   const localPage = async () => {
     const page = await browser.newPage();
     page.on('pageerror', e => errors.push(e.message));
     await page.setRequestInterception(true);
     page.on('request', r => r.url() === base + 'config.js'
-      ? r.respond({contentType:'text/javascript',body:'window.tableConfig={features:{boardAnnotations:true}};'})
+      ? r.respond({contentType:'text/javascript',body:`window.tableConfig=${JSON.stringify({features})};`})
       : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
     return page;
   };
@@ -65,6 +66,8 @@ try {
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
   await wait('[data-anchor=files] [data-sync]');
+  assert.ok(await page.$('[data-rec-quality=best]'));
+  assert.ok(await page.$('[data-game-save-log]'));
   assert.equal(await page.$('[data-gm-row] [data-act=files]'), null);
   await (await wait('.gs-mobile-report [data-act=report-problem]')).click();
   await page.$eval('[data-report-text]', el => {
@@ -122,6 +125,11 @@ try {
   assert.equal(await page.$('[data-act=show-menu], [data-act=music-menu], [data-act=end], .timer'), null);
   await wait('[data-act=chat-toggle]');
   await wait('[data-act=files-toggle]');
+  assert.equal(await page.$('[data-act=recordings]'), null);
+  console.log('Browser recording is off by default. OBS and game log controls remain available.');
+  features.browserRecording = true;
+  await page.reload();
+  await wait(idle);
   await act('recordings');
   assert.equal(await page.$('[data-act=request-recording]'), null);
   await page.keyboard.press('Escape');

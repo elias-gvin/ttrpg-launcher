@@ -6,15 +6,21 @@ vi.mock('./rtc/room', () => ({ Room: class { peers = new Map(); } }));
 describe('deployment availability', () => {
   it('preserves established paths and only opts into experiments explicitly', () => {
     expect(readFeatures()).toEqual({
-      peerSync: true, distributedRecording: true, boardAnnotations: false,
+      peerSync: true, browserRecording: false, boardAnnotations: false,
       adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
     });
     expect(readFeatures({ sfu: true }).sfu).toBe(true);
     expect(readFeatures(JSON.parse('{"sfu":"true","peerSync":"false"}'))).toMatchObject({ sfu: false, peerSync: false });
   });
 
+  it('requires an explicit browser recording opt-in, including on older deployments', () => {
+    expect(readFeatures({ browserRecording: true }).browserRecording).toBe(true);
+    expect(readFeatures(JSON.parse('{"distributedRecording":true}')).browserRecording).toBe(false);
+    expect(readFeatures(JSON.parse('{"browserRecording":"true"}')).browserRecording).toBe(false);
+  });
+
   it('disables optional protocols without removing personal files and copies', async () => {
-    vi.stubGlobal('window', { tableConfig: { features: { peerSync: false, distributedRecording: false } } });
+    vi.stubGlobal('window', { tableConfig: { features: { peerSync: false, browserRecording: false } } });
     vi.resetModules();
     try {
       const { Session } = await import('./state/session');

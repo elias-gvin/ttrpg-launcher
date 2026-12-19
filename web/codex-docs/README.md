@@ -43,7 +43,7 @@ The GM wants the application UI in English, including on phones (U19). Keep labe
 
 **[Playing on a phone](decisions.md#mobile-player-view).** The GM wants a simpler player interface, a data saver switch and sync choices that respect screen size, traffic and local space. The current responsive layout is a starting point. Hosting a game from a phone is outside this scope.
 
-**[Recording scope](decisions.md#recording-scope).** Support OBS and portable session logs. A first version of [device recording and optional P2P collection](delivery.md#7-distributed-recording) is available for testing. Automatic video editing is outside the project, including its long-term roadmap.
+**[Recording scope](decisions.md#recording-scope).** Support OBS and portable session logs. [Device recording and optional P2P collection](delivery.md#7-distributed-recording) require the `browserRecording` flag, off by default. Automatic video editing is outside the project, including its long-term roadmap.
 
 **How much of the evening can continue if the GM’s computer disappears?** Our working direction is for players to keep their own work, communicate with connected peers and recover the same table when the GM returns. The GM still controls the campaign.
 

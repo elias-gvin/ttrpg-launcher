@@ -10,12 +10,18 @@ The [original requirements](../docs/PRD.md), [v1 scope](../docs/V1-SCOPE.md) and
 Edit [public/config.js](public/config.js) before building or the deployed `config.js` after building.
 Serve this small same-origin script with revalidation. It is public. Never put secrets in it.
 Reload between games to apply changes. See [flag scope](../codex-docs/technology.md#feature-flags).
-Disabling peer sync or distributed recording prevents new work and hides the controls.
-Re-enable on the same origin to recover retained data. Finish and export clips before disabling.
-Manual file copies and OBS work independently. New experiments default off.
+Browser recording is off by default. To enable it, set `features.browserRecording` to
+`true` and reload participating pages. Older deployments must replace the retired
+`distributedRecording` key to keep offering capture. Each participant still chooses
+whether to record and share clips. OBS links and the game log work independently.
+
+Disabling peer sync or browser recording prevents new work and hides the controls.
+Re-enable on the same origin to access retained data. Finish and export clips before disabling.
+Manual file copies still work with peer sync disabled.
 
 | Optional setting | What becomes available |
 | --- | --- |
+| `features.browserRecording` | Local recording, per-source clip quality, export and optional clip transfer to the GM |
 | `features.boardAnnotations` | Temporary shared marks with GM approval on the current board |
 | `features.adaptiveBitrate` | Device upload budget and GM priority for calls or OBS |
 | `features.liveStreamReconfiguration` | Confirm a quality change for one active OBS source |
@@ -327,7 +333,7 @@ settings alone. Actual quality depends on the device and network. See the
 [comparison with VDO.Ninja](../codex-docs/media.ru.md).
 
 **Video on this device** separates the camera target on reopening, send and receive
-limits on next join, and the next local recording's bitrate. **Connection details**
+limits on next join, and the next local recording's bitrate when browser recording is enabled. **Connection details**
 shows live rates, route, frame size, FPS, round-trip time and cumulative loss where
 available. With adaptive bitrate enabled, set a shared upload budget here. The GM
 selects proportional reduction (default), call priority or OBS priority under

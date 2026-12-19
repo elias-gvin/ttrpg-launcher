@@ -46,7 +46,7 @@ The GM accepted the order below after `e2d3368`. These entries identify the firs
 - `adaptiveBitrate` starts with a device budget of 1, 2.5, 5 (default) or 10 Mbps. Allow 100 kbps for overhead plus 80 per outgoing audio connection or 160 for music. Split the rest among camera and screen senders. An optional 3× weight favors call or OBS demand. This is a soft budget. Protocol overhead, data transfers and audio may still exceed it.
 - Two samples above 5% remote loss or 450 ms RTT reduce the budget by a quarter, down to 300 kbps. Three good samples restore 5% of the configured maximum. Under pressure, replica and clip transfers wait an extra 750 ms between blocks. A single struggling receiver can reduce everyone’s video. These initial thresholds need a test on a constrained network.
 - `boardAnnotations` allows **Pin**, **Arrow**, **Pen** and labels. The GM validates edits against the active scene and sender. Each permanent player controls their own marks, up to six. The GM controls all marks. The layer holds 20 marks, each up to 24 points and a 48-character label. Guests, spectators and OBS view only. Closing, replacing or disabling clears it. Named saves omit it. Rendered video can include it.
-- `sfu` and `liveStreamReconfiguration` also start off. Peer sync and distributed recording keep their existing availability and individual consent. No installation or additional service is required for ordinary play.
+- `sfu` and `liveStreamReconfiguration` also start off. Peer sync remains available with individual consent. After this round the GM chose to make [browser recording](decisions.md#recording-scope) opt-in at deployment too. No installation or additional service is required for ordinary play.
 
 ## Checks at handoff
 

@@ -225,7 +225,7 @@ export class Session {
         });
       }
     }
-    if (features.distributedRecording && (opts.gm || regular)) {
+    if (features.browserRecording && (opts.gm || regular)) {
       const gm = opts.gm ? opts.id : opts.gmId!;
       this.capture = new Capture(JSON.stringify([opts.room, opts.id]), opts.id, gm, {
         period: () => this.phase === 'in' && !this.checking ? this.startedAt : null,

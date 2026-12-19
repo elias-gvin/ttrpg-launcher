@@ -29,7 +29,7 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
       </select>
     </label>}
     <small>Camera changes apply when reopened. Connection limits apply next join. Save data still takes priority.</small>
-    {!watch && features.distributedRecording && <>
+    {!watch && features.browserRecording && <>
       <label>Local video per source
         <select value={prefs.clipRate ?? 950} onChange={e => save({clipRate:Number(e.target.value) as Prefs['clipRate']})}>
           {[500,950,2000].map(n => <option key={n} value={n}>{n} kbps</option>)}

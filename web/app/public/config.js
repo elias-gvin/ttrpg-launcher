@@ -7,7 +7,7 @@ window.tableConfig = {
   feedback: { url: '', email: '' },
   features: {
     peerSync: true,
-    distributedRecording: true,
+    browserRecording: false,
     boardAnnotations: false,
     adaptiveBitrate: false,
     liveStreamReconfiguration: false,
