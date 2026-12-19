@@ -31,8 +31,53 @@ function source(label, color, frequency) {
   stream.addTrack(out.stream.getAudioTracks()[0]);
   return stream;
 }
+// Real loopback video senders behind two simulated recorder subscriptions.
+// No internet, ICE servers, device capture or real signalling.
+async function rehearsal(camera) {
+  const room = new Room({ id: 'sender', room: 'local', name: 'Sender' });
+  const connections = new Map();
+  const streams = [];
+  for (const id of ['combined', 'person', 'player']) {
+    const pc = new RTCPeerConnection(), remote = new RTCPeerConnection();
+    const stream = new MediaStream();
+    streams.push(stream);
+    remote.ontrack = e => stream.addTrack(e.track);
+    pc.addTrack(camera.getVideoTracks()[0]);
+    connections.set(id, { publisher: { pc }, receiver: remote });
+    room.peers.set(id, { uuid: id });
+    for (const [from, to] of [[pc, remote], [remote, pc]]) {
+      const done = new Promise(resolve => { from.onicecandidate = e => !e.candidate && resolve(); });
+      await from.setLocalDescription();
+      await done;
+      await to.setRemoteDescription(from.localDescription);
+    }
+  }
+  room.sdk = { connections };
+  window.samples = [];
+  const apply = best => {
+    room.setCaps('low', new Set(best ? ['combined', 'person'] : []));
+    setTimeout(async () => {
+      const sample = await Promise.all([...connections.values()].map(async ({ publisher: { pc } }) => {
+        const sender = pc.getSenders()[0];
+        const stats = [...(await sender.getStats()).values()].find(s => s.type === 'outbound-rtp');
+        return [sender.getParameters().encodings[0]?.maxBitrate, stats?.framesEncoded];
+      }));
+      window.samples.push(sample);
+      // Marker only when both OBS senders and the regular player have the expected caps.
+      const ok = sample.every(([cap, frames], i) => frames && cap === (best && i < 2 ? 2500000 : 250000));
+      document.body.dataset.quality = ok ? (best ? 'best' : 'call') : 'failed';
+    }, 2200);
+  };
+  apply(true);
+  setTimeout(() => apply(false), 6000);
+  setTimeout(() => apply(true), 13000);
+  streams[0].addTrack(camera.getAudioTracks()[0]);
+  return streams[0];
+}
+
 const gm = source('GM', '#28559c', 330);
-const ann = source('Player', '#aa3761', 440);
+const camera = source('Player', '#aa3761', 440);
+const ann = await rehearsal(camera);
 const music = source('', '', 550);
 const screen = source('Shared screen', '#08694e', 660);
 const rec = { show, who: 'ann', names: true, sound: true };

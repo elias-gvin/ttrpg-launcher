@@ -15,7 +15,7 @@ The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rena
 | What the quality switch does and how VDO.Ninja compares | [Links, bandwidth, recording and optional SFU in Russian](media.ru.md) |
 | What should be available on a deployment | [Feature flags and proposed defaults](technology.md#feature-flags) |
 
-This feedback round updates documentation only. The GM has yet to select the next implementation package. For work after the seven tasks, consult the [new wish IDs](wishes.md#feedback-after-the-seven-tasks) and [current decisions](decisions.md#media-and-experiments) before using earlier status notes.
+The GM approved the proposed order. See [implementation progress and verification](round-two.md). For work after the seven tasks, consult the [new wish IDs](wishes.md#feedback-after-the-seven-tasks) and [current decisions](decisions.md#media-and-experiments) before using earlier status notes.
 
 The GM wants implementation and technical verification first. The GM will play afterwards using the [Russian checklist](playtest.ru.md). The earlier proposal to play a real game before continuing development is superseded. No game is required to proceed. Preserve the existing board concept.
 

@@ -51,6 +51,14 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(window.saved).elements.length), 2);
   console.log('Imported board survives save failure, retry and remount.');
 
+  for (const role of ['player', 'guest', 'spectator', 'rec']) {
+    await page.evaluate(role => window.viewer(role), role);
+    await page.waitForSelector('[data-board=view][data-grid=true][data-els="2"]');
+    await page.evaluate(() => window.sendGrid(false));
+    await page.waitForSelector('[data-board=view][data-grid=false][data-els="2"]');
+    assert.equal(await page.$('[data-board=view] [data-testid=toolbar-rectangle]'), null);
+  }
+  console.log('Read-only board and live grid changes survive remount across viewer modes.');
   await page.evaluate(() => window.showChat(true));
   await page.waitForSelector('[data-chat-to]');
   await page.select('[data-chat-to]', 'a');

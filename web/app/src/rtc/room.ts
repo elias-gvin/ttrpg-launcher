@@ -837,8 +837,9 @@ function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUu
     const pc = (conn.publisher as Publisher | undefined)?.pc;
     if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') out.push({ uuid, pc });
   }
-  // Recording pages are not counted: their copy is extra and fixed (N2).
-  const viewers = out.filter((c) => !recUuids.has(c.uuid)).length;
+  // Audio-only peers and data channels do not consume the camera budget.
+  const viewers = out.filter(c => !recUuids.has(c.uuid) &&
+    c.pc.getSenders().some(sender => sender.track?.kind === 'video' && sender.track.readyState !== 'ended')).length;
   for (const { uuid, pc } of out) {
     const cap = capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid));
     // For a camera only: the screen's sharpness comes from its content hint ("detail").

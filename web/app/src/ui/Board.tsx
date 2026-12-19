@@ -21,17 +21,9 @@ import type { Session } from '../state/session';
 declare global { interface Window { EXCALIDRAW_ASSET_PATH?: string | string[] } }
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
 
-/** Dark or light, as the page is now (the device's choice, or the GM's for everyone). */
-function usePageTheme(): 'dark' | 'light' {
-  const read = (): 'dark' | 'light' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  const [theme, setTheme] = useState(read);
-  useEffect(() => {
-    const mo = new MutationObserver(() => setTheme(read()));
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => mo.disconnect();
-  }, []);
-  return theme;
-}
+// Render the scene in its saved colors on every device. Excalidraw dark mode
+// inverts colors on screen, but the raw board recording sees the original canvas.
+const boardTheme = 'light';
 
 const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
 
@@ -74,7 +66,6 @@ export default function Board({ session, follow }: { session: Session; follow?: 
 
 /** The GM's board: the editor. */
 function GmBoard({ session }: { session: Session }) {
-  const theme = usePageTheme();
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const [gate] = useState(sceneGate);
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
@@ -246,7 +237,7 @@ function GmBoard({ session }: { session: Session }) {
         }}
         initialData={gate.initialData}
         onChange={report}
-        theme={theme}
+        theme={boardTheme}
         validateEmbeddable={false}
         UIOptions={{ canvasActions: { toggleTheme: false, saveToActiveFile: false } }}
       >
@@ -272,7 +263,6 @@ function GmBoard({ session }: { session: Session }) {
 
 /** Everyone else: the board as the GM draws it, view only, following the GM's view. */
 function ViewBoard({ session, always }: { session: Session; always: boolean }) {
-  const theme = usePageTheme();
   const client = session.boardClient;
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const [gate] = useState(sceneGate);
@@ -380,7 +370,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
         initialData={gate.initialData}
         onChange={onChange}
         viewModeEnabled
-        theme={theme}
+        theme={boardTheme}
         validateEmbeddable={false}
         UIOptions={{ canvasActions: { changeViewBackgroundColor: false, clearCanvas: false, export: false, loadScene: false, saveAsImage: false, saveToActiveFile: false, toggleTheme: false } }}
       >

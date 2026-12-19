@@ -16,6 +16,18 @@ holder.style = 'position:fixed;inset:0;z-index:50000;background:black';
 document.body.appendChild(holder);
 const root = createRoot(holder);
 
+import { BoardClient } from '../src/state/board';
+window.viewer = (role) => {
+  const boardClient = new BoardClient();
+  const scene = JSON.parse(window.saved);
+  window.sendGrid = on => boardClient.take({
+    id: 'm', i: 0, n: 1, data: JSON.stringify({ k: 'els', full: true, els: scene.elements,
+      bg: '#fff3bf', grid: { gridModeEnabled: on, gridSize: 24, gridStep: 4 } }),
+  });
+  window.sendGrid(true);
+  root.render(<Board key={role} session={{ boardClient, wantBoard() {}, isGm: false, role }} follow={role === 'rec' ? 'always' : undefined} />);
+};
+
 const board = {
   isGm: true,
   log() {},

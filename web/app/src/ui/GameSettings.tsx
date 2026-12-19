@@ -233,7 +233,7 @@ export function GameSettings(p: Props) {
                 <Look key={game.id} game={game} readOnly={readOnly} tableOpen={p.liveGameId !== null} onSave={p.onSave} />
               </Card>
 
-              <Card id="quality" title="Call quality" sub="For the call itself: how much video everyone sends. Recording links are not affected, they always get the best.">
+              <Card id="quality" title="Call quality" sub="Limits camera and screen video for the call. Recording links follow these limits when set to Same as the call.">
                 <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
@@ -764,7 +764,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
         <div className="gs-front-main">
           <b>Record everything</b>
           <span className="faint small">The table as players see it: faces, what is shown, all sound in one. Paste into OBS as a Browser Source.</span>
-          <span className="faint small">{game.recQuality === 'call' ? 'Picture: the same as the call, for every recording link. Lighter on everyone’s upload.' : 'Picture: the best every camera can send, for every recording link.'}</span>
+          <span className="faint small">{game.recQuality === 'call' ? 'All recording links follow call limits. Changes affect live sources immediately, including separate streams.' : 'All recording links use higher video limits. Changes affect live sources immediately, including separate streams.'}</span>
           {replaced && <span className="small set-enforced">Replaced ✓ every old recording link is off, copy the new ones.</span>}
         </div>
         {/* A switch on the link the GM uses most (GM, 2026-12-18: "I'd probably have some switch anyway. Especially, for the Record everything").
