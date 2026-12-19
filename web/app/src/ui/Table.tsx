@@ -698,6 +698,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
         {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>}
       </header>
 
+      {active && room.relay && (room.relay.issue || room.relay.state !== 'direct') && <div className="data-sources" role="status">
+        {room.relay.issue || 'GM camera relay · ' + room.relay.state}
+        {room.relay.state !== 'direct' && <button onClick={() => room.relay?.stop()}>Return to direct video</button>}
+      </div>}
       {session.saveData && active && (session.screenOn || session.musicOn) && <div className="data-sources">
         {session.screenOn && <button data-act="data-screen" onClick={() => session.requestSource('screen')}>{session.allowScreen ? 'Pause screen' : 'View screen'}</button>}
         {session.musicOn && <button data-act="data-music" onClick={() => session.requestSource('music')}>{session.allowMusic ? 'Pause music' : 'Listen to music'}</button>}

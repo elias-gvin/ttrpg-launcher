@@ -1,3 +1,4 @@
+import { CameraRelay, relayConfig } from './relay';
 import { features } from '../config';
 import { loadPrefs } from '../state/prefs';
 import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
@@ -108,9 +109,26 @@ export class Room {
   private media: { mic: boolean; cam: boolean; away?: boolean } = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly onPageHide = () => this.sayBye();
-  /** Room video quality, as the GM set it (N1). */
+  onRelay = () => {};
+  private leased = new Map<string, number>();
+  readonly relay = relayConfig ? new CameraRelay(() => {
+    if (!this.relay?.publishing) this.leased.clear();
+    this.applyCaps();
+    this.onRelay();
+  }) : undefined;
+
+  /** Suspend only the camera copy acknowledged by this receiver. A lost
+   * connection or expired lease restores its direct path automatically. */
+  usingRelay(uuid: string, ready: boolean) {
+    if (!this.relay?.publishing) return;
+    if (ready) this.leased.set(uuid, Date.now()+7000);
+    else this.leased.delete(uuid);
+    this.applyCaps();
+  }
+
   priority: Priority = 'proportional';
   readonly budget = features.adaptiveBitrate ? new UploadBudget(upload(loadPrefs().uploadKbps)) : null;
+  /** Room video quality, as the GM set it (N1). */
   private quality: Quality = 'auto';
   /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
   private recorders: ReadonlySet<string> = new Set();
@@ -166,6 +184,7 @@ export class Room {
   async join(stream: MediaStream, media: { mic: boolean; cam: boolean }): Promise<void> {
     this.local = stream;
     this.media = { ...media };
+    if (!media.cam && this.relay?.sending) this.relay.stop();
     const sdk = new VDONinjaSDK({
       password: this.opts.password || undefined,
       // "vdo.ninja", so ordinary VDO.Ninja view links can open our streams (M0, item 4).
@@ -199,6 +218,7 @@ export class Room {
   /** Tell everyone the new microphone, camera and away state. The tracks are the caller's. */
   setMedia(media: { mic: boolean; cam: boolean; away?: boolean }): void {
     this.media = { ...media };
+    if (!media.cam && this.relay?.sending) this.relay.stop();
     this.updateGuestTracks();
     this.send(this.mediaMsg());
   }
@@ -209,6 +229,7 @@ export class Room {
    */
   async replaceTrack(oldTrack: MediaStreamTrack | undefined, newTrack: MediaStreamTrack): Promise<void> {
     if (!this.sdk || !this.local) return;
+    if (newTrack.kind === 'video' && this.relay?.sending) this.relay.stop();
     if (this.guestStream) {
       const previous = this.guestStream.getTracks().find(t => t.kind === newTrack.kind);
       const outgoing = newTrack.clone();
@@ -268,6 +289,8 @@ export class Room {
         }
       }
     }
+    if (this.relay?.pc && this.relay.state === 'active')
+      list.push({pc:this.relay.pc,uuid:'',out:this.relay.publishing,source:'SFU'});
     return list;
   }
 
@@ -288,7 +311,13 @@ export class Room {
     }
     try {
       const plans: Plan[] = [];
-      if (this.sdk && !this.opts.watch) videoPlans(plans, this.sdk, 'camera', this.quality, recUuids, bigUuids, requests);
+      for (const [uuid, until] of this.leased) if (Date.now() > until) this.leased.delete(uuid);
+      if (this.sdk && !this.opts.watch) videoPlans(plans, this.sdk, 'camera', this.quality, recUuids, bigUuids, requests, this.leased);
+      if (this.relay?.publishing) {
+        const sender = this.relay.pc?.getSenders().find(s => s.track?.kind === 'video');
+        const cap = limitCap(capFor('camera',this.quality,1,false), 'camera', this.opts.sendLimit);
+        if (sender) plans.push({uuid:'',kind:'camera',sender,cap});
+      }
       if (this.screenSdk) videoPlans(plans, this.screenSdk, 'screen', this.quality, recUuids, new Set(), requests);
       if (this.budget && plans.length) {
         const obs = new Set([...this.allRecorders].map(id => this.peers.get(id)?.uuid));
@@ -493,6 +522,7 @@ export class Room {
   }
 
   async leave(): Promise<void> {
+    this.relay?.stop();
     void this.stopScreen();
     void this.stopMusic();
     this.screenWanted = null;
@@ -576,6 +606,7 @@ export class Room {
     }
     if (changed) this.onChange();
     if (this.budget) void this.budget.observe(this.connections().filter(c => c.out).map(c => c.pc));
+    if (this.relay) void this.relay.check(this.local?.getVideoTracks()[0]);
     this.tellBig();
     this.applyCaps();
     this.onTick();
@@ -885,24 +916,28 @@ interface Publisher { pc?: RTCPeerConnection }
 const triedPref = new WeakMap<RTCRtpSender, RTCDegradationPreference>();
 
 interface Plan { uuid: string; sender: RTCRtpSender; kind: 'camera' | 'screen'; cap: Cap }
-function videoPlans(plans: Plan[], sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>, requests: ReadonlyMap<string, VideoRequest>): void {
+function videoPlans(plans: Plan[], sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>, requests: ReadonlyMap<string, VideoRequest>, paused?: ReadonlyMap<string, number>): void {
   const out: { uuid: string; pc: RTCPeerConnection }[] = [];
   for (const [uuid, conn] of sdk.connections ?? []) {
     const pc = (conn.publisher as Publisher | undefined)?.pc;
     if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') out.push({ uuid, pc });
   }
   // Audio-only peers and data channels do not consume the camera budget.
-  const viewers = out.filter(c => !recUuids.has(c.uuid) &&
+  const viewers = out.filter(c => !paused?.has(c.uuid) && !recUuids.has(c.uuid) &&
     c.pc.getSenders().some(sender => sender.track?.kind === 'video' && sender.track.readyState !== 'ended')).length;
   for (const { uuid, pc } of out) {
     const cap = limitCap(capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid)), kind, requests.get(uuid));
     for (const sender of pc.getSenders()) {
-      if (sender.track?.kind === 'video' && sender.track.readyState !== 'ended') plans.push({uuid, sender, kind, cap});
+      if (sender.track?.kind !== 'video' || sender.track.readyState === 'ended') continue;
+      const plan = {uuid, sender, kind, cap};
+      if (paused?.has(uuid)) configureSender(plan, true);
+      else plans.push(plan);
     }
   }
 }
 
-function configureSender({sender, kind, cap}: Plan) {
+const relayPaused = new WeakSet<RTCRtpSender>();
+function configureSender({sender, kind, cap}: Plan, pause = false) {
   const pref: RTCDegradationPreference | undefined = kind === 'camera' ? (cap.keepSize ? 'maintain-resolution' : 'balanced') : undefined;
   const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: RTCDegradationPreference };
   const enc = params.encodings?.[0];
@@ -912,7 +947,12 @@ function configureSender({sender, kind, cap}: Plan) {
   // A browser that does not know the preference never reads it back (Firefox, at the time
   // of writing): asked once per sender and value, not again every tick.
   const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref || triedPref.get(sender) === pref;
-  if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) return;
+  const switchPath = pause ? enc.active !== false : relayPaused.has(sender) && enc.active === false;
+  if (!switchPath && enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) return;
+  if (switchPath) {
+    enc.active = !pause;
+    if (pause) relayPaused.add(sender);
+  }
   enc.maxBitrate = bps;
   enc.maxFramerate = cap.fps;
   if (pref && (params.degradationPreference ?? 'balanced') !== pref) {
@@ -920,5 +960,7 @@ function configureSender({sender, kind, cap}: Plan) {
     triedPref.set(sender, pref);
   }
   // Fails while the SDK changes the same sender; the next tick tries again.
-  void sender.setParameters(params).catch(() => undefined);
+  void sender.setParameters(params).then(() => {
+    if (!pause) relayPaused.delete(sender);
+  }).catch(() => undefined);
 }

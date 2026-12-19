@@ -6,14 +6,15 @@
 
 ## Current handoff
 
-The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rename. The launcher remains a separate tool. Older documents and the running UI may still use earlier names.
+The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rename. The launcher remains a separate tool. Older documents may still use earlier names.
 
 | 19 December 2026 | Read here |
 | --- | --- |
+| Latest delivery | [Fifteen follow-up tasks and checks](round-two.md) · [Optional camera relay](relay.md) |
 | Delivered through `e015665` | [Seven implementation tasks, verification and limits](delivery.md) |
 | Feedback after trying that build | [GM observations, decisions, reasons and Codex proposals in Russian](feedback-2026-12-19.ru.md) |
 | What the quality switch does and how VDO.Ninja compares | [Links, bandwidth, recording and optional SFU in Russian](media.ru.md) |
-| What should be available on a deployment | [Feature flags and proposed defaults](technology.md#feature-flags) |
+| What should be available on a deployment | [Feature flags and defaults](technology.md#feature-flags) |
 
 The GM approved the proposed order. See [implementation progress and verification](round-two.md). For work after the seven tasks, consult the [new wish IDs](wishes.md#feedback-after-the-seven-tasks) and [current decisions](decisions.md#media-and-experiments) before using earlier status notes.
 

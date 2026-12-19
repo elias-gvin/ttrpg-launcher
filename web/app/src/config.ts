@@ -4,7 +4,11 @@ const defaults = {
   adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
 };
 
-interface Config { feedback?: { url?: string; email?: string }; features?: Partial<typeof defaults> }
+interface Config {
+  sfu?: { whip?: string; whep?: string };
+  feedback?: { url?: string; email?: string };
+  features?: Partial<typeof defaults>;
+}
 declare global { interface Window { tableConfig?: Config } }
 
 export function readFeatures(input?: Config['features']) {

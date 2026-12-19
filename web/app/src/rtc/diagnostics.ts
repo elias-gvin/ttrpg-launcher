@@ -22,7 +22,7 @@ export class Diagnostics {
       : entries.find(s => s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded');
     const local = pair && report.get(pair.localCandidateId);
     const remote = pair && report.get(pair.remoteCandidateId);
-    const route = local?.candidateType === 'relay' || remote?.candidateType === 'relay' ? 'TURN'
+    const route = c.source === 'SFU' ? 'SFU' : local?.candidateType === 'relay' || remote?.candidateType === 'relay' ? 'TURN'
       : local && remote ? 'Direct' : 'Unknown';
     const rows: Sample[] = [];
     for (const s of entries) {

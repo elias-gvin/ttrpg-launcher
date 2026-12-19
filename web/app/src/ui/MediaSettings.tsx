@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { relayConfig } from '../rtc/relay';
 import { Diagnostics, type Sample } from '../rtc/diagnostics';
 import { features } from '../config';
 import { videoRequest } from '../rtc/quality';
@@ -36,8 +37,37 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
       </label>
       <small>Starts with your next local recording. Higher rates need more space and transfer time.</small>
     </>}
+    {session && relayConfig && <RelayControls session={session} />}
     {session && <Network session={session} />}
     {session?.saveData && <small>Save data is on.</small>}
+  </details>;
+}
+
+function RelayControls({session}: {session:Session}) {
+  const [, update] = useState(0);
+  useEffect(() => session.subscribe(() => update(n=>n+1)), [session]);
+  const relay = session.room.relay;
+  if (!relayConfig || !relay || !(session.isGm || session.personal) || session.startedAt === null) return null;
+  const target = new URL(session.isGm ? relayConfig.whip : relayConfig.whep);
+  const inactive = relay.state === 'direct';
+  return <details>
+    <summary>Experimental camera relay · {relay.state}</summary>
+    <p>{target.host} will handle the GM camera. Voice, chat and files stay direct. Access depends on this server’s policy.</p>
+    {relay.issue && <p role="alert">{relay.issue}</p>}
+    {!inactive ? <button onClick={() => relay.stop()}>Return to direct video</button>
+    : !session.canRelay ? <p>Requires a live GM relay, full video and Save data off.</p>
+    : session.isGm && !session.room.outgoing?.getVideoTracks()[0]?.enabled ? <p>Turn on the camera first.</p>
+    : <form onSubmit={e => {
+      e.preventDefault();
+      const token = new FormData(e.currentTarget).get('token');
+      e.currentTarget.reset();
+      void session.startRelay(String(token || '').trim());
+    }}>
+      <label>{session.isGm ? 'Publish' : 'View'} token (if required)
+        <input type="password" autoComplete="off" name="token" maxLength={4096} />
+      </label>
+      <button type="submit">{session.isGm ? 'Publish my camera' : 'View GM camera'} via {target.host}</button>
+    </form>}
   </details>;
 }
 

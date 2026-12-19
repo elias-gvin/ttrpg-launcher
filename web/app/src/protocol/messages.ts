@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { channelId } from '../rtc/relay';
 import { validLayer, validEdit, type Edit, type Layer } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
@@ -83,6 +84,7 @@ export interface RosterMsg extends Base {
   quality?: Exclude<Quality, 'auto'>;
   /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
   recCall?: true;
+  relay?: string;
   priority?: Priority;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
@@ -208,7 +210,8 @@ export type SyncMsg = Base & { t: 'sync' } & SyncBody;
 export type CaptureMsg = Base & { t: 'capture' } & CaptureBody;
 export interface MarksMsg extends Base { t:'marks'; layer:Layer }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
-export type Msg = MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
+export type Msg = RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -233,6 +236,8 @@ export function parse(data: unknown): Parsed {
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'relay':
+      return channelId(d.channel) && typeof d.ready === 'boolean' ? {ok:true,msg:d as unknown as RelayMsg} : bad;
     case 'marks':
       return validLayer(d.layer as Layer) ? {ok:true, msg:d as unknown as MarksMsg} : bad;
     case 'mark':
@@ -323,6 +328,7 @@ export function parse(data: unknown): Parsed {
       if (d.logSpectators !== true) delete d.logSpectators;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
       if (priority(d.priority) === 'proportional') delete d.priority;
+      if (!channelId(d.relay)) delete d.relay;
       if (d.recCall !== true) delete d.recCall;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;

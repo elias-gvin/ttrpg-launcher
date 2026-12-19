@@ -5,7 +5,7 @@
 // to the underlying media transport. Free test rooms use neither roster.
 
 import { applyEdit, emptyLayer, type Edit } from './marks';
-import type { MarksMsg, EditMsg } from '../protocol/messages';
+import type { RelayMsg, MarksMsg, EditMsg } from '../protocol/messages';
 import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
@@ -172,6 +172,11 @@ export class Session {
 
   constructor(private readonly opts: SessionOptions) {
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
+    this.room.onRelay = () => {
+      if (this.isGm) this.sendRoster();
+      else this.ackRelay();
+      this.emit();
+    };
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
@@ -307,6 +312,25 @@ export class Session {
     this.syncPermanentPeers();
   }
 
+  relayOffer?: string;
+  get canRelay() {
+    return !!this.room.relay && this.phase === 'in' && this.startedAt !== null && !this.checking &&
+      !this.saveData && (this.isGm || (!!this.personal && !!this.relayOffer && !this.opts.receive && this.gmPresent));
+  }
+  async startRelay(token: string) {
+    if (!this.canRelay) return;
+    const camera = this.isGm ? this.room.outgoing?.getVideoTracks()[0] : undefined;
+    if (this.isGm && !camera?.enabled) return;
+    const channel = this.isGm ? crypto.randomUUID().replaceAll('-','') : this.relayOffer!;
+    await this.room.relay!.connect(channel, token, camera);
+  }
+  private ackRelay() {
+    if (!this.rosterUuid || !this.relayOffer || !this.room.relay) return;
+    this.room.send(make<RelayMsg>(this.opts.id, {
+      t:'relay',channel:this.relayOffer,ready:this.room.relay.receiving,
+    }), this.rosterUuid);
+  }
+
   get isGm(): boolean { return !!this.opts.gm; }
   get gmId(): string | undefined { return this.opts.gm ? this.opts.id : this.opts.gmId; }
   /** True when the GM's page is connected (always, on the GM's own page). */
@@ -329,7 +353,7 @@ export class Session {
     if (this.phase !== 'in') return [];
     const out: Peer[] = [];
     for (const p of peers) {
-      if (p.id === this.gmId) out.push({ ...p, name: this.gmName });
+      if (p.id === this.gmId) out.push({ ...p, name: this.gmName, stream:this.room.relay?.stream(p.stream) ?? p.stream });
       else {
         const entry = this.roster.get(p.id);
         if (entry?.role === 'player') out.push({ ...p, name: entry.name });
@@ -706,6 +730,7 @@ export class Session {
   async dataMode(on: boolean) {
     if (this.isGm) return;
     this.opts.saveData = on;
+    if (on) this.room.relay?.stop();
     if (on) this.capture?.pauseUpload();
     this.sync?.reset();
     this.allowScreen = this.allowMusic = false;
@@ -1851,6 +1876,7 @@ export class Session {
   /** Kick the current connection. The personal invitation remains valid. */
   remove(id: string): void {
     if (!this.opts.gm) return;
+    if (this.roster.has(id)) this.room.relay?.stop();
     this.removedIds.add(id);
     this.delivery.forget(id);
     const who = this.roster.get(id);
@@ -1913,6 +1939,8 @@ export class Session {
   }
 
   private finishPlay(at: number): void {
+    this.room.relay?.stop();
+    this.relayOffer = undefined;
     this.capture?.end();
     this.speech(new Set());
     if (this.startedAt === null) return;
@@ -1968,6 +1996,7 @@ export class Session {
   }
 
   dispose(): void {
+    this.room.relay?.stop();
     this.capture?.end();
     this.speech(new Set());
     this.delivery.reset();
@@ -1998,6 +2027,7 @@ export class Session {
         ? game.guestLinks.some((g) => g.id === guestId && g.key === this.keys.get(id) && g.role === entry.role)
         : game.players.some((p) => p.id === id && p.key === this.keys.get(id));
       if (stillThere) continue;
+      this.room.relay?.stop();
       this.delivery.forget(id);
       const uuid = this.room.peers.get(id)?.uuid;
       if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'link' }), uuid);
@@ -2089,7 +2119,10 @@ export class Session {
     // Waiting links receive no information about the people at an idle table.
     for (const id of this.roster.keys()) {
       const target = this.room.peers.get(id)?.uuid;
-      if (target && this.admittedConnections.get(id) === target && (!uuid || uuid === target)) this.room.send(roster, target);
+      if (target && this.admittedConnections.get(id) === target && (!uuid || uuid === target)) {
+        const relay = this.room.relay;
+        this.room.send(relay?.publishing && this.seatConnection(id) === target ? {...roster,relay:relay.channel} : roster, target);
+      }
     }
     // Never broadcast the offline directory or include invitation keys.
     const seats = this.seats();
@@ -2193,6 +2226,10 @@ export class Session {
 
   private tick(): void {
     this.ticks++;
+    if (this.room.relay && !this.isGm && this.room.relay.state !== 'direct') {
+      if (!this.canRelay) this.room.relay.stop();
+      else if (this.room.relay.receiving) this.ackRelay();
+    }
     const now = Date.now();
     if (this.ticks === 1) {
       this.checkSince = now;
@@ -2275,6 +2312,11 @@ export class Session {
       if (msg.t === 'part') return this.takePart(msg);
       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
       if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
+      if (msg.t === 'relay') {
+        if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
+          this.room.usingRelay(uuid,msg.ready);
+        return;
+      }
       if (msg.t === 'mark') {
         if (this.canAnnotate && msg.scene === this.layer.scene && this.seatConnection(msg.from) === uuid
           && this.boardHost.viewers().includes(uuid)) this.acceptMark(msg.from,msg.edit);
@@ -2369,6 +2411,8 @@ export class Session {
         if (wasIn && (!wasChecking || this.chat.length)) this.divider('start', msg.startedAt);
         this.clock.begin(msg.startedAt, Date.now());
       }
+      if (this.rosterUuid !== uuid || msg.relay !== this.relayOffer) this.room.relay?.stop();
+      this.relayOffer = msg.relay;
       this.rosterUuid = uuid;
       this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
       this.checking = this.gmWarning = false;

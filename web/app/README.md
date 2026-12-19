@@ -14,6 +14,15 @@ Disabling peer sync or distributed recording prevents new work and hides the con
 Re-enable on the same origin to recover retained data. Finish and export clips before disabling.
 Manual file copies and OBS work independently. New experiments default off.
 
+| Optional setting | What becomes available |
+| --- | --- |
+| `features.boardAnnotations` | Temporary shared marks with GM approval on the current board |
+| `features.adaptiveBitrate` | Device upload budget and GM priority for calls or OBS |
+| `features.liveStreamReconfiguration` | Confirm a quality change for one active OBS source |
+| `features.sfu` and both `sfu` endpoints | [Optional GM camera relay](../codex-docs/relay.md) with separate publication and viewing choices |
+
+The [second round](../codex-docs/round-two.md) lists the controls, measured results and remaining checks.
+
 ## Run it
 
 See [dependency installation and verification](DEPENDENCIES.md) for the clean install defaults.
@@ -214,6 +223,19 @@ says whether a share is on; a page fetches the screen stream only while it says 
 late joiner gets it at once and a missed "stop" heals by itself. The log gets a `share`
 line for start and stop (and a `rename` line when a player changes their name).
 
+**Board files.** Use **Open** or **Save as** on the board, or Ctrl/Cmd+O and Ctrl/Cmd+S.
+Both start in the current game’s GM files. **Replace board** changes the scene for everyone.
+Save a named copy first if needed. The working board autosaves separately. You can also import
+an external .excalidraw file or download a copy. Grid settings and the published scene colors
+are shared. Different aspect ratios can expose more of the drawing around the edges.
+Keep unrevealed material off the published board.
+
+With the annotation flag enabled, the GM can turn on **Annotations → Allow annotations**.
+Permanent players may add pins, arrows and short pen strokes, edit their own labels and
+remove their marks. The GM can clear the layer. The marks appear in the rendered view
+and board recording. Turning the feature off or closing or replacing the board clears them.
+Saved scene files exclude these temporary marks.
+
 **The board (N10)** is Excalidraw (`@excalidraw/excalidraw`, MIT), in `src/ui/Board.tsx`,
 loaded only when a board is shown (`BoardSlot.tsx` imports it lazily: about 1.1 MB of
 script, 370 kB compressed, plus its CSS and fonts; the table itself does not grow by
@@ -271,11 +293,12 @@ buttons are black or white. A person's own accent goes through the same check, a
 GM's theme (any of the three) overrides it while it is set. `ui/theme.ts` sets the results
 as inline CSS variables on `<html>` (`data-theme-custom` = `custom` or `accent`).
 
-At the bottom of Settings and of Game settings, "✉ Report a problem" (N8) opens a mail
-letter already filled in: app version (`APP_VERSION` in `store.ts`) and protocol, role,
-browser, time, and an empty "What happened:". The address is `FEEDBACK_EMAIL` in
-`src/ui/feedback.ts`; while it is empty the line opens a box with the same text and a Copy
-button instead.
+**Report a problem** includes a description, app and protocol versions, role, browser
+and time. Copy or save the text locally. Operators may set `feedback.url` to an HTTPS
+issue page and `feedback.email` to a contact address in [config.js](public/config.js).
+Both start empty. Users can paste, drop or pick up to four PNG, JPEG or WebP screenshots
+(up to 10 MiB each), preview and save them. Review for private information and attach
+images manually in the issue tracker or mail program. The app never uploads them.
 
 Game settings has a section "Being tried": switches of the game for things not decided yet.
 The first is "Big pictures when the camera is off" (it travels in the roster, like the theme).
@@ -288,14 +311,28 @@ through `sdk.connections`, every two seconds (so new connections get theirs) and
 where the value differs. Auto divides 2500 kbps by the number of counted connections
 and limits each camera copy to 250–800 kbps. Screen shares have separate caps.
 
-**Best / Same as the call** under Record everything applies to **all OBS links for the
-game**, including separate streams already connected. Best is the default. It caps each
+**Options…** beside an invitation or video recording link makes a configured copy.
+A per-connection receive limit can reduce the video requested. An invitation can start
+with **Save data**. An OBS link can pin **Best** or **Same as the call**. Copying a
+profile leaves current connections and other links alone. Access still comes from
+the original invitation.
+
+**Best / Same as the call** under Record everything controls **links following the game
+default**, including already connected ones. Best is the default. It caps each
 recording video sender at 2500 kbps and 30 fps and excludes those connections from Auto.
 Same as the call applies the call limits and counts recording connections in Auto.
 Changing it updates live video caps without replacing URLs or commanding OBS to stop.
 It leaves previously recorded footage, audio settings, board data and local recording
 settings alone. Actual quality depends on the device and network. See the
-[comparison and proposed changes](../codex-docs/media.ru.md).
+[comparison with VDO.Ninja](../codex-docs/media.ru.md).
+
+**Video on this device** separates the camera target on reopening, send and receive
+limits on next join, and the next local recording's bitrate. **Connection details**
+shows live rates, route, frame size, FPS, round-trip time and cumulative loss where
+available. With adaptive bitrate enabled, set a shared upload budget here. The GM
+selects proportional reduction (default), call priority or OBS priority under
+**Call quality**. With live reconfiguration enabled, **Apply to active source**
+can temporarily override an OBS profile after confirmation. **Use link** restores it.
 
 Microphone sensitivity "set by hand" runs the microphone through a small audio worklet
 (`src/rtc/gate-worklet.js`) that passes sound only above the threshold; on "Auto" the
@@ -332,14 +369,16 @@ The GM and each permanent seat have a personal collection. Guests, spectators an
 have no Files panel. The GM still admits people to the game. Once admitted, a player
 can keep reading and editing local files through a GM disconnect.
 
-- The GM uses `games/<game-id>/files/gm/` in the workspace. Game settings and Files
-  show only the GM’s own collection. Boards and music stay local to the GM.
+- Use **File settings** in Files to reach **Files & Storage**. This is where the GM and
+  permanent players manage their own folders and opt into peer sync. **Open folder**
+  uses a browser picker where supported. The GM's collection lives under
+  `games/<game-id>/files/gm/` in the workspace. Board and music files stay local.
 - Players choose storage when they first open Files. **Choose folder** makes a dedicated
   `Table-…` subfolder for this game and seat where directory selection is supported.
   **Use browser storage** uses the origin private file system. With either option,
   **Download** exports the last saved file. Save and close open notes before using
-  **Change storage**. Switching leaves old files in place. Selecting the old location
-  again reopens them. A missing folder or a missing grant requires user action.
+  **Change storage**. When switching, choose whether to copy your files.
+  Both options leave originals in place. A missing folder or a missing grant requires user action.
 - A personal link on another device opens the same seat with that device’s storage.
   There is no automatic folder replication. Clearing site data can remove browser
   files, saved permissions, receipts and pending copies. Keep a separate backup.
@@ -432,7 +471,10 @@ prefs; the volume starts at 70 %). Players cannot stop it. The GM's bar also has
 sent to everyone and ⏹ Stop. The GM's page plays what is sent (after the level) only when the
 input is "TTRPG Music" or the GM ticks **Hear it here** (`data-music-hear`): any other input
 already reaches the GM, and an input named "Monitor of …" (a real output) would loop the
-voices back, so the menu marks those with ⚠ and the bar warns. A tab plays itself; the picker
+voices back, so the menu marks those with ⚠ and the bar warns. A tab normally plays itself. **Monitor outgoing audio** adds a local
+preview after **Sent to everyone**. It starts off. Use headphones and expect a possible
+echo from the original tab. The preview excludes network effects and personal volume
+settings on other devices. The picker
 asks for a tab only (`systemAudio: 'exclude'`, a window or screen is refused). ☕ Away silences the music for the person away; the
 GM away sends silence until back. Title, cover and play/pause come later with an optional
 helper on the GM's machine (MPRIS over a localhost WebSocket).
@@ -448,6 +490,7 @@ and a share or the board sits on top of them (at the left when the phone is side
 ## Checks
 
     node test/idle-gm.mjs                  # Chromium, disposable GM workspace, local transport and phone layout on :5438
+    node test/media-profiles.mjs           # local WebRTC, bitrate, stats, simulated WHIP/WHEP and recovery on :5447
     node test/isolated.mjs                 # Chromium, disposable storage, simulated admission, local WebRTC and Vite on :5426
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
     npm run build && npm run preview &     # serve the built site on :5173

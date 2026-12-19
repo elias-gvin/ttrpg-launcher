@@ -16,7 +16,8 @@ try {
     : r.url().startsWith(base) ? r.continue() : r.abort());
   await page.goto(base);
   const rates = await page.evaluate(async () => {
-    window.tableConfig = {features:{adaptiveBitrate:true, liveStreamReconfiguration:true}};
+    window.tableConfig = {features:{adaptiveBitrate:true, liveStreamReconfiguration:true,sfu:true},
+      sfu:{whip:'https://demo.invalid/whip/{stream}',whep:'https://demo.invalid/whep/{stream}'}};
     const {Room} = await import('/src/rtc/room.ts');
     const room = new Room({room:'local',id:'gm',name:'GM'});
     const canvas = document.createElement('canvas');
@@ -65,6 +66,75 @@ try {
   assert.ok(stats.every(s => s.kbps > 0 && s.width > 0 && s.route === 'Direct'), JSON.stringify(stats));
   assert.deepEqual(stats.filter(s => s.out).map(s => s.cap),[1000,250]);
   console.log('Measured two streams at both ends', stats.map(s => s.kbps));
+  const result = await page.evaluate(async () => {
+    const {CameraRelay} = await import('/src/rtc/relay.ts');
+    const room = window.demoRoom;
+    const direct = room.sdk.connections.get('call').publisher.pc.getSenders()[0];
+    const channel = 'f'.repeat(32);
+    const calls = [];
+    let incoming;
+    const routes = new Map();
+    const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
+    const nativeFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      const path = new URL(url).pathname;
+      calls.push(opts.method + ':' + path.split('/')[1]);
+      if (opts.method === 'DELETE') {
+        routes.get(path)?.close();
+        return new Response('');
+      }
+      const publish = path.startsWith('/whip/');
+      if (opts.headers.Authorization !== (publish ? 'Bearer write' : 'Bearer read')) return new Response('',{status:403});
+      const pc = new RTCPeerConnection();
+      const session = '/resource/' + routes.size;
+      routes.set(session,pc);
+      pc.ontrack = e => { incoming = e.track; };
+      await pc.setRemoteDescription({type:'offer',sdp:opts.body});
+      if (!publish) pc.addTrack(incoming);
+      const done = new Promise(resolve => { pc.onicecandidate = e => !e.candidate && resolve(); });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await done;
+      return new Response(pc.localDescription.sdp, {status:201, headers:{Location:session,'Content-Type':'application/sdp'}});
+    };
+    const viewer = new CameraRelay(() => {});
+    await room.relay.connect(channel,'write',direct.track);
+    if (!room.relay.publishing) throw Error(room.relay.issue);
+    await viewer.connect(channel,'wrong');
+    if (!viewer.issue || viewer.receiving) throw Error('Authorization failure was ignored');
+    await viewer.connect(channel,'read');
+    if (!viewer.receiving) throw Error(viewer.issue);
+    room.usingRelay('call',true);
+    await sleep(900);
+    const paused = direct.getParameters().encodings[0].active === false;
+    const frames = [...(await viewer.pc.getStats()).values()].find(s=>s.type==='inbound-rtp')?.framesDecoded;
+    const tracks = viewer.stream(new MediaStream()).getTracks().map(t => t.kind);
+    const obs = room.sdk.connections.get('obs').publisher.pc.getSenders()[0];
+    if (!obs.getParameters().encodings[0].active) throw Error('Paused OBS');
+    // Simulate a lost receiver heartbeat without tearing down the publication.
+    room.leased.set('call',Date.now()-1);
+    room.applyCaps();
+    await sleep(400);
+    if (!direct.getParameters().encodings[0].active) throw Error('Direct camera did not recover when the lease expired');
+    room.usingRelay('call',true);
+    await sleep(400);
+    if (direct.getParameters().encodings[0].active) throw Error('Relay lease did not renew');
+    viewer.pc.getStats = async () => new Map();
+    viewer.lastFrame = Date.now()-9000;
+    await viewer.check();
+    if (viewer.receiving || !viewer.issue.includes('stalled')) throw Error('Stalled video did not fall back');
+    room.relay.stop();
+    viewer.stop();
+    await sleep(400);
+    const fallback = direct.getParameters().encodings[0].active;
+    window.fetch = nativeFetch;
+    return {calls,paused,frames,tracks,fallback};
+  });
+  assert.equal(result.paused,true);
+  assert.ok(result.frames > 0, JSON.stringify(result));
+  assert.deepEqual(result.tracks,['video']);
+  assert.equal(result.fallback,true);
+  assert.deepEqual(result.calls,['POST:whip','POST:whep','POST:whep','DELETE:resource','DELETE:resource']);
+  console.log('Local WHIP/WHEP and fallback',result);
   console.log('Verified actual sender limits (kbps)', rates);
 } finally {
   await browser?.close();

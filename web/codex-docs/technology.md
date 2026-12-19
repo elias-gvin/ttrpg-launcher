@@ -39,7 +39,7 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 
 ## Feature flags
 
-**GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. Existing sync and device capture honor these flags. Each new feature must enforce its own gate when implemented.
+**GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. See [current controls and limits](round-two.md) and [configuring the optional SFU](relay.md).
 
 | Deployment flag | Initial availability | Risk and boundary when disabled |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 | `peerSync` | Preserve existing availability | Storage, trusted copies and background traffic. Stop replica exchange. Local files, manual Send a copy and existing stored data survive. Both user opt-ins still default off. |
 | `distributedRecording` | Preserve existing availability | CPU, consent, storage and transfer costs. No new requests, capture or automatic clip uploads. Keep previous clips recoverable, OBS links and event logging independent. |
 | `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Save data. |
-| `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. Existing Best / Same as the call behavior remains until explicitly migrated. |
+| `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. The game default still updates links that follow it. |
 
 **Deployment policy.** Keep configuration free of secrets. Reload between games, after saving and exporting work. Preserve the behavior of deployed features when the new configuration is absent. New risky capabilities start unavailable. This avoids silently removing working backup or recording paths.
 

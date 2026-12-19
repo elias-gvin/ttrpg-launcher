@@ -199,7 +199,7 @@ The [launcher decisions](../../launcher/docs/PRD.md#L511) have their own scope. 
 
 19 December 2026 · [GM feedback and rationale](feedback-2026-12-19.ru.md) · [Technical comparison with VDO.Ninja](media.ru.md) · [Baseline implementation](delivery.md)
 
-This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requested outcome. Names of controls, engineering details and release order in the linked proposals remain open unless the GM chose them explicitly.
+This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requested outcome. The GM approved the order. [Implementation and checks](round-two.md) record initial engineering choices separately from product intent.
 
 | ID | Status | Wish or finding | Reason and boundary |
 | --- | --- | --- | --- |
@@ -210,11 +210,11 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | G18 | Keep | Let the GM hear the outgoing music from a browser tab, accepting possible echo. | Check the level sent to everyone independently of the source tab and listener volumes. |
 | G19 | Keep | Consistent board open and save actions starting in the GM’s game folder. | Avoid extra dialogs and folder hunting. Protect the current drawing and original scene file. |
 | G20 | Keep | Fix the GM’s grid missing for players. | A shared tactical map needs the same reference points after edits, joins and reconnects. |
-| U22 | Keep | Compare what GM, players, guests, spectators and OBS actually see and hear. | Separate defects from intentional audience, layout, follow, volume and data-saving differences. Audit pending. |
+| U22 | Keep | Compare what GM, players, guests, spectators and OBS actually see and hear. | Separate defects from intentional audience, layout, follow, volume and data-saving differences. Local audit complete. Physical-device checks remain. |
 | G21 | Keep | Limited simultaneous board editing under `boardAnnotations`. | GM wants small changes if practical. Codex suggests own annotations, with GM control of the base scene. Full co-editing stays deferred. |
-| M01 | Keep | Explain and verify Best / Same as the call during recording. | The active game-wide switch contradicts the Call quality hint. Test a saved OBS file during live changes. |
+| M01 | Keep | Explain and verify Best / Same as the call during recording. | The old hint contradicted the live switch. Verified with synthetic OBS footage. Test a real session next. |
 | M02 | Keep | GM chooses video priority between call and OBS. Default to proportional reduction when upload is insufficient. | GM selected D with C as the default. Preserve participant resource limits. |
 | M03 | Open | Codex proposes separate capture, send, receive, OBS link and local recording controls, with simple presets. | Receiver demand, available upload, mobile limits and recording quality can differ. |
 | M04 | Open | Codex proposes actual media statistics and prioritizing speech and live events over background transfer. | Observe congestion before tuning quality. Keep diagnostics optional and avoid exposing invitations. |
-| M05 | Keep | Implement optional SFU support in an upcoming step under `sfu`. Keep ordinary P2P play available. | Reduce upload for multiple viewers. Meshcast is acceptable to evaluate. Allow for a future home server or rented host. No provider commitment. |
-| E06 | Keep | Gate risky experiments separately. Preserve core play, existing data and explicit consent. | The GM requested SFU, annotations and other risky capabilities. See [proposed flag list](technology.md#feature-flags) for scope and defaults. |
+| M05 | Keep | Offer an optional SFU under `sfu`, starting with the GM camera. Keep ordinary P2P play available. | Reduce upload for multiple viewers. Meshcast is acceptable to evaluate. Allow for a future home server or rented host. No provider commitment. |
+| E06 | Keep | Gate risky experiments separately. Preserve core play, existing data and explicit consent. | The GM requested SFU, annotations and other risky capabilities. See [deployment flags](technology.md#feature-flags) for scope and defaults. |

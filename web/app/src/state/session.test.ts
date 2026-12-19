@@ -146,6 +146,27 @@ const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:
 
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
 
+it('offers a camera relay only to admitted seats and accepts acknowledgements only for the current channel', async () => {
+  const { gm, a, b, w, ann } = await table();
+  const channel = 'a'.repeat(32);
+  const usingRelay = vi.fn();
+  const relay = { publishing: true, channel, stop() { this.publishing = false; } };
+  Object.assign(gm.room, { relay, usingRelay });
+  gm.room.onRelay();
+  expect(a.relayOffer).toBe(channel);
+  expect(b.relayOffer).toBe(channel);
+  expect(w.relayOffer).toBeUndefined();
+  const ack = { t:'relay' as const, channel, ready:true };
+  w.room.send(make('w1', ack));
+  a.room.send(make(ann.id, { ...ack, channel:'b'.repeat(32) }));
+  expect(usingRelay).not.toHaveBeenCalled();
+  a.room.send(make(ann.id, ack));
+  expect(usingRelay).toHaveBeenCalledWith('u-' + ann.id, true);
+  await gm.end();
+  expect(relay.publishing).toBe(false);
+  expect(a.relayOffer).toBeUndefined();
+});
+
 describe('chat through the GM', () => {
   it('records overlapping speech exactly once per boundary and closes it at End', async () => {
     const { gm, ann, bob } = await table();

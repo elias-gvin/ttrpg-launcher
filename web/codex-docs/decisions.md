@@ -12,13 +12,13 @@
 | --- | --- |
 | G17 · TTRPG.Ninja | The web product covers the game itself. The GM will rename the GitHub repository. No domain or hosting decision follows from the name. |
 | M02 · D with C as default | The GM can choose which video to favor under limited upload, the call or OBS. By default reduce requested rates proportionally. Keep device limits effective. See the [examples and open choices](media.ru.md). |
-| M05 · Optional SFU | Implement an optional server distribution path in an upcoming step. Keep normal P2P play independent of it. Meshcast is an acceptable first candidate given the GM’s trust in VDO.Ninja. Preserve a path to a home server or rented host. Avoid adding unrelated hosted dependencies. |
-| G21 · Limited simultaneous board editing | Small player contributions are enough. Keep GM control over the scene. The proposed annotation layer, tools, author rules and persistence still need design. |
-| E06 · Independent feature flags | Gate SFU, collaborative board changes and other risky functionality. See [the flag proposal](technology.md#feature-flags) for availability versus consent and how to preserve working defaults. This is separate from the earlier plugin discussion. |
+| M05 · Optional SFU | The [first relay](relay.md) covers the GM camera. Keep normal P2P play independent of it. Meshcast is an acceptable first candidate given the GM’s trust in VDO.Ninja. Preserve a path to a home server or rented host. Avoid adding unrelated hosted dependencies. |
+| G21 · Limited simultaneous board editing | Small player contributions are enough. Keep GM control over the scene. The [first implementation](round-two.md#experiment-boundaries) uses temporary marks with GM approval. |
+| E06 · Independent feature flags | Gate SFU, collaborative board changes and other risky functionality. See [the deployment settings](technology.md#feature-flags) for availability versus consent and how to preserve working defaults. This is separate from the earlier plugin discussion. |
 
 **Further GM requests.** Separate file exchange and storage settings from People, link there from Files, allow reports with screenshots and configurable destinations, offer tab music monitoring, simplify board open and save, and investigate differences between GM, player and recorder views starting with the grid. The [dated feedback](feedback-2026-12-19.ru.md) distinguishes each request from the proposed UI and tests.
 
-**Open choices.** Final labels for people and seats, precedence of link and live settings, supported media routes, flag configuration, annotation rights and delivery order. The GM asked to capture the discussion before choosing the next work. This entry records intent only.
+**Implementation.** The GM approved the delivery order. See [the second round](round-two.md) for the controls, precedence and initial limits chosen during development. Real-device feedback and a provider rehearsal are still pending.
 
 ## Minimum for the GM’s games
 
