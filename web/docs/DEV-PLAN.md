@@ -882,6 +882,16 @@ Consequence to watch when he tries it: equal size halves the room of the screen 
 2. Saving: "pick best practices. Dunno. Just reduce situations when changes are not saved. And ye. You have an ability to Ctrl+Z (mb a seprate button for roll back. This arrow back, you know)". So the saving rhythm is Claude's to choose with one aim, the fewest cases of unsaved changes; and undo must work with Ctrl+Z, perhaps also as a visible back-arrow button. Claude's choice (open to change): save a moment after typing stops, at least every few seconds while typing goes on, when the note or the panel is closed, and when the page is hidden or left; keep unsent text on the device and send it again; show undo and redo arrows beside the saving sign, since a shortcut alone would have to be guessed.
 3. A PDF is shown "inside the file view".
 
+#### "Table" at the top and "Go to the table" do the same thing (2026-12-19 01:46)
+
+The GM, on Game settings while a session is on, sent a screenshot of the top right corner (the switch Table / Game settings and under it Session is on, End session, Go to the table) and said: "this is duplication". Reason: his consistency principle, one way to do one thing; two controls for one action make the user wonder whether they differ (nothing to guess).
+
+History: on 2026-12-17 he asked for a jump button beside End session ("I'd prefer having 2") while the top switch already existed, so the double came from adding the button without looking at the switch.
+
+Claude proposed keeping the top switch (same place on both pages, also the way back). The GM overruled it at 01:47: "tbh, I thought to keep in the bottom". Why his choice reads better: the button says in words what it does and sits beside the session's state and End session, so everything about the running session is in one row. At 02:20 he reminded: "u haven't fixed duplication I showed you", so it is built now and not with the polish items.
+
+As built: the Game settings page has no top switch any more; "Go to the table" in the session row is the one way to the table; at the table the switch is replaced by one button "⚙ Game settings" in the same place as the way back (this last detail is Claude's choice, open to change).
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

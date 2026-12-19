@@ -154,9 +154,7 @@ input, select {
 /* M2: the GM's side */
 .with-top { height: 100%; display: flex; flex-direction: column; }
 .with-top .center { flex: 1; min-height: 0; }
-.switch { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
-.switch button { border: 0; border-radius: 0; background: none; padding: 7px 14px; color: var(--dim); }
-.switch button.on { background: var(--raised); color: var(--accent); font-weight: 600; }
+.to-settings { border: 1px solid var(--line-strong); border-radius: 8px; background: none; padding: 7px 14px; color: var(--dim); }
 .settings-page { min-height: 100%; display: flex; flex-direction: column; }
 .settings-page .topbar { border-bottom: 1px solid var(--line); }
 .settings { width: min(980px, 100%); margin: 0 auto; padding: 28px 24px 60px; display: flex; flex-direction: column; gap: 18px; }
@@ -216,7 +214,6 @@ img.avatar.picture { object-fit: cover; display: block; }
 
 .rowbox.start .avatar { width: 40px; min-width: 40px; max-width: 40px; font-size: 18px; }
 .avatar-pick { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.switch button:disabled { opacity: .4; }
 .start-note { order: 10; flex-basis: 100%; }
 
 /* The table's middle: the tiles, then the chat panel, then the icon rail (UI.md §2c). */

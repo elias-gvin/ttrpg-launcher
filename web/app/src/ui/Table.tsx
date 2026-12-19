@@ -28,7 +28,7 @@ interface Props {
   onLeft: (reason: LeftReason) => void;
   /** Present on the GM's page. */
   gm?: GmSide;
-  /** The GM's page puts its Table / Game settings switch here. */
+  /** The GM's page puts its "⚙ Game settings" button here. */
   topSlot?: ReactNode;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;

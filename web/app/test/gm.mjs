@@ -120,7 +120,7 @@ const phase = (page) => attr(page, '.table', 'data-phase');
 const left = (page) => attr(page, '[data-left]', 'data-left');
 const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
 const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
-const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const showSettings = () => click(gm, '[data-act=open-settings]');
 const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
 const showTable = () => click(gm, '[data-act=start-session]');
 
@@ -154,7 +154,7 @@ try {
   }, { needed: true });
 
   await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
-    if (!(await disabled(gm, '[data-act=open-table]'))) throw new Error('the Table tab is usable before Start session');
+    if ((await has(gm, '[data-act=go-table]')) || !(await has(gm, '[data-act=start-session]'))) throw new Error('a way to the table before Start session');
     await fill(gm, '[data-section=start] input', 'Master');
     await gm.evaluate(() => document.querySelector('[data-section=start] input').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
     ann = await open('ann', test(annLink));
@@ -193,7 +193,7 @@ try {
     };
     await showSettings();
     await reportOf(gm, '.settings-page', 'GM (Game settings)');
-    await click(gm, '[data-act=open-table]');
+    await click(gm, '[data-act=go-table]');
     await until('GM table again', () => has(gm, '.table[data-status=connected]'), 10000);
     if ((await attr(ann, '[data-act=settings-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=settings-toggle]');
     await reportOf(ann, '.table', 'player');
@@ -318,7 +318,7 @@ try {
 
   await check('reloading the GM page keeps the session: same timer, and everyone is back by themselves', async () => {
     const secs = async () => { const m = (await text(gm, '.timer')).match(/(\d+):(\d\d):(\d\d)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : -1; };
-    await click(gm, '.table .switch button:nth-child(1)').catch(() => undefined);
+    await click(gm, '[data-act=go-table]').catch(() => undefined);
     const before = await secs();
     await gm.reload();
     await until('GM is at the table again', () => has(gm, '.table[data-status=connected]'), 60000);
@@ -330,7 +330,7 @@ try {
   });
 
   await check('the GM removes a player from the session; their link stays out until the next session', async () => {
-    await click(gm, '.table .switch button:nth-child(1)').catch(() => click(gm, '[data-act=open-table]'));
+    await click(gm, '[data-act=go-table]').catch(() => undefined);
     const tile = await gm.evaluateHandle(() => [...document.querySelectorAll('.tile')].find((t) => t.querySelector('.nameplate')?.textContent.includes('Ann')));
     await tile.evaluate((t) => t.querySelector('.tile-menu').click());
     await tile.evaluate((t) => [...t.querySelectorAll('.popover .item')].find((b) => b.textContent.includes('Remove from session')).click());

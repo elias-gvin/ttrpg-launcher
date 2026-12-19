@@ -122,12 +122,6 @@ export function GameSettings(p: Props) {
           <span className="faint small">Another folder shows its own games</span>
           <button className="ws-btn" disabled={p.liveGameId !== null} title={p.liveGameId ? 'End the session first' : `Storage format v${store.formatVersion}`} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change…</button>
         </span>
-        {game && (
-          <div className="switch" role="tablist">
-            <button role="tab" aria-selected={false} data-act="open-table" disabled={!liveHere} title={liveHere ? undefined : 'Press Start session first'} onClick={p.onOpenTable}>🎲 Table</button>
-            <button role="tab" aria-selected className="on">⚙ Game settings</button>
-          </div>
-        )}
       </header>
       {/* One bar for the game (board version 12): its name is the drop-down, then who you are, the state of the session and its buttons. */}
       {sheet && (

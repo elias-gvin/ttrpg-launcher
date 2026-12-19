@@ -120,7 +120,7 @@ const phase = (page) => attr(page, '.table', 'data-phase');
 const left = (page) => attr(page, '[data-left]', 'data-left');
 const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
 const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
-const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const showSettings = () => click(gm, '[data-act=open-settings]');
 const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
 const showTable = () => click(gm, '[data-act=start-session]');
 /** The GM's "what the players see" menu (N10): Board, Share screen (start or stop) or Nothing. */

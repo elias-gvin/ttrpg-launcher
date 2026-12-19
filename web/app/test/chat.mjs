@@ -120,7 +120,7 @@ const phase = (page) => attr(page, '.table', 'data-phase');
 const left = (page) => attr(page, '[data-left]', 'data-left');
 const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
 const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
-const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
+const showSettings = () => click(gm, '[data-act=open-settings]');
 const disabled = (page, sel) => page.evaluate((s) => !!document.querySelector(s)?.disabled, sel);
 const showTable = () => click(gm, '[data-act=start-session]');
 
@@ -421,7 +421,7 @@ try {
     await until('the switch', () => has(gm, '[data-game-show-private]'), 10000);
     if (await gm.evaluate(() => document.querySelector('[data-game-show-private]').checked)) throw new Error('on by default');
     await click(gm, '[data-game-show-private]');
-    await click(gm, '[data-act=open-table]');
+    await click(gm, '[data-act=go-table]');
     for (const p of [gm, ann, bob, eye]) {
       if ((await attr(p, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(p, '[data-act=chat-toggle]');
       await until('the notice in every chat', () => notice(p), 10000);
@@ -438,7 +438,7 @@ try {
     await showSettings();
     await until('the switch again', () => has(gm, '[data-game-show-private]'), 10000);
     await click(gm, '[data-game-show-private]');
-    await click(gm, '[data-act=open-table]');
+    await click(gm, '[data-act=go-table]');
     for (const p of [gm, ann, bob]) await until('the notice gone', async () => !(await notice(p)), 10000);
     await say(ann, 'private again', 'Bob');
     await until('Bob gets it', () => shows(bob, 'private again'), 10000);
