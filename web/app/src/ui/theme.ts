@@ -14,7 +14,7 @@ export type ThemeBase = 'dark' | 'light';
 /** The custom part of the GM's theme (N7); the base travels as the plain theme. */
 export interface CustomTheme { accent: string; tint: string }
 /** The theme the GM set for everyone: a base, and for a custom theme its two colours. */
-export interface Enforced { base: ThemeBase; custom?: CustomTheme }
+export interface Enforced { base: ThemeBase; custom?: CustomTheme; /** The recording page: the plain look, without this browser's own font either. */ plain?: boolean }
 
 let enforced: Enforced | undefined;
 const system = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
@@ -81,7 +81,7 @@ function apply(): void {
   const scale = clampScale(prefs.scale ?? 1);
   root.style.setProperty('zoom', scale === 1 ? '' : String(scale));
   // The font stays the person's, also under the GM's theme (reading comfort).
-  const font = fontOf(prefs.font);
+  const font = enforced?.plain ? 'default' : fontOf(prefs.font);
   root.dataset.font = font;
   if (font === 'default') root.style.removeProperty('--font');
   else root.style.setProperty('--font', FONTS.find((f) => f.id === font)!.stack);
@@ -97,8 +97,8 @@ export function applyTheme(): void {
 }
 
 /** The theme the GM set for the table this page is at; undefined when leaving or when there is none. */
-export function enforceTheme(theme: ThemeBase | undefined, custom?: CustomTheme): void {
-  const next = theme ? { base: theme, ...(custom ? { custom } : {}) } : undefined;
+export function enforceTheme(theme: ThemeBase | undefined, custom?: CustomTheme, plain?: boolean): void {
+  const next = theme ? { base: theme, ...(custom ? { custom } : {}), ...(plain ? { plain } : {}) } : undefined;
   if (JSON.stringify(next) === JSON.stringify(enforced)) return;
   enforced = next;
   apply();

@@ -50,7 +50,8 @@ export function Recorder({ link, id, rec }: { link: JoinLink; id: string; rec: R
 
   // A plain dark look whatever the device prefers: it suits a video (N2).
   useEffect(() => {
-    enforceTheme('dark');
+    // The plain dark look, also without this browser's own font (2026-12-19).
+    enforceTheme('dark', undefined, true);
     return () => enforceTheme(undefined);
   }, []);
 

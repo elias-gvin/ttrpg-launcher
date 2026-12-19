@@ -1139,7 +1139,8 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
     // Ticked: everyone gets what this screen shows now, the GM's own accent and background
     // included, so nothing jumps for the GM (2026-12-19).
     const base = baseNow();
-    const accent = !on ? undefined : own.accent;
+    // An own colour equal to the theme's own counts as none, so the game is not "custom" for nothing.
+    const accent = on && own.accent && own.accent !== BASES[base].accent ? own.accent : undefined;
     const tint = !on ? undefined : tintOf(base, own.background);
     const themeCustom = accent || tint ? { accent: accent ?? BASES[base].accent, tint: tint ?? plainTint(base) } : undefined;
     void p.onSave({ ...gameRef.current, theme: on ? base : undefined, themeCustom });
