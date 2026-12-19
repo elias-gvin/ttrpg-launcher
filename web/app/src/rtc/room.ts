@@ -708,6 +708,9 @@ function stereoMusicViews(sdk: SDK): void {
 interface Publisher { pc?: RTCPeerConnection }
 
 /** Put the cap on every video sender of one SDK object; only where it differs, so it is cheap to repeat. */
+/** The degradation preference last asked of each sender (see capSenders). */
+const triedPref = new WeakMap<RTCRtpSender, RTCDegradationPreference>();
+
 function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>): void {
   const out: { uuid: string; pc: RTCPeerConnection }[] = [];
   for (const [uuid, conn] of sdk.connections ?? []) {
@@ -727,11 +730,16 @@ function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUu
       // No encodings yet: the connection is still being set up; the next tick gets it.
       if (!enc) continue;
       const bps = cap.kbps * 1000;
-      const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref;
+      // A browser that does not know the preference never reads it back (Firefox, at the time
+      // of writing): asked once per sender and value, not again every tick.
+      const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref || triedPref.get(sender) === pref;
       if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) continue;
       enc.maxBitrate = bps;
       enc.maxFramerate = cap.fps;
-      if (!prefOk) params.degradationPreference = pref;
+      if (pref && (params.degradationPreference ?? 'balanced') !== pref) {
+        params.degradationPreference = pref;
+        triedPref.set(sender, pref);
+      }
       // Fails while the SDK changes the same sender; the next tick tries again.
       void sender.setParameters(params).catch(() => undefined);
     }

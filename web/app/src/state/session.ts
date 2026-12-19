@@ -1530,7 +1530,7 @@ export class Session {
   private receive(msg: Msg, uuid: string): void {
     // Large pictures go peer to peer, between any two pages (the small one does too); the
     // room has checked that the message came over the sender's own connection.
-    if (msg.t === 'pget') return void this.pictures.serve(msg.from, msg.key, this.selfAvatar);
+    if (msg.t === 'pget') return void this.pictures.serve(msg.from, msg.key, this.selfAvatar, uuid);
     if (msg.t === 'ppart') return this.pictures.take(msg.from, msg.key, msg.i, msg.n, msg.data);
     const gm = this.opts.gm;
     if (gm) {

@@ -179,8 +179,10 @@ describe('fetched from the person who chose it', () => {
     await vi.runAllTimersAsync();
     await q;
     expect(sent.length).toBe(before * 2);
+    await b.serve('ann', pictureKey(own), own, 'new-connection'); // she reloaded: sent again at once
+    expect(sent.length).toBe(before * 3);
     await b.serve('bob', pictureKey(own), undefined); // no picture now
-    expect(sent.length).toBe(before * 2);
+    expect(sent.length).toBe(before * 3);
   });
 });
 

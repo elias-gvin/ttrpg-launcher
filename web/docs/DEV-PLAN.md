@@ -1019,7 +1019,8 @@ Claude's choices, open to change:
 - It is kept in this browser only, also for the GM: the game file keeps only the small one, so it does not grow by 300 kB. On another computer the GM's tile shows the small one until the picture is chosen there again.
 - "Drawn bigger" counts real screen pixels (CSS width × the screen's pixel ratio), so on a sharp laptop screen a tile from about 130 CSS px up takes the large one.
 - Once a tile has taken the large picture it keeps it, also when it gets smaller again (it is already here; switching back would only flicker).
-- Any page may ask any other for its large picture, as every page already gets the small one; each page sends the same picture to the same page at most once in 20 s.
+- Any page may ask any other for its large picture, as every page already gets the small one; each page sends the same picture to the same page at most once in 20 s (again at once after that page reloaded).
+- Six large pictures are kept per browser. A seventh choice (also one cancelled, or a guest's in the same browser) pushes out the oldest; if that was the saved one, the big tile shows the small one until the picture is chosen again.
 
 Part B, the live camera in a big tile (as built, rtc/quality.ts, rtc/room.ts, ui/Tile.tsx; new message "big"):
 
@@ -1049,7 +1050,16 @@ Ann's grid tiles (434 px at 2 players, 286 px at 6) got the same as Bob's small 
 
 The same with other test pictures, after the change, 2 players: a clean picture (flat colours, moving bars) got 1280×720@30 at High and @19 at Auto in the big tile; with Balanced still allowed it got 1280×720@12 (this is why Balanced is not). A very noisy picture (heavy noise in every pixel, the worst case for an encoder) got 1280×720 at only 9 frames a second at High and 7 at Auto, against 480×270@30 before; a real webcam in a dark room is somewhere between.
 
-Also checked: the lone other person's tile (563 px wide at 1280×760, 848 at 1920×1080) and the big tile beside a shared screen (599 / 919 px) both get the full size; quick resizes back and forth every 0.7 s did not make the sender switch. test/call.mjs 7 of 7, test/gm.mjs 26 of 26, test/pictures.mjs 6 of 6, unit tests 302.
+Also checked: the lone other person's tile (563 px wide at 1280×760, 848 at 1920×1080) and the big tile beside a shared screen (599 / 919 px) both get the full size. test/call.mjs 7 of 7, test/gm.mjs 26 of 26, test/pictures.mjs 6 of 6, unit tests 302.
+
+Checked after the commit (High, the mild picture):
+- Everyone on "Speaker big" with the GM big, 6 players: the GM's page sends all six copies at 1280×720, 30 frames a second, about 1000 kbps each, its processor and line not limiting (on this computer).
+- From a tile growing past 640 px to the 1280×720 picture arriving: 4.9, 5.1 and 5.1 s in three tries (the 3 s hold, up to 2 s until the next tick, then the encoder). So in a lively talk where the big person changes every few seconds, the newly big person first comes at the smaller size for about 5 s.
+- No flapping: with a player's grid tile jumping between 369 and 808 px every 0.8 s, the GM's copy for that player did not switch; it switched once, after the window stayed at the large size.
+- A recording page at 1920×1080 with 7 people draws tiles 618 px wide, so it does not count as big; at its 2500 kbps it received the cameras at 960×540 to 1280×720, at 10 to 14 frames a second, limited by this one computer running eight pages at once.
+- Only Chromium was tested. Firefox (allowed for players in the PRD) may not know the preference; the page then asks once per copy and leaves it, and that player's camera comes as before. The Call quality card says "Measured with Chrome; a player on Firefox may still send a smaller picture."
+
+The mild test picture is the clean one with temporal noise: `ffmpeg -i light.y4m -t 10 -vf "noise=alls=6:allf=t" -pix_fmt yuv420p mild.y4m`.
 
 Claude's choices, open to change:
 - The bitrate of a big copy is not raised, so upload stays what each quality promised. The other way (more bits for the person shown big) would make Balanced and the noisy cases smoother, but in Speaker big every viewer draws the same person big, so that person would upload several times more.

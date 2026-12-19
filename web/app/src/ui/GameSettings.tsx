@@ -904,6 +904,11 @@ const autoFullUpTo = () => {
  * in the big screen"; measured 2026-12-19, DEV-PLAN). Said plainly, so nobody has to guess.
  */
 function bigWhat(q: Quality): string {
+  const what = bigWhatFor(q);
+  return q === 'high' || q === 'auto' ? what + ' Measured with Chrome; a player on Firefox may still send a smaller picture.' : what;
+}
+
+function bigWhatFor(q: Quality): string {
   const big = `A camera shown big (Speaker big, the only other person, or any tile wider than ${BIG_TILE_PX} px)`;
   if (q === 'high') return `${big} comes at full size, 1280×720, at no extra upload.`;
   if (q === 'auto') return `${big} comes at full size, 1280×720, while the table has up to ${autoFullUpTo()} people; with more it is as sharp as a small tile.`;

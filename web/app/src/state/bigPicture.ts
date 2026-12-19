@@ -133,7 +133,7 @@ interface Fetch { key: string; state: 'loading' | 'ready' | 'failed'; at: number
  */
 export class BigPictures {
   private readonly got = new Map<string, Fetch>();
-  private readonly sentTo = new Map<string, { key: string; at: number }>();
+  private readonly sentTo = new Map<string, { key: string; at: number; conn: string }>();
 
   constructor(private readonly wire: BigPicturesWire, private readonly now: () => number = Date.now) {}
 
@@ -163,6 +163,7 @@ export class BigPictures {
     if (!f || f.key !== key || f.state !== 'loading') return;
     if (this.now() - f.at < FETCH_TIMEOUT_MS) return void setTimeout(() => this.expire(peerId, key), FETCH_TIMEOUT_MS - (this.now() - f.at) + 50);
     this.got.set(peerId, { key, state: 'failed', at: this.now() });
+    this.wire.changed();
   }
 
   /** A piece of a person's large picture arrived. */
@@ -182,13 +183,14 @@ export class BigPictures {
   }
 
   /** A page asked for this page's large picture. `own` is this page's small picture now. */
-  async serve(peerId: string, key: string, own: string | undefined): Promise<void> {
+  async serve(peerId: string, key: string, own: string | undefined, conn = ''): Promise<void> {
     const large = own && pictureKey(own) === key ? largeFor(own) : undefined;
     if (!large) return;
+    // Per connection: a page that reloaded has nothing and asks again at once.
     const last = this.sentTo.get(peerId);
     const t = this.now();
-    if (last && last.key === key && t - last.at < RESEND_AFTER_MS) return;
-    this.sentTo.set(peerId, { key, at: t });
+    if (last && last.key === key && last.conn === conn && t - last.at < RESEND_AFTER_MS) return;
+    this.sentTo.set(peerId, { key, at: t, conn });
     const n = Math.ceil(large.length / PART_CHARS);
     for (let i = 0; i < n; i++) {
       this.wire.piece(peerId, key, i, n, large.slice(i * PART_CHARS, (i + 1) * PART_CHARS));
