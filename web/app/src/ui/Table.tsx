@@ -9,6 +9,7 @@ import { Session, type GmSide, type Phase } from '../state/session';
 import { BoardSlot } from './BoardSlot';
 import { Chat } from './Chat';
 import { Files } from './Files';
+import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChatIcon, ChevronIcon, FilesIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, SettingsIcon, ShareIcon, StopShareIcon } from './icons';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
 import { MusicBar, MusicMenu, useGmMusic } from './Music';
@@ -498,17 +499,23 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const rail = (
     <nav className="rail">
       {hasChat && (
-        <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
-          💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
+        <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} aria-label={(chatOpen ? 'Hide the chat' : 'Show the chat') + (unread > 0 ? `, ${unread} unread` : '')} onClick={() => togglePanel('chat')}>
+          <ChatIcon />{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
         </button>
       )}
       {session.hasFiles && (
-        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
+        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} aria-label={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}><FilesIcon /></button>
       )}
       <span className="grow" />
-      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} aria-label={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}><SettingsIcon /></button>
     </nav>
   );
+
+  const showName = session.screenOn
+    ? 'Your screen is shared with the players. Click to change what they see'
+    : session.boardOn
+      ? 'The players see the board. Click to change what they see'
+      : 'Show the players the board or a screen';
 
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
@@ -640,8 +647,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         </span>
         {!watch && (
           <DeviceButton
-            label={<>🎤<span className="wide-only"> {hasMic ? (micOn ? 'Mic' : 'Mic off') : 'No mic'}</span></>}
-            name={hasMic ? (micOn ? 'Mic on' : 'Mic off') : 'No mic'}
+            icon={micOn && hasMic ? <MicIcon /> : <MicOffIcon />}
+            name={!hasMic ? 'No microphone found' : away ? 'Microphone is off while you are away' : micOn ? 'Microphone is on. Click to mute' : 'Microphone is off. Click to unmute'}
+            pick="Choose the microphone"
             on={micOn && hasMic}
             disabled={!hasMic || away}
             onToggle={() => toggle('mic')}
@@ -655,8 +663,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         )}
         {!watch && (
           <DeviceButton
-            label={<>📷<span className="wide-only"> {hasCam ? (camOn ? 'Camera' : 'Camera off') : 'No camera'}</span></>}
-            name={hasCam ? (camOn ? 'Camera on' : 'Camera off') : 'No camera'}
+            icon={camOn && hasCam ? <CameraIcon /> : <CameraOffIcon />}
+            name={!hasCam ? 'No camera found' : away ? 'Camera is off while you are away' : camOn ? 'Camera is on. Click to turn it off' : 'Camera is off. Click to turn it on'}
+            pick="Choose the camera"
             on={camOn && hasCam}
             disabled={!hasCam || away}
             onToggle={() => toggle('cam')}
@@ -670,36 +679,37 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         )}
         {!watch && phase !== 'free' && (session.isGm ? (
           <div className={'split' + (away ? ' on' : '')} data-kind="away" onClick={(e) => e.stopPropagation()}>
-            <button className="split-main" data-act="away" aria-pressed={away} title={away ? "I'm back" : 'Step away for a moment'} onClick={() => goAway(!away)}>☕</button>
-            <button className="split-arrow" data-act="away-menu" aria-label="Break options" onClick={() => setOpen(open === 'away' ? null : 'away')}>▾</button>
+            <button className="split-main ico" data-act="away" aria-pressed={away} title={away ? 'You are away. Click to come back' : 'Step away for a moment'} aria-label={away ? 'You are away. Click to come back' : 'Step away for a moment'} onClick={() => goAway(!away)}><AwayIcon /></button>
+            <button className="split-arrow" data-act="away-menu" aria-label="Break options" title="Break options" onClick={() => setOpen(open === 'away' ? null : 'away')}><ChevronIcon /></button>
             {open === 'away' && (
               <div className="popover up away-menu">
-                <button className="item" data-act="step-away" onClick={() => goAway(!away)}>{away ? "☕ I'm back" : '☕ Step away'}</button>
-                <button className="item" data-act="call-back" onClick={() => { setOpen(null); setOfferCallBack(false); session.callEveryoneBack(); }}>🔔 Break's over: call everyone back</button>
+                <button className="item" data-act="step-away" onClick={() => goAway(!away)}><AwayIcon size={18} />{away ? "I'm back" : 'Step away'}</button>
+                <button className="item" data-act="call-back" onClick={() => { setOpen(null); setOfferCallBack(false); session.callEveryoneBack(); }}><BellIcon size={18} />Break's over: call everyone back</button>
                 <span className="small dim">Posts in the chat and plays a sound for everyone, even people who are away.</span>
               </div>
             )}
           </div>
         ) : (
-          <button className={'away-btn' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? "I'm back" : 'Step away for a moment'} onClick={() => goAway(!away)}>☕</button>
+          <button className={'away-btn ico' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? 'You are away. Click to come back' : 'Step away for a moment'} aria-label={away ? 'You are away. Click to come back' : 'Step away for a moment'} onClick={() => goAway(!away)}><AwayIcon /></button>
         ))}
         {session.isGm && (
           // What the players see in the middle (item 73): the board, a shared screen, or nothing.
           <div className="split show" onClick={(e) => e.stopPropagation()}>
             <button
-              className={'share-btn' + (session.screenOn || session.boardOn ? ' on' : '')}
+              className={'share-btn ico menu' + (session.screenOn || session.boardOn ? ' on' : '')}
               data-act="show-menu"
               data-showing={session.screenOn ? 'screen' : session.boardOn ? 'board' : 'nothing'}
               aria-haspopup="menu"
               aria-expanded={open === 'show'}
-              title="What the players see in the middle: the board, a shared screen, or nothing"
+              title={showName}
+              aria-label={showName}
               onClick={() => setOpen(open === 'show' ? null : 'show')}
             >
-              <ShareIcon />{session.screenOn ? 'Sharing screen' : session.boardOn ? 'Board' : 'Show…'} ▾
+              {session.boardOn && !session.screenOn ? <BoardIcon /> : <ShareIcon />}<span className="caret"><ChevronIcon size={12} /></span>
             </button>
             {open === 'show' && (
               <div className="popover up show-menu" data-menu="show" role="menu">
-                <button className={'item' + (session.boardOn ? ' current' : '')} data-act="board-open" role="menuitemradio" aria-checked={session.boardOn} onClick={() => { setOpen(null); void session.openBoard(); }}>✏️ Board</button>
+                <button className={'item' + (session.boardOn ? ' current' : '')} data-act="board-open" role="menuitemradio" aria-checked={session.boardOn} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>
                 <button
                   className={'item' + (session.screenOn ? ' current' : '')}
                   data-act="share"
@@ -708,8 +718,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
                   aria-pressed={session.screenOn}
                   title={session.screenOn ? 'Stop sharing your screen' : 'Share a screen, a window or a tab with everyone'}
                   onClick={() => { setOpen(null); void (session.screenOn ? session.stopShare() : session.startShare()); }}
-                >🖥 {session.screenOn ? 'Stop sharing the screen' : 'Share screen'}</button>
-                <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}>∅ Nothing</button>
+                >{session.screenOn ? <><StopShareIcon size={18} />Stop sharing the screen</> : <><ShareIcon size={18} />Share screen</>}</button>
+                <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}><NothingIcon size={18} />Nothing</button>
                 <span className="small dim">One at a time. Players see it and cannot draw.</span>
               </div>
             )}
@@ -720,7 +730,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         )}
         {session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>
-            <button className="leave" data-act="end" onClick={() => setOpen(open === 'end' ? null : 'end')}>End session…</button>
+            <button className="leave ico wide" data-act="end" title="End the session for everyone…" aria-label="End the session for everyone…" aria-haspopup="dialog" aria-expanded={open === 'end'} onClick={() => setOpen(open === 'end' ? null : 'end')}><PowerIcon /><span>End</span></button>
             {open === 'end' && (
               <div className="popover up confirm">
                 End the session for everyone?
@@ -734,22 +744,12 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         ) : (
           <>
             {phone && rail}
-            <button className="leave" title="Leave the table" aria-label="Leave" onClick={leave}><span className="icon" aria-hidden>🚪</span><span className="wide-only">Leave</span></button>
+            <button className="leave ico" title="Leave the table" aria-label="Leave the table" onClick={leave}><LeaveIcon /></button>
           </>
         )}
         <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
       </footer>
     </div>
-  );
-}
-
-/** The usual "share screen" mark: a screen with an arrow going up (OPEN-QUESTIONS 49). */
-function ShareIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="2" y="4" width="20" height="13" rx="2" />
-      <path d="M8 21h8M12 14V8M9 10.5 12 7.5l3 3" />
-    </svg>
   );
 }
 
@@ -766,9 +766,11 @@ function Timer({ since }: { since: number }) {
 }
 
 function DeviceButton(p: {
-  label: ReactNode;
-  /** The full state in words ("Mic off"): the label's words are hidden on a phone (N13). */
+  icon: ReactNode;
+  /** The full state in words ("Microphone is off. Click to unmute"): the tooltip and the label. */
   name: string;
+  /** The words for the arrow that lists the devices. */
+  pick: string;
   on: boolean;
   disabled: boolean;
   onToggle: () => void;
@@ -781,8 +783,8 @@ function DeviceButton(p: {
 }) {
   return (
     <div className={'split' + (p.on ? '' : ' off')} data-kind={p.kind} onClick={(e) => e.stopPropagation()}>
-      <button className="split-main" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.label}</button>
-      <button className="split-arrow" onClick={p.onOpen} disabled={p.list.length === 0} aria-label="Choose device">▾</button>
+      <button className="split-main ico" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.icon}</button>
+      <button className="split-arrow" onClick={p.onOpen} disabled={p.list.length === 0} aria-label={p.pick} title={p.pick}><ChevronIcon /></button>
       {p.open && (
         <div className="popover up">
           {p.list.map((d, i) => (

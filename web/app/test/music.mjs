@@ -286,7 +286,7 @@ try {
     await until('Ann hears the music', async () => (peak = await loudness(ann)) > 0.005, 15000).catch(() => {
       throw new Error('Ann hears nothing: peak ' + peak);
     });
-    if (!(await text(gm, '[data-act=music-menu]')).includes('Music')) throw new Error('the button does not say Music');
+    if (!(await attr(gm, '[data-act=music-menu]', 'aria-label')).includes('Music is playing')) throw new Error('the button does not say the music is playing');
     // The fake input is not "TTRPG Music": the GM's page does not play it back (it could loop), until asked.
     if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays an input that is not the music device');
     if (await gm.evaluate(() => document.querySelector('[data-music-hear]')?.checked !== false)) throw new Error('"Hear it here" is not there, or is ticked');

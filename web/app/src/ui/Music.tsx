@@ -8,6 +8,7 @@ import { canPickSpeakers, listDevices } from '../rtc/media';
 import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MUSIC_DEVICE, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
+import { ChevronIcon, MusicIcon } from './icons';
 
 /** Under the voices by default: music at full level drowns the table. */
 const DEFAULT_VOLUME = 0.7;
@@ -127,17 +128,21 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
     p.onClose();
     void music.start(source);
   };
+  const name = on
+    ? `Music is playing for everyone, from ${session.musicSource === 'tab' ? 'a browser tab' : 'a sound device'}. Click for the music menu`
+    : 'Music for everyone: from a sound device or a browser tab';
   return (
     <div className={'split music' + (on ? ' on' : '')} onClick={(e) => e.stopPropagation()}>
       <button
-        className="music-btn"
+        className="music-btn ico menu"
         data-act="music-menu"
         data-music={on ? session.musicSource ?? 'on' : 'off'}
         aria-haspopup="menu"
         aria-expanded={p.open}
-        title="Music for everyone: from a sound device or a browser tab"
+        title={name}
+        aria-label={name}
         onClick={p.onOpen}
-      >🎵<span className="wide-only"> {on ? 'Music' : 'Music…'} ▾</span></button>
+      ><MusicIcon /><span className="caret"><ChevronIcon size={12} /></span></button>
       {p.open && (
         <div className="popover up music-menu" data-menu="music" role="menu">
           <span className="small dim menu-head">Music source</span>

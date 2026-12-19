@@ -892,6 +892,28 @@ Claude proposed keeping the top switch (same place on both pages, also the way b
 
 As built: the Game settings page has no top switch any more; "Go to the table" in the session row is the one way to the table; at the table the switch is replaced by one button "⚙ Game settings" in the same place as the way back (this last detail is Claude's choice, open to change).
 
+#### Icons on the table bar, built (2026-12-19 02:25)
+
+The GM on 2026-12-18 14:48: "mb relace mic, camera, show, music, end session in the Table menu with emojis", corrected at once to "icons". On 2026-12-19 02:22: "what about preferencs on having icons intead of words in the player viwe/table". Reason: simpler reading of the interface, less text.
+
+As built (players' and GM's table alike; nothing a button does has changed):
+- Microphone: a microphone; crossed and red when off. Camera: a video camera; crossed and red when off. Each keeps its small arrow to pick the device.
+- Away: a cup with steam; accent colour while away. The GM's keeps its arrow for "Break's over: call everyone back" (a bell in that menu).
+- Show (GM): a screen with an arrow going up, or a pencil while the board is shown; accent colour while something is shown; a small arrow in the corner says it opens a menu. In the menu: pencil "Board", screen "Share screen" or crossed screen "Stop sharing the screen", circle with a slash "Nothing".
+- Music (GM): a music note, accent colour while music plays, small arrow in the corner for its menu.
+- End session (GM): the power sign in red WITH the word "End", because a power sign alone could be read as "leave" while it ends the session for everyone. The confirmation stays.
+- Leave (player): a door with an arrow going out, red, no word.
+- On the phone the chat, files and settings buttons in the bar are icons too (speech bubble, folder, cog); the same icons are used in the rail on a wide screen.
+- Buttons are square, 44 px (42 on a phone), and the player's phone bar fits one row at 390 px wide.
+- The words are in each button's tooltip and accessible label, with the state: "Microphone is on. Click to mute", "Camera is off while you are away", "Your screen is shared with the players. Click to change what they see", "Music is playing for everyone, from a browser tab. Click for the music menu".
+
+Claude's choices, open to change:
+- Drawn line icons in the page itself (src/ui/icons.tsx), no icon package added, because he is wary of npm packages.
+- Every icon button has a tooltip and an accessible label with the words, including the state ("Microphone is on. Click to mute").
+- The state is shown by the icon itself: a crossed mic or camera (in red) when off, the accent colour while something goes out to everyone (screen, board, music) or while away. A mic or camera that is on keeps the plain text colour, so the bar is not all accent in normal play.
+- End session stays red and keeps its confirmation.
+- A button keeps a short word beside its icon only where the icon alone could be mistaken (principle: nothing to guess).
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

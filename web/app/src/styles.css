@@ -137,6 +137,19 @@ input, select {
 .split-arrow { border-radius: 0 8px 8px 0; padding: 10px 8px; }
 .split.off .split-main, .split.off .split-arrow { color: var(--bad); border-color: var(--bad-line); }
 .leave { color: var(--bad); border-color: var(--bad-line); border-radius: 8px; padding: 10px 16px; }
+/* Icons instead of words on the bottom bar (2026-12-19): square buttons of one size, the
+   state in the icon (crossed when off), the colour (accent when on, red for danger), and the
+   words in the tooltip and the label. */
+.bottombar .ico { position: relative; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; }
+.bottombar .split-main.ico { border-radius: 8px 0 0 8px; }
+.bottombar .split-arrow { height: 44px; width: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--dim); }
+.bottombar .ico.wide { width: auto; padding: 0 14px 0 12px; font-weight: 600; }
+.bottombar .ico .caret { position: absolute; right: 2px; bottom: 1px; display: flex; color: var(--dim); }
+.bottombar .ico.on .caret, .bottombar .split.on .caret { color: inherit; }
+.bottombar .ico svg { flex: none; }
+.bottombar .ico.on, .bottombar .split.on .ico { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); }
+.bottombar .leave.ico:hover:not(:disabled) { background: var(--bad-bg); border-color: var(--bad); }
+.popover .item svg { vertical-align: -4px; margin-right: 8px; }
 
 /* M2: GM controls on the table */
 .side { flex: 1; display: flex; align-items: center; gap: 10px; }
@@ -220,9 +233,9 @@ img.avatar.picture { object-fit: cover; display: block; }
 .middle { flex: 1; min-height: 0; display: flex; }
 .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rail { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 2px 0; border-left: 1px solid var(--line); }
-.rail-btn { position: relative; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 18px; }
+.rail-btn { position: relative; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
 .rail-btn:hover { background: var(--raised); }
-.rail-btn.on { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+.rail-btn.on { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); color: var(--accent); }
 .badge { position: absolute; right: -2px; top: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
 
 .chat { width: 330px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); border-radius: 10px 0 0 10px; }
@@ -503,7 +516,6 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
    Table.tsx when "(max-width: 700px), (max-height: 480px)" matches; never on the GM's page).
    The panels cover the table with a ✕ to go back, the rail moves into the bottom bar, the
    bottom bar shows icons only, and the faces fill the screen (phonePlan in layout.ts). */
-.leave .icon { display: none; }
 .panel-close { display: none; }
 .table.phone .topbar { height: 44px; gap: 8px; padding: 0 8px; }
 .table.phone .topbar .game { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -528,16 +540,13 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .table.phone .bottombar .side { flex: 0 0 auto; }
 .table.phone .bottombar .side.right { display: none; }
 .table.phone .bottombar .side:empty { display: none; }
-.table.phone .split-main { padding: 9px 10px; }
-.table.phone .split-arrow { padding: 9px 6px; }
-.table.phone .away-btn { padding: 9px 10px; }
-.table.phone .leave { padding: 9px 10px; }
-.table.phone .leave .icon { display: inline; }
+.table.phone .bottombar .ico { width: 42px; height: 42px; }
+.table.phone .bottombar .split-arrow { height: 42px; width: 18px; }
 .table.phone .spectator { padding: 6px 8px; }
 /* The rail, laid flat in the bottom bar. */
 .table.phone .bottombar .rail { width: auto; flex-direction: row; gap: 2px; padding: 0; border: 0; }
 .table.phone .bottombar .rail .grow { display: none; }
-.table.phone .bottombar .rail-btn { width: 38px; height: 40px; }
+.table.phone .bottombar .rail-btn { width: 40px; height: 42px; }
 .table.phone .bottombar .rail-btn.on { box-shadow: inset 0 -2px 0 var(--accent); }
 /* Menus that open upwards stay on the screen. */
 .table.phone .popover.up { max-width: calc(100vw - 12px); }
