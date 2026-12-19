@@ -14,6 +14,7 @@ const server = await createServer({
           import { Room } from '/src/rtc/room.ts';
           window.localRoom = true;
           Room.prototype.join = async function () {
+            window.testRoom = this;
             this.status = 'connected';
             this.onChange();
             this.onTick();
@@ -99,6 +100,9 @@ try {
   await page.reload();
   await wait(active);
   assert.equal((await record()).startedAt, started);
+  await wait('[data-chat-recovery]');
+  await page.click('[data-chat-recovery] button');
+  assert.equal(await page.$('[data-chat-recovery]'), null);
   await act('end');
   await act('end-yes');
   await wait(idle);
@@ -116,7 +120,7 @@ try {
 
   // A new invitation works at an empty table, with no GM admission or prior visit.
   const phone = await localPage();
-  await phone.setViewport({ width: 390, height: 844, isMobile: true });
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await phone.goto(latest + '&fake=1&auto=1');
   await phone.waitForSelector('.table.phone[data-session=checking]');
   await page.bringToFront();
@@ -146,6 +150,35 @@ try {
   await phone.waitForSelector('[data-act=files-toggle]', { visible: true });
   await phone.click('[data-act=chat-toggle]');
   await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
+  await phone.type('[data-chat-input]', 'Keep my draft');
+  await phone.tap('[data-act=panel-close]');
+  await phone.waitForSelector('[data-chat-input]', { hidden: true });
+  await phone.tap('[data-act=files-toggle]');
+  await phone.waitForSelector('[data-act=files-browser]', { visible: true });
+  await phone.tap('[data-act=panel-close]');
+  await phone.tap('[data-act=chat-toggle]');
+  await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
+  assert.equal(await phone.$eval('[data-chat-input]', el => el.value), 'Keep my draft');
+  // Simulate a connected GM and a request that never reaches the GM's page.
+  await phone.evaluate(async () => {
+    const { make } = await import('/src/protocol/messages.ts');
+    const room = window.testRoom;
+    const params = new URLSearchParams(location.hash.slice(1));
+    const gm = params.get('gm');
+    room.peers.set(gm, { id: gm, uuid: 'local-gm', name: 'GM', stream: new MediaStream(), link: 'ok' });
+    room.onMessage(make(gm, {
+      t: 'roster', startedAt: Date.now(), gmName: 'GM',
+      people: [{ id: params.get('id'), name: 'Ann', role: 'player' }],
+    }), 'local-gm');
+    room.trySend = msg => msg.t === 'say';
+  });
+  await phone.waitForSelector('.table.phone[data-session=active]');
+  await phone.tap('[data-act=chat-send]');
+  await phone.waitForSelector('.chat [data-chat-unconfirmed]', { visible: true, timeout: 10_000 });
+  await phone.tap('[data-act=panel-close]');
+  await phone.waitForSelector('.banner [data-chat-unconfirmed]', { visible: true });
+  await phone.tap('[data-chat-unconfirmed] button');
+  await phone.waitForSelector('[data-chat-unconfirmed]', { hidden: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await phone.close();
   await page.bringToFront();

@@ -44,14 +44,43 @@ function withLinks(text: string): ReactNode[] {
 
 const MAX_MB = `${MAX_FILE_BYTES / 1_000_000} MB`;
 
-export function Chat({ session, me, watch }: Props) {
+function useChatDraft() {
+  const [text, setText] = useState('');
+  const [recipient, setRecipient] = useState<{ id: string; name: string }>();
+  const [pasted, setPasted] = useState<File | null>(null);
+  return { text, setText, recipient, setRecipient, pasted, setPasted };
+}
+
+/** A phone's full-screen chat would cover a warning above the table. */
+export function ChatDeliveryNotice({ session, inPanel = false }: { session: Session; inPanel?: boolean }) {
+  const delayed = session.delayedHistory;
+  if (!delayed.size && !session.unconfirmedChat) return null;
+  return (
+    <div className={inPanel ? 'chat-notice small' : 'banner'} role="status">
+      {delayed.size > 0 && <div>Chat delivery is delayed for {[...delayed.values()].join(', ')}. Retrying automatically.</div>}
+      {session.unconfirmedChat && (
+        <div data-chat-unconfirmed>
+          {session.unconfirmedChat}{' '}
+          <button type="button" className="quiet" onClick={() => session.dismissChatWarning()}>Dismiss</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Keep only the draft mounted while another panel is open. It dies with the table. */
+export function Chat({ open, ...props }: Props & { open: boolean }) {
+  const draft = useChatDraft();
+  return open ? <ChatPanel {...props} draft={draft} /> : null;
+}
+
+function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<typeof useChatDraft> }) {
   const history = session.chatView();
   const [windowSize, setWindowSize] = useState(CHAT_PAGE_SIZE);
   const items = history.slice(-windowSize);
   const previousHeight = useRef<number | null>(null);
   const people = session.chatPeople();
-  const [text, setText] = useState('');
-  const [recipient, setRecipient] = useState<{ id: string; name: string }>();
+  const { text, setText, recipient, setRecipient, pasted, setPasted } = draft;
   const to = recipient?.id ?? '';
   const disconnected = !!recipient && !people.some(p => p.id === to);
   const [note, setNote] = useState<string>();
@@ -156,7 +185,6 @@ export function Chat({ session, me, watch }: Props) {
   };
   // A pasted picture goes at once, like a screenshot. Any other pasted file is asked about
   // first: a paste of copied files is easy to do by mistake, and a file cannot be taken back.
-  const [pasted, setPasted] = useState<File | null>(null);
   const onPaste = (e: React.ClipboardEvent) => {
     const files = [...e.clipboardData.files];
     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
@@ -263,6 +291,7 @@ export function Chat({ session, me, watch }: Props) {
       {can && !session.canAskGm && (
         <div className="chat-notice small">Text and public rolls work without the GM. Direct messages go only to the recipient. Blind rolls and chat attachments need the GM.</div>
       )}
+      <ChatDeliveryNotice session={session} inPanel />
       <div
         className="chat-list"
         ref={list}

@@ -36,29 +36,40 @@ const board = {
 window.mountBoard = on => root.render(on ? <Board session={board} /> : null);
 
 window.calls = [];
-window.showChat = present => {
+window.showChat = (present, open = true) => {
   const session = {
-    isGm: true, gmId: 'gm', phase: 'in', canSay: true, canAskGm: true, chatView: () => [],
+    isGm: true, gmId: 'gm', phase: 'in', canSay: true, canAskGm: true, chatView: () => [], delayedHistory: new Map(),
     chatPeople: () => present ? [{ id: 'a', name: 'Ann' }] : [],
     say: (draft, to) => window.calls.push({ draft, to }),
     sayFile: () => window.calls.push('file'),
   };
-  root.render(<Chat session={session} me="gm" watch={false} />);
+  root.render(<Chat open={open} session={session} me="gm" watch={false} />);
 };
 
 // Replace only transport. Session still handles admission, the directory, and file transfers.
 window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann'), newPlayer('Bob')] }, noGM = false) => {
   const members = new Map();
+  const links = new Map();
+  window.rtcParts = 0;
+  window.rtcReady = () => [...links.values()].every(m => m.channel.readyState === 'open');
+  window.closeRTC = () => links.forEach(m => m.pc.close());
   const base = { room: game.room, password: game.password };
   function connect(opts) {
     const session = new Session({ ...base, ...opts });
     const room = session.room;
     const peer = { id: opts.id, name: opts.name, uuid: crypto.randomUUID(), stream: new MediaStream() };
     room.status = 'connected';
-    room.buffered = () => 0;
+    room.buffered = uuid => links.get(peer.uuid + uuid)?.channel.bufferedAmount ?? 0;
     room.send = room.trySend = (msg, uuid) => {
       for (const other of members.values()) {
         if (other.room === room || (uuid && uuid !== other.peer.uuid)) continue;
+        const link = links.get(peer.uuid + other.peer.uuid);
+        if (link) {
+          if (link.channel.readyState !== 'open') return false;
+          link.channel.send(JSON.stringify(msg));
+          continue;
+        }
+        if (noGM) return false; // The cold-start scenario uses only real data channels.
         const parsed = parse(JSON.parse(JSON.stringify(msg)));
         if (!parsed.ok) throw new Error('Invalid message ' + msg.t);
         other.room.onMessage(parsed.msg, peer.uuid);
@@ -77,12 +88,37 @@ window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann
   }
   const { store } = await Store.restore(true);
   game = await store.saveGame(game);
+  const [a, b] = game.players;
+  const wire = (x, y) => connectPair(members.get(x.id), members.get(y.id), links);
+  window.connectLocalRTC = () => wire(a, b);
+  window.leaveGM = () => {
+    const uuid = members.get(game.gmId).peer.uuid;
+    window.gmPage.dispose();
+    for (const [key, link] of links) {
+      if (key.includes(uuid)) {
+        link.pc.close();
+        links.delete(key);
+      }
+    }
+    members.delete(game.gmId);
+    for (const { room } of members.values()) {
+      room.peers.delete(game.gmId);
+      room.onChange();
+    }
+  };
   if (noGM) {
     // The players' first contact is over the real local data channel below.
     [window.ann, window.bob] = game.players.map(p => {
       const { gm, ...link } = parseLink(new URL(playerLink(location.origin, game, p)).hash);
       return connect({ ...link, gmId: gm });
     });
+    window.events = [];
+    window.joinGM = async startedAt => {
+      const gm = { id: game.gmId, name: 'GM', startedAt,
+        gm: { game: () => game, seen() {}, log: (_, event) => window.events.push(event) } };
+      window.gmPage = connect(gm);
+      await Promise.all([wire(gm, a), wire(gm, b)]);
+    };
     return;
   }
   window.gmDisk = store.filesOf(game.id);
@@ -90,28 +126,16 @@ window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann
   const join = ({ id, name, key }) => connect({ id, name, key, gmId: game.gmId });
   window.ann = join(game.players[0]);
   window.joinBob = () => { window.bob = join(game.players[1]); };
-  window.leaveGM = () => {
-    members.delete(game.gmId);
-    for (const { room } of members.values()) {
-      room.peers.delete(game.gmId);
-      room.onChange();
-    }
-  };
   return game;
 };
 
 // Both endpoints of a real data channel exchange descriptions in this page only.
-window.connectLocalRTC = async () => {
-  const members = [window.ann, window.bob].map(({ room }) => {
+async function connectPair(first, second, links) {
+  const members = [first, second].map(({ room, peer }, i) => {
     const pc = new RTCPeerConnection({ iceServers: [] });
-    const channel = pc.createDataChannel('files', { negotiated: true, id: 0 });
-    const [remote] = room.peers.values(); // GM has already left
-    room.buffered = () => channel.bufferedAmount;
-    room.send = room.trySend = (msg, uuid) => {
-      if (uuid && uuid !== remote.uuid) throw new Error('Unexpected RTC destination');
-      channel.send(JSON.stringify(msg));
-      return true;
-    };
+    const channel = pc.createDataChannel('table', { negotiated: true, id: 0 });
+    const remote = (i === 0 ? second : first).peer;
+    links.set(peer.uuid + remote.uuid, { channel, pc });
     channel.onmessage = ({ data }) => {
       const parsed = parse(JSON.parse(data));
       if (!parsed.ok || parsed.msg.from !== remote.id) throw new Error('Invalid RTC packet');
@@ -120,9 +144,6 @@ window.connectLocalRTC = async () => {
     };
     return { pc, channel };
   });
-  window.rtcParts = 0;
-  window.rtcReady = () => members.every(m => m.channel.readyState === 'open');
-  window.closeRTC = () => members.forEach(m => m.pc.close());
 
   async function describe(sender, receiver) {
     const gathered = new Promise(resolve => {
@@ -135,7 +156,7 @@ window.connectLocalRTC = async () => {
   const [a, b] = members;
   await describe(a.pc, b.pc);
   await describe(b.pc, a.pc);
-};
+}
 
 window.showFiles = session => root.render(<Files key={session === window.ann ? 'ann' : 'bob'} session={session} size="wide" />);
 

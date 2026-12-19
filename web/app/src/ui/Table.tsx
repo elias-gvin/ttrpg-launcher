@@ -8,7 +8,7 @@ import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { BoardSlot } from './BoardSlot';
-import { Chat } from './Chat';
+import { Chat, ChatDeliveryNotice } from './Chat';
 import { Files, unsavedOf, type FilesSize } from './Files';
 import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChatIcon, ChevronIcon, FilesIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, SettingsIcon, ShareIcon, StopShareIcon } from './icons';
 import type { JoinResult } from './JoinScreen';
@@ -563,6 +563,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
   const gmMusic = useGmMusic(session, away, link.fake);
   // Back after the page closed (2026-12-19): music from an input again by itself; a share or tab music, one line with the button.
   const [lostShare, setLostShare] = useState(!!stopped?.sharing);
+  const [showRecovery, setShowRecovery] = useState(true);
   const [lostTabMusic, setLostTabMusic] = useState(stopped?.music === 'tab');
   const musicTried = useRef(false);
   useEffect(() => {
@@ -622,11 +623,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
-      {session.delayedHistory.size > 0 && (
-        <div className="banner" role="status">
-          Chat history is delayed for {[...session.delayedHistory.values()].join(', ')}. Retrying automatically.
-        </div>
-      )}
+      {!chatOpen && <ChatDeliveryNotice session={session} />}
       {(checking || idle) && (
         <div className="table-state" role="status">
           <strong>{checking ? 'Checking session…' : 'Session not started'}</strong>
@@ -647,6 +644,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
         </div>
       )}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
+      {resuming && session.isGm && showRecovery && (
+        <div className="banner" role="status" data-chat-recovery>
+          Session resumed. Players can restore public messages and open rolls.{' '}
+          {session.logSaved ? 'The log may have gaps while you were away.' : 'Unsaved attachments and blind rolls may be missing.'}{' '}
+          <button className="quiet" onClick={() => setShowRecovery(false)}>Dismiss</button>
+        </div>
+      )}
       {resuming && session.isGm && lostShare && !session.screenOn && (
         <div className="banner" data-share-lost>
           Your share stopped when the page closed.{' '}
@@ -759,7 +763,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
       {phonePanel && (
         <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table (Esc)" onClick={() => togglePanel(phonePanel)}>✕</button>
       )}
-      {chatOpen && <Chat session={session} me={id} watch={watch} />}
+      <Chat open={chatOpen} session={session} me={id} watch={watch} />
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
       {filesOpen && createPortal(<Files session={session} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}

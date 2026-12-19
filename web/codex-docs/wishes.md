@@ -132,6 +132,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | U16 | Out | A master slider for all voices and individual player quality overrides were cut to avoid duplicate controls. Revisit only with a real mixing or bandwidth issue. | [Cuts](../docs/V1-SCOPE.md#L22) |
 | U17 | Keep | Simplified phone view for players. Prioritize the table, chat and audio. Allow play without a permanent participant grid or camera video. Account for screen space, bandwidth and storage. Keep GM hosting on desktop. | [Mobile player view](decisions.md#mobile-player-view) |
 | U18 | Keep | One **Save data** switch on the phone to cut optional traffic. The GM clarified the intended setting was data usage. Keep file sync independently opt-in. The exact streams and defaults are proposals. | [Phone controls](decentralization.md#phone-controls) |
+| U19 | Keep | Keep the application interface in English on all devices, including new warnings and mobile controls. Russian discussion and playtest notes can stay in Russian. | [Working across agents](README.md#working-across-agents) |
 
 ## Later decisions with Codex
 

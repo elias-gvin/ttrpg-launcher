@@ -80,7 +80,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['rules', 'proof', 'challenge', 'presence', 'tableChat', 'end'].includes(copy.t)) {
+      if (['rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -289,6 +289,91 @@ describe('chat through the GM', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('warns when a roll request has no answer and reconciles a late result without retrying the command', async () => {
+    const { gm, a } = await table();
+    const send = a.room.trySend.bind(a.room);
+    const outgoing = vi.spyOn(a.room, 'trySend').mockReturnValueOnce(true);
+    vi.useFakeTimers();
+    try {
+      expect(a.say({ kind: 'roll', expr: 'd20', blind: true })).toBe(true);
+      await vi.advanceTimersByTimeAsync(6_000);
+      tick(a);
+      expect(a.unconfirmedChat).toContain('Check before rolling again');
+      expect(outgoing.mock.calls.filter(([p]) => p.t === 'say')).toHaveLength(1);
+      const request = outgoing.mock.calls[0];
+      send(...request);
+      send(...request); // duplicate even before the async roll finishes
+      await vi.waitFor(() => expect(a.unconfirmedChat).toBe(''));
+      expect(gm.chat).toHaveLength(1);
+      expect(log.filter(e => e.type === 'chat')).toHaveLength(1);
+      expect(a.chat[0].roll).toEqual({ blind: true, expr: 'd20' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('retries a lost Reveal on the same connection without rolling or logging twice', async () => {
+    const { gm, a, b, ann } = await table();
+    a.say({ kind: 'roll', expr: 'd20', blind: true });
+    await settle();
+    const result = gm.chat[0];
+    const send = gm.room.trySend.bind(gm.room);
+    const target = gm.room.peers.get(ann.id)!.uuid;
+    let attempts = 0;
+    vi.spyOn(gm.room, 'trySend').mockImplementation((packet, uuid) => {
+      if (uuid === target && packet.t === 'chat' && ++attempts === 1) return true;
+      return send(packet, uuid);
+    });
+    vi.useFakeTimers();
+    try {
+      gm.reveal(result.id);
+      expect(a.chat[0].roll?.total).toBeUndefined();
+      expect(b.chat[0].roll?.total).toBe(result.roll?.total);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(attempts).toBe(2);
+      expect(a.chat).toEqual(gm.chat);
+      expect(log.filter(e => e.type === 'reveal')).toHaveLength(1);
+      expect(log.filter(e => e.type === 'chat')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('losing a receipt repeats only the unconfirmed batch, with one visible copy', async () => {
+    const { gm, a, ann, bob } = await table();
+    const send = a.room.send.bind(a.room);
+    let lost = 0;
+    vi.spyOn(a.room, 'send').mockImplementation((msg, uuid) => {
+      if (msg.t === 'chatAck' && lost++ < 2) return;
+      send(msg, uuid);
+    });
+    const sent = vi.spyOn(gm.room, 'trySend');
+    vi.useFakeTimers();
+    try {
+      gm.say({ kind: 'text', text: 'first' }, ann.id);
+      gm.say({ kind: 'text', text: 'second' }, bob.id);
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect([...gm.delayedHistory.values()]).toEqual(['Ann']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(gm.delayedHistory.size).toBe(0);
+      expect(texts(a)).toEqual(['first']);
+      const targets = sent.mock.calls.filter(([p]) => p.t === 'chat').map(([, u]) => u);
+      expect(targets).toEqual([ann, bob, ann, ann].map(p => gm.room.peers.get(p.id)!.uuid));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['end', 'kick', 'replacement'])('cancels retries across %s', async action => {
+    const { gm, ann } = await table();
+    const target = gm.room.peers.get(ann.id)!;
+    const sent = vi.spyOn(gm.room, 'trySend').mockReturnValue(true);
+    vi.useFakeTimers();
+    try {
+      gm.say({ kind: 'text', text: 'old secret' }, ann.id);
+      if (action === 'end') { await gm.end(); gm.start(); }
+      if (action === 'kick') gm.remove(ann.id);
+      if (action === 'replacement') target.uuid = 'other';
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent.mock.calls.filter(([p]) => p.t === 'chat')).toHaveLength(1);
+      expect(gm.delayedHistory.size).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it('someone who joins later gets what they may see of the chat so far', async () => {
@@ -1752,12 +1837,16 @@ describe('one table across sessions', () => {
     await discover(a, b, late);
     expect(late.startedAt).toBe(startedAt);
     expect(texts(late)).toEqual(['during', 'during outage']);
-    const back = host(startedAt, Date.now() - EMPTY_MS - 1);
+    const lastSeen = Date.now() - EMPTY_MS - 1;
+    const back = host(startedAt, lastSeen);
     await join(back);
     expect(back.checking).toBe(true);
     tick(a, b, late);
     expect(back.startedAt).toBe(startedAt);
     expect(texts(back)).toEqual(['during', 'during outage']);
+    expect(log).toContainEqual({ type: 'resume', game: game.name, lastSeen });
+    expect(log).toContainEqual(expect.objectContaining({ type: 'chat', recovered: true,
+      item: expect.objectContaining({ text: 'during outage' }) }));
     await back.end();
     await back.close();
     a.room.send(make<PresenceMsg>(game.players[0].id, {
@@ -1765,6 +1854,33 @@ describe('one table across sessions', () => {
     }));
     expect(late.startedAt).toBeNull();
     expect(b.startedAt).toBeNull();
+  });
+
+  it('recovers a dropped batch from a permanent seat after the GM returns', async () => {
+    const { seat, host } = await setup();
+    const gm = host(), a = seat(0);
+    await join(gm, a);
+    gm.start();
+    const startedAt = gm.startedAt!;
+    await gm.close();
+    expect(a.say({ kind: 'text', text: 'from outage' })).toBe(true);
+    const back = host(startedAt);
+    await join(back);
+    let attempts = 0;
+    const send = a.room.trySend.bind(a.room);
+    vi.spyOn(a.room, 'trySend').mockImplementation((packet, uuid) => {
+      if (packet.t === 'tableChat' && packet.history && ++attempts === 1) return true;
+      return send(packet, uuid);
+    });
+    vi.useFakeTimers();
+    try {
+      tick(a);
+      expect(texts(back)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(texts(back)).toEqual(['from outage']);
+      expect(log.filter(e => e.type === 'chat')).toHaveLength(1);
+      expect(attempts).toBe(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it('a stale invitation is refused by a regular who received the replacement before GM departure', async () => {

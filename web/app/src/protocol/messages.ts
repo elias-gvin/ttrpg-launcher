@@ -50,7 +50,7 @@ export interface ByeMsg extends Base { t: 'bye' }
 export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
-export interface HelloMsg extends Base { t: 'hello'; resume?: number; key: string; name: string; guest?: string }
+export interface HelloMsg extends Base { t: 'hello'; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true }
 export interface RosterEntry {
   id: string; name: string; role: 'player' | 'watch';
   /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
@@ -59,6 +59,8 @@ export interface RosterEntry {
 }
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base {
+  /** Optional v9 extension. Only request receipts from pages that advertise them. */
+  chatReceipts?: true;
   t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
   /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
   screen?: boolean;
@@ -95,9 +97,11 @@ export type AccessMsg = Base & (
   | { t: 'rules'; rules: SeatRule[] }
 );
 export interface TableState { startedAt: number | null; closed: number; gmAt: number }
-export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string }
+export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string; chatReceipts?: true }
 /** Period is the session start time, or the negative of the last session ID between games. */
-export interface TableChatMsg extends Base { t: 'tableChat'; period: number; items: ChatItem[]; history?: true }
+export interface TableChatMsg extends Base { t: 'tableChat'; period: number; items: ChatItem[]; history?: true; receipt?: number }
+/** Acknowledges one already filtered batch on this connection, never a request to roll. */
+export interface ChatAckMsg extends Base { t: 'chatAck'; period: number; receipt: number }
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
  * over the connection of the GM page that let them in. An older page ignores it as unknown.
@@ -176,7 +180,7 @@ export interface PicPartMsg extends Base { t: 'ppart'; key: string; i: number; n
  */
 export interface BigMsg extends Base { t: 'big'; on: boolean }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
-export interface ChatMsg extends Base { t: 'chat'; period: number; items: ChatItem[] }
+export interface ChatMsg extends Base { t: 'chat'; period: number; items: ChatItem[]; receipt?: number }
 
 /** One directed handout. Only the receiver requests the next piece. */
 export type CopyBody =
@@ -187,7 +191,7 @@ export type CopyBody =
   | { op: 'ack' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type Msg = AccessMsg | PresenceMsg | TableChatMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -208,8 +212,13 @@ export function parse(data: unknown): Parsed {
   if (d.v > PROTOCOL) return { ok: false, reason: 'newer-version' };
   const bad = { ok: false, reason: 'malformed' } as const;
   const time = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  const positive = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+  if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'chatAck':
+      if (!positive(d.period) || !positive(d.receipt)) return bad;
+      return { ok: true, msg: d as unknown as ChatAckMsg };
     case 'challenge':
     case 'proof': {
       if (typeof d.nonce !== 'string' || !/^[a-z0-9]{24}$/.test(d.nonce)) return bad;

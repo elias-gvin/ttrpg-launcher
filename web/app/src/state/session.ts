@@ -6,6 +6,8 @@
 
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
+import { ChatDelivery } from './chatDelivery';
+import type { ChatAckMsg } from '../protocol/messages';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
@@ -185,7 +187,8 @@ export class Session {
       this.showPrivate = !!opts.gm.game()?.showPrivate;
       this.boardOn = this.startedAt !== null && !!opts.board;
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
-      this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
+      if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
+      else this.log({ type: 'start', game: opts.gm.game().name });
     }
     if (!opts.gm && opts.gmId && !opts.watch && !opts.guest) {
       this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit());
@@ -230,7 +233,10 @@ export class Session {
       else {
         this.syncScreen();
         if (!this.gmPresent) {
-          if (this.rosterUuid) this.peerHistory.delete(this.rosterUuid);
+          if (this.rosterUuid) {
+            this.peerHistory.delete(this.rosterUuid);
+            this.delivery.forget(this.opts.gmId!);
+          }
           this.rosterUuid = undefined;
           this.syncPermanentPeers();
         }
@@ -946,6 +952,42 @@ export class Session {
   }
 
   private said = 0;
+  // The GM's echo (including an error or hidden roll) confirms a request. Never
+  // replay an uncertain request. The GM might have already calculated the roll.
+  private readonly awaitingEcho = new Map<string, { at: number; roll: boolean }>();
+  unconfirmedChat = '';
+
+  private askGm(msg: SayMsg, uuid: string): boolean {
+    const id = msg.from + ':' + msg.id;
+    this.awaitingEcho.set(id, { at: Date.now(), roll: !!msg.roll });
+    if (this.room.trySend(msg, uuid)) return true;
+    this.awaitingEcho.delete(id);
+    return false;
+  }
+
+  private checkEchoes(now: number, dismiss = false): void {
+    let count = 0, roll = false;
+    for (const [id, request] of this.awaitingEcho) {
+      if (now - request.at < 5_000) continue;
+      if (dismiss) this.awaitingEcho.delete(id);
+      else { count++; roll ||= request.roll; }
+    }
+    const status = count ? `Waiting for the GM to confirm ${count} chat ${count === 1 ? 'request' : 'requests'}.`
+      + (roll ? ' A roll may already have happened. Check before rolling again.' : '') : '';
+    if (this.unconfirmedChat === status) return;
+    this.unconfirmedChat = status;
+    this.emit();
+  }
+
+  dismissChatWarning() {
+    this.checkEchoes(Date.now(), true);
+  }
+
+  private received(items: ChatItem[]) {
+    if (!this.awaitingEcho.size) return;
+    for (const it of items) if (it.from === this.opts.id) this.awaitingEcho.delete(it.id);
+    if (this.unconfirmedChat) this.checkEchoes(Date.now());
+  }
   /**
    * A private message from a player says whether this chat showed "the GM can read private
    * messages" as it was sent (N9), so the GM's page never shows the GM a message whose
@@ -975,7 +1017,7 @@ export class Session {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return false;
     // To the GM only; the GM's page passes it on (see chat.ts for why).
-    return this.room.trySend(msg, uuid);
+    return this.askGm(msg, uuid);
   }
 
   /** The GM is absent. Never broadcast a direct message or re-roll a received result. */
@@ -995,7 +1037,7 @@ export class Session {
       const packet = make<TableChatMsg>(this.opts.id, { t: 'tableChat', period, items: [item] });
       if (!item.error) for (const p of people) {
         const uuid = this.copyConnection(p.id);
-        if (uuid && this.room.trySend(packet, uuid)) sent++;
+        if (uuid && this.delivery.live(p.id, uuid, packet)) sent++;
       }
       if (!sent && people.length && !item.error && !item.roll) return false;
       this.chat = upsert(this.chat, [item]);
@@ -1021,22 +1063,11 @@ export class Session {
 
   /** Reconcile visible events for this play period only. Preserve recipient projection.
    * In particular, never accept a peer's rendition of a hidden result on the GM page. */
-  private async shareHistory(id: string, uuid: string): Promise<void> {
+  private shareHistory(id: string, uuid: string): void {
     const period = this.startedAt;
     if (period === null || this.peerHistory.get(uuid) === period) return;
     this.peerHistory.set(uuid, period);
-    const gm = this.gmId!;
-    const items = id === gm ? this.chat.filter(it => !it.to && !it.roll?.blind && !attached(it)) : this.chat;
-    for (const batch of historyBatches(items, id, gm)) {
-      const msg = make<TableChatMsg>(this.opts.id, { t: 'tableChat', period, items: batch, history: true });
-      let delay = 40;
-      while (true) {
-        if (this.startedAt !== period || this.copyConnection(id) !== uuid || this.peerHistory.get(uuid) !== period) return;
-        if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) break;
-        await new Promise(resolve => setTimeout(resolve, delay));
-        delay = Math.min(delay * 2, 1000);
-      }
-    }
+    this.delivery.history(id, uuid, this.historyPackets(id, period, this.chat));
   }
 
   private hearTableChat(msg: TableChatMsg, uuid: string): void {
@@ -1046,23 +1077,26 @@ export class Session {
     } else if (this.copyConnection(msg.from) !== uuid || msg.from === this.gmId) return;
     if (msg.history && this.startedAt === null) return;
     const updates: ChatItem[] = [];
+    const ids = new Set<string>();
     for (const item of msg.items) {
-      if (item.error || item.boundary || !item.id.startsWith(item.from + ':')) continue;
+      if (item.error || item.boundary || !item.id.startsWith(item.from + ':') || ids.has(item.id)) continue;
       if (!msg.history && (item.from !== msg.from || item.roll?.blind || attached(item))) continue;
       if (this.isGm && (item.to || item.roll?.blind || attached(item))) continue;
       if (item.to && item.to !== this.opts.id && item.from !== this.opts.id) continue;
       if (item.roll?.blind && !item.roll.revealed && item.roll.total !== undefined) continue;
       const previous = this.chat.find(it => it.id === item.id);
       if (previous && !(previous.roll?.blind && !previous.roll.revealed && item.roll?.revealed)) continue;
+      ids.add(item.id);
       if (this.isGm) {
-        this.log({ type: 'chat', item });
+        this.log({ type: 'chat', item, recovered: true });
         this.deliver(item);
       }
       updates.push(item);
     }
-    if (!updates.length) return;
     this.chat = upsert(this.chat, updates);
-    this.emit();
+    this.received(updates);
+    this.acknowledge(msg, uuid);
+    if (updates.length) this.emit();
   }
 
   // --- pictures in the chat ---
@@ -1129,7 +1163,7 @@ export class Session {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return false;
     this.sent.set(id, blob);
-    if (!this.room.trySend(msg, uuid)) {
+    if (!this.askGm(msg, uuid)) {
       this.sent.delete(id);
       return false;
     }
@@ -1353,6 +1387,8 @@ export class Session {
     this.emit();
   }
 
+  private readonly rolling = new Set<string>();
+
   /** GM: a message arrived (or the GM wrote one). Check it, roll if asked, log it, pass it on. */
   private async accept(msg: SayMsg, picture?: Blob, gmOnAtArrival?: boolean): Promise<void> {
     const gm = this.opts.gm;
@@ -1368,7 +1404,7 @@ export class Session {
     // Spectators only read (see DEV-PLAN, M3), and a private message needs a real person.
     if (!mayTalk(msg.from)) return;
     const id = `${msg.from}:${msg.id}`;
-    if (this.chat.some((it) => it.id === id)) return;
+    if (this.rolling.has(id) || this.chat.some((it) => it.id === id)) return;
     let to = msg.to;
     if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
     const what = attached(msg);
@@ -1383,6 +1419,7 @@ export class Session {
       // A roll never follows "To" (GM, 2026-12-17): /r is for everyone, /br for the GM's
       // eyes. Enforced here as well as in the input, so an old page cannot do otherwise.
       to = undefined;
+      this.rolling.add(id);
       try {
         const r = await rollDice(msg.roll);
         item.roll = { expr: r.expr, detail: r.detail, total: r.total, ...(msg.blind ? { blind: true } : {}) };
@@ -1394,6 +1431,8 @@ export class Session {
         else this.sendItems([note], msg.from);
         this.emit();
         return;
+      } finally {
+        this.rolling.delete(id);
       }
       item.at = Date.now();
     } else if (msg.image && picture) {
@@ -1469,46 +1508,45 @@ export class Session {
 
   /** Live traffic need not wait for history to drain. */
   private sendItems(items: ChatItem[], id: string): void {
-    const uuid = this.room.peers.get(id)?.uuid;
+    const uuid = this.chatConnection(id);
     if (!uuid) return;
-    this.rememberOffers(items, uuid);
-    this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items, period: this.clock.period }), uuid);
+    this.delivery.live(id, uuid, make<ChatMsg>(this.opts.id, { t: 'chat', items, period: this.clock.period }));
   }
 
-  /** A delayed history transfer must be visible even when the chat panel is closed. */
-  readonly delayedHistory = new Map<string, string>();
-
-  /** GM: pace each new arrival independently. Never redirect a pending batch to a new connection. */
-  private async sendHistory(id: string): Promise<void> {
+  private chatConnection(id: string): string | undefined {
+    if (this.phase !== 'in') return;
+    if (!this.isGm) return this.copyConnection(id);
+    const entry = this.roster.get(id);
     const uuid = this.room.peers.get(id)?.uuid;
-    const key = this.keys.get(id);
-    const period = this.clock.period;
-    const admitted = () => period === this.clock.period && this.phase === 'in' && this.room.peers.get(id)?.uuid === uuid
-      && this.keys.get(id) === key && this.roster.has(id) && !this.roster.get(id)?.rec;
-    if (!uuid || !key || !admitted()) return;
+    if (entry && !entry.rec && uuid && this.admittedConnections.get(id) === uuid) return uuid;
+  }
 
-    // upsert replaces the array. This iterator sees a snapshot while live messages continue.
-    for (const items of historyBatches(this.chat, id, this.opts.id)) {
-      const warnAt = Date.now() + 5_000;
-      const msg = make<ChatMsg>(this.opts.id, { t: 'chat', items, period: this.clock.period });
-      let delay = 40;
-      try {
-        while (true) {
-          if (!admitted()) return;
-          if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) {
-            this.rememberOffers(items, uuid);
-            break;
-          }
-          if (Date.now() >= warnAt && !this.delayedHistory.has(uuid)) {
-            this.delayedHistory.set(uuid, this.roster.get(id)!.name);
-            this.emit();
-          }
-          await new Promise(resolve => setTimeout(resolve, delay));
-          delay = Math.min(delay * 2, 1000);
-        }
-      } finally {
-        if (this.delayedHistory.delete(uuid)) this.emit();
-      }
+  private readonly delivery = new ChatDelivery({
+    connection: id => this.chatConnection(id),
+    buffered: uuid => this.room.buffered(uuid) ?? 0,
+    send: (msg, uuid) => {
+      if (!this.room.trySend(msg, uuid)) return false;
+      if (this.isGm) this.rememberOffers(msg.items, uuid);
+      return true;
+    },
+    name: id => this.roster.get(id)?.name ?? this.gmName,
+    changed: () => this.emit(),
+  });
+  get delayedHistory() { return this.delivery.delayed; }
+
+  private acknowledge(msg: ChatMsg | TableChatMsg, uuid: string) {
+    if (msg.receipt && msg.period > 0) this.room.send(make<ChatAckMsg>(this.opts.id, {
+      t: 'chatAck', period: msg.period, receipt: msg.receipt,
+    }), uuid);
+  }
+
+  /** upsert replaces the array, so later live traffic cannot change this snapshot. */
+  private *historyPackets(id: string, period: number, snapshot: ChatItem[]) {
+    const gm = this.gmId!;
+    const visible = id === gm ? snapshot.filter(it => !it.to && !it.roll?.blind && !attached(it)) : snapshot;
+    for (const items of historyBatches(visible, id, gm)) {
+      yield this.isGm ? make<ChatMsg>(this.opts.id, { t: 'chat', items, period })
+        : make<TableChatMsg>(this.opts.id, { t: 'tableChat', items, period, history: true });
     }
   }
 
@@ -1578,7 +1616,7 @@ export class Session {
     const gm = this.opts.gmId ? this.room.peers.get(this.opts.gmId) : undefined;
     if (!gm?.uuid) return;
     this.room.send(make<HelloMsg>(this.opts.id, {
-      t: 'hello', key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest,
+      t: 'hello', key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest, chatReceipts: true,
       ...(this.startedAt !== null ? { resume: this.startedAt } : {}),
     }), gm.uuid);
   }
@@ -1634,6 +1672,7 @@ export class Session {
   remove(id: string): void {
     if (!this.opts.gm) return;
     this.removedIds.add(id);
+    this.delivery.forget(id);
     const who = this.roster.get(id);
     if (who) this.log({ type: 'remove', id, name: who.name, role: who.role });
     const uuid = this.room.peers.get(id)?.uuid;
@@ -1647,6 +1686,9 @@ export class Session {
   private divider(boundary: 'start' | 'end', at: number): void {
     this.earlier = [...this.chatView(), { id: `boundary:${boundary}:${at}`, boundary, at, name: '', from: '' }];
     this.chat = [];
+    this.awaitingEcho.clear();
+    this.unconfirmedChat = '';
+    this.delivery.reset();
     this.uploads.clear();
     this.sent.clear();
     this.peerHistory.clear();
@@ -1678,7 +1720,7 @@ export class Session {
     if (witness && Date.now() - lastSeen < GM_AWAY_MS) {
       this.chat = this.opts.history ?? [];
       this.boardOn = !!this.opts.board;
-      this.log({ type: 'resume', game: gm.game().name });
+      this.log({ type: 'resume', game: gm.game().name, lastSeen });
     } else {
       this.log({ type: 'end', game: gm.game().name });
       this.clock.finish(Math.min(Date.now(), lastSeen + EMPTY_MS));
@@ -1742,6 +1784,7 @@ export class Session {
   }
 
   dispose(): void {
+    this.delivery.reset();
     this.copies?.stop();
     this.seatsOffline?.stop();
     this.peerHistory.clear();
@@ -1768,6 +1811,7 @@ export class Session {
         ? game.guestLinks.some((g) => g.id === guestId && g.key === this.keys.get(id) && g.role === entry.role)
         : game.players.some((p) => p.id === id && p.key === this.keys.get(id));
       if (stillThere) continue;
+      this.delivery.forget(id);
       const uuid = this.room.peers.get(id)?.uuid;
       if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'link' }), uuid);
       this.roster.delete(id);
@@ -1811,7 +1855,7 @@ export class Session {
     this.recCall = this.opts.gm.game()?.recQuality === 'call';
     this.applyCaps();
     const roster = make<RosterMsg>(this.opts.id, {
-      t: 'roster', startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
+      t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(this.boardOn && !this.screenOn ? { board: true as const } : {}),
       ...(this.musicOn ? { music: true as const } : {}),
@@ -1859,6 +1903,7 @@ export class Session {
     for (const [id, entry] of this.roster) {
       if (this.room.peers.get(id)?.uuid !== this.admittedConnections.get(id)) {
         this.log({ type: 'leave', id, name: entry.name, role: entry.role });
+        this.delivery.forget(id);
         this.roster.delete(id);
         const uuid = this.admittedConnections.get(id);
         if (uuid) this.sentRules.delete(uuid);
@@ -1895,13 +1940,14 @@ export class Session {
       if (!uuid || now - (this.sentPresence.get(uuid) ?? 0) < 3_000) continue;
       this.sentPresence.set(uuid, now);
       this.room.send(make<PresenceMsg>(this.opts.id, {
-        t: 'presence', name: this.selfName, ...this.clock.state,
+        t: 'presence', chatReceipts: true, name: this.selfName, ...this.clock.state,
       }), uuid);
     }
   }
 
   private hearPresence(msg: PresenceMsg, uuid: string): void {
     if (this.gmPresent || !this.personal || this.copyConnection(msg.from) !== uuid) return;
+    this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
     const now = Date.now();
     const previous = this.startedAt;
     this.checking = false;
@@ -1920,7 +1966,7 @@ export class Session {
     }
     if (previous !== this.startedAt) this.sentPresence.clear();
     // Never replay between-session conversation. Wait for a matching session ID.
-    if (this.startedAt !== null && this.startedAt === msg.startedAt) void this.shareHistory(msg.from, uuid);
+    if (this.startedAt !== null && this.startedAt === msg.startedAt) this.shareHistory(msg.from, uuid);
     this.clock.remember(now);
     this.emit();
   }
@@ -1940,6 +1986,7 @@ export class Session {
       }
     }
     this.seatsOffline?.tick([...this.room.peers.keys()].filter(id => id.startsWith('p_')));
+    if (this.awaitingEcho.size) this.checkEchoes(now);
     this.openFiles();
     this.copies?.tick();
     if (this.opts.gm) {
@@ -1974,6 +2021,10 @@ export class Session {
       return;
     }
     if (msg.t === 'presence') return this.hearPresence(msg, uuid);
+    if (msg.t === 'chatAck') {
+      if (msg.period === this.startedAt && this.chatConnection(msg.from) === uuid) this.delivery.confirm(msg, uuid);
+      return;
+    }
     if (msg.t === 'tableChat') return this.hearTableChat(msg, uuid);
     if (msg.t === 'copy') {
       if (this.copyConnection(msg.from) !== uuid) return;
@@ -2015,10 +2066,12 @@ export class Session {
         }), uuid);
         return;
       }
+      const newConnection = this.admittedConnections.get(msg.from) !== uuid;
       this.admittedConnections.set(msg.from, uuid);
+      this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
       const known = this.roster.get(msg.from);
-      if (known && known.name === result.name && known.role === result.role) return this.sendRoster(uuid);
-      if (known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
+      if (!newConnection && known && known.name === result.name && known.role === result.role) return this.sendRoster(uuid);
+      if (!newConnection && known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
         // Already at the table: they changed their name in Settings.
         this.roster.set(msg.from, { ...known, name: result.name });
         if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
@@ -2034,7 +2087,9 @@ export class Session {
       if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
       this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
-      if (this.startedAt !== null) void this.sendHistory(msg.from);
+      if (this.startedAt !== null && !result.rec) {
+        this.delivery.history(msg.from, uuid, this.historyPackets(msg.from, this.startedAt, this.chat));
+      }
       this.emit();
       return;
     }
@@ -2074,6 +2129,7 @@ export class Session {
         this.clock.begin(msg.startedAt, Date.now());
       }
       this.rosterUuid = uuid;
+      this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
       this.checking = this.gmWarning = false;
       this.clock.gmAt = Date.now();
       this.clock.remember(Date.now());
@@ -2095,7 +2151,7 @@ export class Session {
       this.applyCaps();
       this.phase = 'in';
       if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
-      if (this.personal && this.startedAt !== null) void this.shareHistory(msg.from, uuid);
+      if (this.personal && this.startedAt !== null) this.shareHistory(msg.from, uuid);
       this.openFiles();
       this.syncScreen();
       this.askBoard();
@@ -2117,6 +2173,8 @@ export class Session {
     } else if (msg.t === 'chat') {
       if (this.phase !== 'in' || uuid !== this.rosterUuid || msg.period !== this.clock.period) return;
       this.chat = upsert(this.chat, msg.items);
+      this.received(msg.items);
+      this.acknowledge(msg, uuid);
       this.tidyMedia();
       this.emit();
     } else if (msg.t === 'part') {

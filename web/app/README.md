@@ -125,6 +125,17 @@ regulars can contribute missing public text and public rolls from the current
 session. Direct messages exchanged without the GM stay outside the GM archive.
 There is no permanent peer archive or guaranteed replay after all pages close.
 
+- Switching between Chat, Files and Settings keeps the unsent text, its recipient
+  and any file awaiting confirmation in this tab. Leaving the table or reloading
+  clears the draft. Changing panels never sends it.
+- During play, current pages acknowledge received chat batches. A missed batch
+  or receipt triggers a retry to the same connection with the same message IDs
+  and dice results. After five seconds the sending page shows a delay. A receipt
+  confirms the receiving page processed a packet. It says nothing about whether
+  someone read it or saved it. Older protocol 9 pages keep their existing behavior.
+- If a player sends a message or roll to the GM and no response arrives, the
+  player sees a warning after about five seconds. Check with the GM before
+  rolling again. The app never automatically repeats a roll command.
 - `/r 2d6+1` rolls for everyone (notation of `@dice-roller/rpg-dice-roller`: `4d6kh3`,
   `3d6!`, `4dF`, `(2d6+3)*2`). The page making the roll loads the library on demand.
 - `/br d20` is a blind roll: only the GM sees the result, and can reveal it. On the GM's
@@ -161,8 +172,8 @@ There is no permanent peer archive or guaranteed replay after all pages close.
 - The initial chat view renders the latest 300 entries. Earlier messages can be opened above
   them. Reveal and late joins use the full available session history. With logs off the GM
   holds that history and its attachments in memory while the page is open.
-  A congested connection pauses catch-up for that one recipient. After five seconds
-  the GM sees a warning. A disconnected or removed participant stops receiving batches.
+  A congested connection pauses catch-up for that one recipient. A disconnected
+  or removed participant stops receiving batches.
 - A failed log write keeps the pending lines in the GM tab and shows a retry action.
   Keep the tab open and restore folder access before switching workspaces or closing it.
 - Spectators read the chat and cannot write.
@@ -176,6 +187,12 @@ that session, including after reload. With logging off, chat history and attachm
 depend on open pages. The GM browser keeps a session marker in localStorage
 (`table.gm.live`). A reload can lose attachments, direct messages and unrevealed
 rolls that were only on that page.
+
+On resume the GM sees a reminder that history may be incomplete. Where available,
+`resume.lastSeen` records the previous GM heartbeat in Unix milliseconds. The
+interval up to the resume event is a possible gap. A `chat` event with
+`recovered: true` came from another seat during catch-up. Use `item.at` for
+the original time and the log line's `at` for when the GM received it.
 
 ## Screen share, the board, layout, settings
 

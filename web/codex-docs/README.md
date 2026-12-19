@@ -18,6 +18,8 @@ The GM wants implementation and technical verification first. The GM will play a
 
 ## Working across agents
 
+The GM wants the application UI in English, including on phones (U19). Keep labels, warnings and accessibility text in English even when the discussion or mockup is in Russian.
+
 1. Read the latest explicit GM instructions, then look up the relevant wish IDs and decisions. Check current code and tests for actual behavior. A mockup, a historical milestone, a proposal or a passing test by itself cannot establish current intent.
 2. Keep the two histories separate. Follow links into [Claude’s PRD](../docs/PRD.md), [question log](../docs/OPEN-QUESTIONS.md) and [development diary](../docs/DEV-PLAN.md) for original wording. Use the most recent explicit GM decision for that subject. If the evidence is ambiguous, mark the issue Open and keep unaffected work moving.
 3. When a decision changes, retain the old wish ID, mark its replacement, link the dated rationale and update affected tests. Add an ID for new wishes. Record whose proposal it is. Avoid treating an agent recommendation as GM approval.
@@ -93,3 +95,11 @@ For future entries, record the date, speaker, choice, reason, tradeoff and any d
 ## Phone check at b67a40d
 
 19 December 2026 · U17–U18, F08. Chromium with a simulated room and camera at 320×568, 360×740 and 844×390. The small layout allowed a d20 roll and opened the board viewer. At 360×740 the join button required scrolling. **Reproduced draft loss** by typing into [Chat](../app/src/ui/Chat.tsx), opening Files and returning to Chat. [Table](../app/src/ui/Table.tsx) unmounts the chat panel. Retest the draft and recipient together. Actual phones, a populated map and data savings remain unverified.
+
+## Chat recovery after 82dc963
+
+19 December 2026 · T10–T14, U17, U19. The [delivery code](../app/src/state/chatDelivery.ts) retries already filtered messages and history during play. Requests that could cause another roll stay separate. See [the operating guide](../app/README.md#chat-dice-and-the-log) for the limits of these receipts and how to interpret a possible gap in a resumed GM log.
+
+- Chromium at 390×844 with touch input kept a draft through Chat → Files → Chat. A second check kept the intended recipient and a pasted file while the recipient was disconnected. Drafts remain in memory for the current table only.
+- Two new seats met over local WebRTC. The GM joined an idle table, started play, left and rejoined. The GM log received one copy of the public roll. A DM exchanged in the absence stayed with its participants. End left the table and chat available. The [browser fixture](../app/test/isolated.jsx) connects three sessions within one Chromium page with local data channels and simulated discovery.
+- Next, test separate devices and live signalling under interruption. Remaining archive work includes local copies for permanent seats, speech intervals and scene loads. The lightweight phone interface and data saver remain proposals.

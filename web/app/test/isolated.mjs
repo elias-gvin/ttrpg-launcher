@@ -59,9 +59,12 @@ try {
     const dt = new DataTransfer();
     dt.items.add(new File(['x'], 'test.txt'));
     document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
-    window.showChat(false);
+    window.showChat(true, false);
   });
+  await page.waitForSelector('[data-chat-input]', { hidden: true });
+  await page.evaluate(() => window.showChat(false));
   await page.waitForSelector('[data-act=chat-paste-send]:disabled');
+  await page.focus('[data-chat-input]');
   await page.keyboard.press('Enter');
   assert.deepEqual(await page.evaluate(() => [window.calls, document.querySelector('[data-chat-input]').value,
     document.querySelector('[data-chat-to]').value]), [[], 'secret', 'a']);
@@ -191,8 +194,40 @@ try {
   await page.waitForFunction(() => ann.chat.at(-1)?.roll?.total > 0);
   assert.ok(await page.evaluate(() => ann.startedAt === null && bob.startedAt === null
     && ann.chat.at(-1).roll.total === bob.chat.at(-1).roll.total));
-  await page.evaluate(() => window.closeRTC());
   console.log('Two fresh invitations authenticate, chat and share one roll over local WebRTC without a GM.');
+
+  const joinGM = async startedAt => {
+    await page.evaluate(at => window.joinGM(at), startedAt);
+    await page.waitForFunction(() => window.rtcReady());
+    await page.waitForFunction(() => {
+      ann.room.onTick();
+      bob.room.onTick();
+      return ann.canAskGm && bob.canAskGm && gmPage.roster.size === 2;
+    }, { polling: 150 });
+  };
+  await joinGM();
+  assert.ok(await page.evaluate(() => gmPage.startedAt === null && !gmPage.chat.length));
+  const started = await page.evaluate(() => { gmPage.start(); return gmPage.startedAt; });
+  await page.waitForFunction(at => ann.startedAt === at && bob.startedAt === at, {}, started);
+  await page.evaluate(() => {
+    window.leaveGM();
+    ann.room.onTick();
+    bob.room.onTick();
+    ann.say({ kind: 'text', text: 'Between players' }, ann.chatPeople()[0].id);
+    bob.say({ kind: 'roll', expr: 'd20', blind: false });
+  });
+  await page.waitForFunction(() => bob.chat.some(i => i.text === 'Between players') && ann.chat.some(i => i.roll));
+  const rolled = await page.evaluate(() => ann.chat.find(i => i.roll));
+  await joinGM(started);
+  await page.waitForFunction(() => gmPage.chat.some(i => i.roll));
+  await page.evaluate(() => gmPage.end());
+  await page.waitForFunction(() => ann.startedAt === null && bob.startedAt === null);
+  assert.deepEqual(await page.evaluate(() => events.filter(e => e.type === 'chat').map(e => e.item)), [rolled]);
+  assert.ok(await page.evaluate(() => ann.say({ kind: 'text', text: 'See you next time' })));
+  await page.waitForFunction(() => bob.chat[0]?.text === 'See you next time');
+  assert.equal(await page.evaluate(() => events.at(-1).type), 'end');
+  await page.evaluate(() => window.closeRTC());
+  console.log('GM joins idle, starts, leaves and returns. Exactly one public roll recovered. End keeps idle chat open.');
 
   await page.evaluate(() => window.recordMusic());
   await page.waitForFunction(() => document.querySelector('[data-rec=music] audio')?.srcObject);

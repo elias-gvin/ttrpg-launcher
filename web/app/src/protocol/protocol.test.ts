@@ -50,6 +50,19 @@ describe('join link', () => {
 });
 
 describe('messages', () => {
+  it('only accepts receipts for a specific batch of an active session', () => {
+    const ack = { app: 'table', v: PROTOCOL, from: 'p', t: 'chatAck', receipt: 1, period: 42 };
+    expect(parse(ack)).toEqual({ ok: true, msg: ack });
+    for (const bad of [0, -1, 0.5, '1', null, undefined, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parse({ ...ack, receipt: bad }).ok).toBe(false);
+      expect(parse({ ...ack, period: bad }).ok).toBe(false);
+    }
+    const chat = { ...ack, t: 'chat', items: [{ id: 'p:1', name: 'Ann', from: 'p', at: 1, text: 'hello' }] };
+    expect(parse(chat).ok).toBe(true);
+    expect(parse({ ...chat, period: -1 }).ok).toBe(false);
+    expect(parse({ ...chat, t: 'tableChat', receipt: -1 }).ok).toBe(false);
+    expect(parse({ ...chat, period: 0, receipt: undefined }).ok).toBe(true);
+  });
   it('a say may carry a file instead of a text, a roll or a picture (N4)', () => {
     const file = { name: 'map.pdf', type: 'application/pdf', bytes: 1000 };
     expect(parse(make<SayMsg>('u1', { t: 'say', period: 0, id: 'x', file })).ok).toBe(true);

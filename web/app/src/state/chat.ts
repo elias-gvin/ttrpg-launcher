@@ -276,7 +276,9 @@ export function validItem(v: unknown): v is ChatItem {
 
 /** One line of the session log (JSON Lines). "at" is added when the line is written. */
 export type LogEvent =
-  | { type: 'start' | 'resume' | 'end'; game: string }
+  | { type: 'start' | 'end'; game: string }
+  /** Previous GM heartbeat in milliseconds. There may be a gap until this event. */
+  | { type: 'resume'; game: string; lastSeen?: number }
   | { type: 'join' | 'leave' | 'remove' | 'rename'; id: string; name: string; role?: string }
   /** The GM started (on) or stopped sharing a screen. */
   | { type: 'share'; on: boolean }
@@ -284,7 +286,7 @@ export type LogEvent =
   | { type: 'board'; on: boolean }
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
   | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
-  | { type: 'chat'; item: ChatItem }
+  | { type: 'chat'; item: ChatItem; recovered?: true }
   | { type: 'reveal'; id: string };
 
 /** Reads the chat back out of a log, so a reload of the GM's page keeps the history. */
