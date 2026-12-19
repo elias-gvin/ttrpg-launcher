@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILL, fillGrid, fitGrid, GAP, phonePlan, place, plan, type Rect } from './layout';
+import { FILL, fillGrid, fitGrid, GAP, MIN_SHARE_PART, phonePlan, place, plan, type LayoutPref, type Rect } from './layout';
 
 const fits = (n: number, W: number, H: number) => {
   const f = fitGrid(n, W, H);
@@ -56,9 +56,18 @@ describe('plan', () => {
     const p = plan('auto', true, 4, 1600, 800);
     expect(p.share!.w * p.share!.h).toBeGreaterThan(0.6 * 1600 * 800);
   });
-  it('follows a forced choice', () => {
+  it('follows a forced choice where it leaves the share at least half the stage', () => {
     expect(plan('top', true, 4, 1600, 700).mode).toBe('top');
-    expect(plan('side', true, 4, 700, 1000).mode).toBe('side');
+    expect(plan('side', true, 4, 1000, 700).mode).toBe('side');
+    expect(plan('side', true, 4, 1200, 800).mode).toBe('side');
+  });
+  it('a side strip in a stage too narrow for it goes on top, and a top strip in one too low goes to the side (2026-12-19)', () => {
+    // The measured case: a 508 px wide stage left the screen 348 px wide at the side.
+    const narrow = plan('side', true, 7, 508, 780);
+    expect(narrow.mode).toBe('top');
+    expect(narrow.share!.w).toBe(508);
+    expect(plan('side', true, 4, 700, 1000).mode).toBe('top');
+    expect(plan('top', true, 4, 1900, 420).mode).toBe('side');
   });
   it('in grid mode the share is one more tile', () => {
     const p = plan('grid', true, 3, 1200, 700);
@@ -136,6 +145,54 @@ describe('"Speaker big" (N6)', () => {
     const g = place(plan('speaker', false, 1, 800, 600), 1, 800, 600);
     expect(g.big).toBeUndefined();
     expect(g.tiles[0]).toEqual({ x: 0, y: 75, w: 800, h: 450 });
+  });
+});
+
+describe('every layout uses the space (2026-12-19, the chat dragged wide)', () => {
+  /** The largest empty band allowed along the strip's direction, beyond the one gap between strip and share. */
+  const BAND = 2 * GAP;
+  const sizes: [number, number][] = [];
+  for (let W = 500; W <= 1900; W += 100) for (let H = 400; H <= 1100; H += 100) sizes.push([W, H]);
+  const prefs: LayoutPref[] = ['auto', 'side', 'top', 'grid', 'speaker'];
+  const overlap = (a: Rect, b: Rect) => !(a.x + a.w <= b.x + 1 || b.x + b.w <= a.x + 1 || a.y + a.h <= b.y + 1 || b.y + b.h <= a.y + 1);
+
+  it('everything inside the stage, nothing overlapping, every face visible', () => {
+    let smallest = Infinity;
+    for (const [W, H] of sizes) for (let n = 1; n <= 8; n++) for (const share of [false, true]) for (const aspect of [16 / 9, FILL]) for (const pref of prefs) {
+      const p = plan(pref, share, n, W, H, aspect);
+      const k = p.speaker ? n - 1 : n;
+      const at = place(p, p.mode === 'grid' ? k + (share && !p.share ? 1 : 0) : k, W, H);
+      const all = [...(at.big ? [at.big] : []), ...(at.second ? [at.second] : []), ...at.tiles];
+      const where = `${pref} ${share ? 'share' : '-'} ${aspect ? '16:9' : 'board'} n=${n} ${W}x${H}`;
+      for (const r of all) expect(`${where} inside: ${r.x >= 0 && r.y >= 0 && r.x + r.w <= W + 1 && r.y + r.h <= H + 1}`).toBe(`${where} inside: true`);
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(`${where} overlap ${i} ${j}: ${overlap(all[i], all[j])}`).toBe(`${where} overlap ${i} ${j}: false`);
+      for (const r of at.tiles) {
+        smallest = Math.min(smallest, r.w);
+        expect(`${where} face ${r.w}x${r.h}: ${r.w >= 60 && r.h >= 33}`).toBe(`${where} face ${r.w}x${r.h}: true`);
+      }
+    }
+    expect(smallest).toBeGreaterThanOrEqual(60);
+  });
+
+  it('with a share: no empty band along the strip unless nothing could grow, and the share keeps at least half the stage', () => {
+    for (const [W, H] of sizes) for (let n = 1; n <= 8; n++) for (const aspect of [16 / 9, FILL]) for (const pref of ['auto', 'side', 'top'] as const) {
+      const p = plan(pref, true, n, W, H, aspect);
+      const s = p.share!;
+      const where = `${pref} ${aspect ? '16:9' : 'board'} n=${n} ${W}x${H} -> ${p.mode} share ${s.w}x${s.h} faces ${p.faces.w}x${p.faces.h} tile ${p.tile.cols}x${p.tile.rows} ${p.tile.w}x${p.tile.h}`;
+      const side = p.mode === 'side';
+      const band = side ? W - p.faces.w - GAP - s.w : H - p.faces.h - GAP - s.h;
+      // Could anything grow? The share at its full size across the strip, and the faces at
+      // the full size of the stage across the strip too.
+      const shareFull = side ? s.h >= H - 1 : s.w >= W - 1;
+      const t = p.tile;
+      const facesFull = side ? t.rows * t.h + GAP * (t.rows - 1) >= H - t.rows - 1 : t.cols * t.w + GAP * (t.cols - 1) >= W - t.cols - 1;
+      expect(`${where} band ${band}: ${band <= BAND || (shareFull && facesFull)}`).toBe(`${where} band ${band}: true`);
+      // At least half the stage across the strip, or the other place is no better.
+      const part = side ? s.h / H : s.w / W;
+      const other = plan(side ? 'top' : 'side', true, n, W, H, aspect);
+      const otherOk = other.mode !== p.mode && (other.mode === 'side' ? other.share!.h / H : other.share!.w / W) >= MIN_SHARE_PART;
+      if (pref !== 'auto') expect(`${where} part ${part.toFixed(2)}: ${part >= MIN_SHARE_PART - 0.002 || !otherOk}`).toBe(`${where} part ${part.toFixed(2)}: true`);
+    }
   });
 });
 

@@ -1103,6 +1103,24 @@ Claude's choices, open to change:
 
 For the GM's own eyes: the fonts on his computer, the tints on a real screen in both themes, the wording of the lock line.
 
+#### Layouts use the space when the chat is wide (2026-12-19 night)
+
+From the measuring of 2026-12-19 ("Item 1 measured", defect 4): "With the chat dragged wide the faces strip keeps its size limit and leaves empty space; 'Faces at the side' shrinks the screen to 348 px." The GM's rule for layouts (2026-12-17): "when the chat is dragged wider or the window is small, the tiles must move and shrink so that everyone stays fully visible". Reason: space the shared screen cannot use (it keeps its shape) should go to the faces, and a strip in the wrong place for the stage leaves a short, letterboxed screen.
+
+Built (ui/layout.ts, withStrip and the new chosenStrip):
+- The strip still starts at the modest size of before (side: a fifth of the width, 150 to 300 px; on top: 22 % of the height, 90 to 190 px), but then takes every pixel the shared screen cannot use along the strip's direction. So a 16:9 screen that is already as tall as the stage leaves its spare width to bigger faces (side), and one as wide as the stage leaves its spare height to them (on top). The board fills any room, so its strip stays at the modest size, as before.
+- "Faces at the side" goes on top when, at the side, the screen would get less than half the stage's height (and on top it would get at least half the width, or more room than at the side); "Faces on top" goes to the side in the same way when the stage is too low. The layout picker says so in its line: "…; on top when the space is too narrow for that" and "…; at the side when the space is too low for that".
+- Auto, Grid and Speaker big keep their rules; Auto and Speaker big get the bigger faces through the same strip.
+
+Measured again (test/_layouts.mjs, 1440×900, chat 860 px wide, stage 508×784, 7 people): "Faces at the side" with a screen was the screen at 348×196 beside 150 px faces; now faces on top at 203×114 and the screen 508×285 (the whole width). With the chat at its usual 330 px (stage 1038×784) nothing jumps: side 845×475 with 183×103 faces, top 1038×583 with 160×90 faces; 2 people side 821×461. All box checks of the script passed (everyone visible, nothing overlapping, no scroll bars).
+
+Checked: layout.test.ts gains a sweep over stage widths 500 to 1900 and heights 400 to 1100 (every 100 px), 1 to 8 people, with and without a screen or the board, every layout: everything inside the stage, nothing overlapping, every face at least 60×33 px; with a share in Auto, side and top: no empty band along the strip wider than two gaps (20 px) unless both the screen and the faces are already at the full size across the strip (then nothing could grow), and a chosen side or top keeps the screen at least half the stage unless the other place is no better. The sweep fails on the code from before (checked). Unit tests 309, test/share.mjs 23 of 23.
+
+Claude's choices, open to change:
+- The line is half the stage (MIN_SHARE_PART = 0.5), not the 60 % first suggested: at 60 % "Faces at the side" would turn into "on top" on an ordinary 1440×900 window with the chat at its usual width (the screen there gets 61 % of the height), and it would flip back and forth while the chat is dragged a little.
+- A chosen layout can be overruled by the stage's shape. The other way (always keep the choice, however small the screen gets) is one line.
+- An empty band is still allowed where nothing can grow (a very wide, low stage with few people: screen and faces both at full height).
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

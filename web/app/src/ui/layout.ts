@@ -37,8 +37,8 @@ export function fitGrid(n: number, boxW: number, boxH: number, gap = GAP, aspect
 export type LayoutPref = 'auto' | 'side' | 'top' | 'grid' | 'speaker';
 export const LAYOUTS: { id: LayoutPref; label: string; short: string; what: string }[] = [
   { id: 'auto', label: 'Auto', short: 'Auto', what: 'The shared screen in the middle, faces where they take the least room' },
-  { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it' },
-  { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it' },
+  { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it; on top when the space is too narrow for that' },
+  { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it; at the side when the space is too low for that' },
   { id: 'grid', label: 'Grid', short: 'Grid', what: 'The shared screen is one tile among the faces' },
   { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen or the board, the speaker gets a place of the same size beside it' },
 ];
@@ -76,20 +76,54 @@ function contain(boxW: number, boxH: number, aspect: number): { w: number; h: nu
   return { w: Math.floor(w), h: Math.floor(w / aspect) };
 }
 
+/**
+ * The share (or the speaker's tile) big, the faces in a strip beside it or above it.
+ * 2026-12-19, after measuring with the chat dragged wide: the strip starts at a modest
+ * size (a fifth of the width at the side, a little over a fifth of the height on top),
+ * and then takes every pixel the big picture cannot use, because the picture keeps its
+ * shape: a 16:9 screen in a wide stage leaves room at its sides, and that room now goes
+ * to bigger faces instead of an empty band. The board (FILL) uses any room, so its
+ * strip stays at the modest size.
+ */
 function withStrip(mode: 'side' | 'top', n: number, W: number, H: number, shareAspect: number): Plan {
   if (n === 0) return { mode, faces: { w: 0, h: 0 }, tile: fitGrid(0, 0, 0), share: contain(W, H, shareAspect) };
   if (mode === 'side') {
-    const room = clamp(W * 0.2, 150, 300);
+    let room = clamp(W * 0.2, 150, 300);
+    if (shareAspect > 0) room = Math.max(room, W - GAP - Math.min(W - room - GAP, H * shareAspect));
     const tile = fitGrid(n, room, H);
     // The strip takes only what its tiles use; the rest goes to the share.
     const used = tile.cols * tile.w + GAP * (tile.cols - 1);
     return { mode, faces: { w: used, h: H }, tile, share: contain(W - used - GAP, H, shareAspect) };
   }
-  const room = clamp(H * 0.22, 90, 190);
+  let room = clamp(H * 0.22, 90, 190);
+  if (shareAspect > 0) room = Math.max(room, H - GAP - Math.min(H - room - GAP, W / shareAspect));
   const tile = fitGrid(n, W, room);
   const used = tile.rows * tile.h + GAP * (tile.rows - 1);
   return { mode, faces: { w: W, h: used }, tile, share: contain(W, H - used - GAP, shareAspect) };
 }
+
+/**
+ * The least part of the stage the big picture should get in a strip layout (2026-12-19):
+ * with the faces at the side, half the stage's height; with the faces on top, half its
+ * width. Below that the strip is in the wrong place for this stage (a side strip in a
+ * narrow stage leaves a short, letterboxed screen: 348 px wide in the measuring of
+ * 2026-12-19), and the strip goes to the other place. Half and not more, so that a chosen
+ * layout holds on ordinary screens and does not flip back and forth while the chat is
+ * dragged a little.
+ */
+export const MIN_SHARE_PART = 0.5;
+export const sensible = (p: Plan, W: number, H: number): boolean =>
+  !p.share || (p.mode === 'side' ? p.share.h >= MIN_SHARE_PART * H - 1 : p.share.w >= MIN_SHARE_PART * W - 1);
+
+/** "Faces at the side" or "on top", or the other place when the chosen one is not sensible here and the other is (or shows the share larger). */
+function chosenStrip(mode: 'side' | 'top', n: number, W: number, H: number, aspect: number): Plan {
+  const p = withStrip(mode, n, W, H, aspect);
+  if (sensible(p, W, H)) return p;
+  const q = withStrip(mode === 'side' ? 'top' : 'side', n, W, H, aspect);
+  return sensible(q, W, H) || area(q) > area(p) ? q : p;
+}
+
+const area = (p: Plan) => (p.share?.w ?? 0) * (p.share?.h ?? 0);
 
 /**
  * n faces in a stage of W by H pixels. Without a share it is always the grid. With one,
@@ -105,7 +139,7 @@ export function plan(pref: LayoutPref, hasShare: boolean, n: number, W: number, 
     const count = n + (hasShare ? 1 : 0);
     return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(count, W, H) };
   }
-  if (pref === 'side' || pref === 'top') return withStrip(pref, n, W, H, shareAspect);
+  if (pref === 'side' || pref === 'top') return chosenStrip(pref, n, W, H, shareAspect);
   return bestStrip(n, W, H, shareAspect);
 }
 
@@ -141,7 +175,6 @@ function bestStrip(n: number, W: number, H: number, aspect: number): Plan {
   const side = withStrip('side', n, W, H, aspect);
   const top = withStrip('top', n, W, H, aspect);
   // By area: the same as by width for a fixed aspect, and right for FILL too.
-  const area = (p: Plan) => (p.share?.w ?? 0) * (p.share?.h ?? 0);
   return area(top) > area(side) ? top : side;
 }
 
