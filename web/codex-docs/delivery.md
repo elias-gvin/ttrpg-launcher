@@ -37,3 +37,13 @@ With the owner online, peers check for changes every 15 seconds. Only the first 
 Every transfer is checked against its SHA-256 digest. Only the last agreed version can be updated. On another device, enable personal backup with the same seat and choose Restore while a host is online. Different versions stay separate. Restore never replaces a local file. Deleting a local file or disabling sync does not erase existing replicas. This first version has no automatic merge, deletion propagation or remote cleanup. Browser storage can be evicted. Keep an independent backup.
 
 Verified with two local WebRTC peers without a GM, including byte-for-byte recovery and isolation from the host's Files. Unit tests cover conflicting versions, Save data, lost blocks and corrupted transfers.
+
+## 6. OBS rehearsal
+
+The test uses the real Recorder, Stage and Excalidraw viewer with synthetic Room events, two moving canvas feeds and four distinct audio tones. It does not open a real game or request camera, mic or desktop access.
+
+1. Run `npm run dev` from `web/app`. In a temporary OBS scene add a Browser Source at `http://127.0.0.1:5173/test/recording.html`, 1280×720. Enable **Control audio via OBS**. Disable desktop and microphone capture.
+2. Record a fresh load for 30 seconds. Expect the board with both cameras, a screen share at 10 seconds, both faces at 16 seconds and the board at 20 seconds. The optional query `?show=person` or `?show=music` isolates a source without switching scenes.
+3. Stop recording. Run `node test/verify-recording.mjs /path/to/recording.mkv` with FFmpeg installed. This checks the recorded frames and tests the mix for GM, player, music and screen tones.
+
+Verified with OBS Studio 33.0.3 Flatpak, H.264 and stereo AAC at 1280×720, 30 fps. A finalized 30.4-second MKV passed the four-source check. Hardware accelerated Browser Source failed on the headless virtual display. Software browser rendering worked in the temporary profile. The test bypasses internet signalling, hardware capture and real room acoustics. A full-length group session remains on the [playtest checklist](playtest.ru.md).
