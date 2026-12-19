@@ -2,7 +2,7 @@
 
 [Guide](README.md) · [Product terms](glossary.md) · [Review evidence](review-0aabb43.md)
 
-Starting point at `0aabb43`, updated through the table and session pass at `b67a40d`. See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The stack is independent of which wishes are active.
+Starting point at `0aabb43`, with [implementation notes through `e015665`](delivery.md). See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The [VDO.Ninja comparison](media.ru.md) covers the current media paths and proposed changes.
 
 ## What runs today
 
@@ -19,7 +19,7 @@ Starting point at `0aabb43`, updated through the table and session pass at `b67a
 | Chat and dice | [Audience projection](../app/src/state/chat.ts), [dice-roller 5.5](../app/src/state/dice.ts) | Reuse established notation. The GM normally routes chat. Regulars exchange messages and locally rolled public dice during an outage. A session ID scopes replay. Display starts at 300 items. |
 | Visuals | [Excalidraw 0.18](../app/src/ui/Board.tsx), [scene transport](../app/src/state/board.ts), [layout](../app/src/ui/layout.ts) | Existing pan, zoom, drawing and undo avoid maintaining an editor. Earlier alternatives and reasons are in [PRD §7.3](../docs/PRD.md#L508). |
 | Audio | [Capture](../app/src/rtc/media.ts), [music](../app/src/rtc/music.ts), [voice detection](../app/src/rtc/voices.ts) | Separate mic, music and display sources. Tab capture depends on browser support and permission. Optional routed input supports existing players. |
-| Output | [Recorder](../app/src/ui/Recorder.tsx), OBS Browser Source | All, faces, screen including board, person or sound. Check actual audio routing before mixing. The first implementation pass after this snapshot adds Music only. |
+| Output | [Recorder](../app/src/ui/Recorder.tsx), OBS Browser Source | All, faces, screen including board, person, sound or music. Check actual audio routing before mixing. Current recording quality policy applies to all links in a game. |
 | Quality and testing | [Quality logic](../app/src/rtc/quality.ts), Vitest 3, Puppeteer Core 26 and Chromium | Unit tests isolate behavior. Browser scripts exercise pages. [Test instructions](../app/README.md#checks) and [manual playback](playtest.ru.md) cover different evidence. |
 | Desktop | [Python 3.11+ and setuptools](../../launcher/pyproject.toml), TOML, [Nix](../../flake.nix), native apps | Optional Linux launcher, no Python runtime dependencies declared. Keep private presets outside tracked examples. |
 
@@ -34,6 +34,28 @@ Starting point at `0aabb43`, updated through the table and session pass at `b67a
 | Phone participation | [Player layout](../app/src/ui/Table.tsx) and [stage](../app/src/ui/layout.ts) respond to the viewport. Keep [transfer settings](decentralization.md#phone-controls) independent of rotation. | Test real touch input, video subscriptions, received bytes, low space and interrupted transfers on iOS and Android. |
 | Recording | OBS links, event timestamps and optional [local MediaRecorder capture](../app/src/state/capture.ts) with direct collection. [Automatic editing is out of scope](decisions.md#recording-scope). | Long sessions, quality per link, clock drift and transfer on slow networks. |
 | Compatibility | Version app, wire protocol and storage independently. Guard newer formats and explain incompatible peers. | Supported version ranges and migration tests. |
+| Media | GM chooses call versus OBS priority with proportional reduction by default. Keep P2P as the default transport. | Per-link options, bandwidth estimation, metrics and safe live transitions. See [media analysis](media.ru.md). |
+| Board | Correct the missing player grid and allow limited collaborative edits as an experiment. | Synchronize grid state even without element changes. Define author permissions, scene changes and reconnect behavior for annotations. |
+
+## Feature flags
+
+**GM request E06.** Gate SFU, limited board editing and other risky functionality separately. The following is the proposed rollout policy for TTRPG.Ninja. These names are design references. There is no new configuration to set in `e015665`.
+
+| Proposed flag | Initial availability | Risk and boundary when disabled |
+| --- | --- | --- |
+| `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
+| `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
+| `peerSync` | Preserve existing availability | Storage, trusted copies and background traffic. Stop replica exchange. Local files, manual Send a copy and existing stored data survive. Both user opt-ins still default off. |
+| `distributedRecording` | Preserve existing availability | CPU, consent, storage and transfer costs. No new requests, capture or automatic clip uploads. Keep previous clips recoverable, OBS links and event logging independent. |
+| `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Save data. |
+| `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. Existing Best / Same as the call behavior remains until explicitly migrated. |
+
+**Codex proposal.** Centralize availability in one deployment configuration without a flag service. Keep configuration free of secrets. Decide build-time versus runtime loading during implementation. Preserve the behavior of deployed features when the new configuration is absent. New risky capabilities start unavailable. This avoids silently removing working backup or recording paths.
+
+1. **Availability** controls entry points, loading, background work and protocol handlers. Hide unavailable controls, avoid starting workers, timers, storage writes and network requests for that feature, and load optional code on demand where practical.
+2. **Policy and consent** still apply when available. The GM may allow annotations or select a route. Each participant retains their local limits, replica choices and recording consent. A URL parameter or a peer message cannot enable a disabled feature or grant privileges.
+3. **Mixed versions and rollback** need explicit checks. Exercise both flag states, one peer without support, reconnect and re-enable with existing data. Verify graceful fallback and no unexpected traffic. For active writers, define a safe finish or recovery path before supporting runtime changes. Disabling a flag must never delete files or recordings.
+4. **Retirement** follows evidence of stability. Remove obsolete rollout flags and keep meaningful user choices. Avoid a toggle for every routine change or a general plugin system.
 
 ## Alternatives and engineering preferences
 

@@ -34,6 +34,7 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | Idempotency | Reopening a running table should find the same session. Retrying delivery of a roll should return the same result. A deliberate second roll is a new action. |
 | Nothing to guess | Show the audience before sending, ownership before editing and recovery options when a save fails. A disabled action should explain what it needs. |
 | Simplicity with room to grow | Start with the smallest behavior that works through join, play, disconnect and return. Every optional feature adds combinations to test. |
+| Keep risky features optional | The GM wants [feature flags](technology.md#feature-flags) so a group can continue basic play without experimental infrastructure or editing paths. Availability, permission and personal consent are separate decisions. |
 
 ### When a possibility becomes a requirement
 
@@ -60,6 +61,7 @@ These applications synthesize the [original principles](../docs/PRD.md#L84) and 
 4. **Preserve the intended audience.** A missing recipient must never turn a direct draft into a public message. Unpublished board content stays on the GM’s machine.
 5. **Preserve the meaning of an action across retries.** Keep one result for one roll and one entry for one message. Distinguish an interruption, a return and a deliberate End.
 6. **Prefer recoverable mistakes.** Keep both conflicting documents. Offer export when storage fails. Warn about gaps instead of displaying a false success.
+7. **Check the receiving end.** Compare a published map with the player’s view and the recording. Compare the requested bitrate with real traffic. Explain expected differences such as personal volume, free navigation or restricted audiences.
 
 ## Constraints no design can remove
 

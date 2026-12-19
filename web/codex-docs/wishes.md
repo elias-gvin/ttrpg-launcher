@@ -26,7 +26,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q14](../docs/OPEN-QUESTIONS.md#L23) | Replaced | Plain modules vs bundler settled in the implementation with Vite, React and TypeScript. See Engineering. |
 | [Q15](../docs/OPEN-QUESTIONS.md#L24) | Open | Static hosting without a server to operate. Provider and domain undecided. |
 | [Q16](../docs/OPEN-QUESTIONS.md#L25) | Keep | Game art in files and published scenes. A separate public art host adds setup. |
-| [Q17](../docs/OPEN-QUESTIONS.md#L26) | Later | Player drawing could help collaboration. GM editing and player viewing suffice today. |
+| [Q17](../docs/OPEN-QUESTIONS.md#L26) | Keep | GM now wants limited simultaneous drawing behind a flag. Keep full scene collaboration deferred. See G21. |
 | [Q18](../docs/OPEN-QUESTIONS.md#L27) | Keep | Edit your own notes in the app and externally. Preserve portable documents. |
 | [Q19](../docs/OPEN-QUESTIONS.md#L28) | Later | Obsidian panel for campaign research. Ordinary Markdown covers the basic need. |
 | [Q20](../docs/OPEN-QUESTIONS.md#L29) | Open | Obsidian syntax, wiki links, embeds and live editing need real note examples before choosing a renderer. |
@@ -50,7 +50,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q38](../docs/OPEN-QUESTIONS.md#L57) | Out | Claude’s internal-player-only simplification would drop the GM’s existing streaming sources. |
 | [Q39](../docs/OPEN-QUESTIONS.md#L58) | Keep | Avoid session copies. Duplicate a game file deliberately for a variant. |
 | [Q40](../docs/OPEN-QUESTIONS.md#L59) | Replaced | Claude suggested rolls follow To. GM chose two explicit commands independent of message recipients. |
-| [Q41](../docs/OPEN-QUESTIONS.md#L60) | Open | Locked elements and per-board drawing rights only matter if players can edit. |
+| [Q41](../docs/OPEN-QUESTIONS.md#L60) | Open | With G21, decide who may annotate, what survives a scene change and how GM control works. A separate layer is a proposal. |
 | [Q42](../docs/OPEN-QUESTIONS.md#L61) | Replaced | Always showing a sheet to GM conflicts with seat ownership. Share an independent copy deliberately. |
 | [Q43](../docs/OPEN-QUESTIONS.md#L62) | Later | Player pop-outs and per-player chat restrictions can wait. Friends need little moderation. |
 | [Q44](../docs/OPEN-QUESTIONS.md#L63) | Keep | Record useful events now when enabled. External replay can be built later. |
@@ -61,7 +61,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q49](../docs/OPEN-QUESTIONS.md#L76) | Keep | Choose Board, Share or Nothing together. The final placement of every picker remains flexible. |
 | [Q50](../docs/OPEN-QUESTIONS.md#L77) | Keep | Elapsed session timer starts with actual play, even if the group gathered earlier. |
 | [Q51](../docs/OPEN-QUESTIONS.md#L78) | Keep | One Away mode, with a bell to bring people back. Break length is negotiated by voice. |
-| [Q52](../docs/OPEN-QUESTIONS.md#L82) | Open | Keep the GM’s quality reading reminder. Compare observed call and recording quality before adding controls. |
+| [Q52](../docs/OPEN-QUESTIONS.md#L82) | Open | [VDO.Ninja comparison](media.ru.md) recorded. M02 settles the default priority. Actual live and recorded quality still need measurement. |
 | [Q53](../docs/OPEN-QUESTIONS.md#L98) | Keep | GM files may include audio alongside notes, boards and images. Open tracks in the preferred player where possible. |
 | [Q54](../docs/OPEN-QUESTIONS.md#L99) | Later | Community voice or LLM extensions, including group reverb. Actual uses should justify the extension mechanism. |
 | [Q55](../docs/OPEN-QUESTIONS.md#L103) | Keep | Concern about inconsistent moving parts. Test each addition against the same ownership and interaction rules. |
@@ -74,7 +74,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q62](../docs/OPEN-QUESTIONS.md#L131) | Keep | Use Excalidraw for both illustrations and sketches. Past Draw.io workarounds do not prescribe interaction. |
 | [Q63](../docs/OPEN-QUESTIONS.md#L132) | Replaced | Parsing track names gave way to optional MPRIS metadata in Q75. Avoid provider-specific integrations. |
 | [Q64](../docs/OPEN-QUESTIONS.md#L149) | Keep | GM may create a custom theme or enforce a standard or custom one. Disable the player selector visibly while enforced. |
-| [Q65](../docs/OPEN-QUESTIONS.md#L151) | Keep | Separate GM camera, participant, visual and audio sources for editing. Music isolation remains a gap. |
+| [Q65](../docs/OPEN-QUESTIONS.md#L151) | Keep | Separate GM camera, participant, visual and audio sources for editing. [Music only](../app/README.md#who-is-let-in) isolates music. G18 covers monitoring. |
 | [Q66](../docs/OPEN-QUESTIONS.md#L152) | Replaced | Full player UI including chat in OBS → composed media or individual streams. Spectator links provide public chat. |
 | [Q67](../docs/OPEN-QUESTIONS.md#L153) | Replaced | Recent-image picker and a separate image mode → place art on the board. Revisit only if needed. |
 | [Q68](../docs/OPEN-QUESTIONS.md#L154) | Keep | Clickable links, expandable pictures, GIFs and small files reduce trips to another messenger. |
@@ -87,7 +87,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q75](../docs/OPEN-QUESTIONS.md#L188) | Keep | External music input with optional MPRIS metadata and a browser tab path. Browser-only use must remain practical. |
 | [Q76](../docs/OPEN-QUESTIONS.md#L210) | Keep | Game owns preparation and settings. Session marks one sitting for history, timer and logs. |
 | [Q77](../docs/OPEN-QUESTIONS.md#L224) | Replaced | Keep separate personal file lists and owner editing. GM-hosted storage and privileged browsing give way to local files and explicit copies. |
-| [Q78](../docs/OPEN-QUESTIONS.md#L243) | Replaced | Keep internal boundaries. Mandatory module toggles and a third-party plugin API are outside current scope. |
+| [Q78](../docs/OPEN-QUESTIONS.md#L243) | Replaced | Keep internal boundaries. Mandatory module toggles and a third-party plugin API are outside current scope. E06 adds deployment flags for risky features. |
 
 ## Playing and preparing a game
 
@@ -127,9 +127,9 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | U11 | Keep | Speaker big tolerates pauses, holds the last speaker in silence and gives the visual equal space. Judge with two and three or more people. Exact timing is a trial. | [Speaker](../docs/DEV-PLAN.md#L867) |
 | U12 | Keep | Centered Report a problem form with a letter the user can send. Other GMs and players need a way to report bugs. | [Feedback](../docs/DEV-PLAN.md#L983) |
 | U13 | Keep | Show only a few recent files then expand. Offer easy folder access where supported. Respect the newer ownership boundary. | [File UX](../docs/DEV-PLAN.md#L621) |
-| U14 | Open | Important GM preference for consistent VDO.Ninja-style link options across **all** links, including independent recording qualities. Decide which settings travel with a link and which remain live game policy before changing URLs. | [Explicit request](../docs/DEV-PLAN.md#L650) |
+| U14 | Keep | Apply one model to all invitations and OBS sources, including per-link quality. Which fields travel with the link, how old URLs behave and whether live changes require a separate action are open. | [Explicit request](../docs/DEV-PLAN.md#L650) · [Proposal](media.ru.md) |
 | U15 | Keep | Verify real bitrate, resolution, microphone response and layouts. A stored setting is insufficient evidence. Include Best versus Same as the call. | [Measurements](../docs/DEV-PLAN.md#L679) |
-| U16 | Out | A master slider for all voices and individual player quality overrides were cut to avoid duplicate controls. Revisit only with a real mixing or bandwidth issue. | [Cuts](../docs/V1-SCOPE.md#L22) |
+| U16 | Out | A master slider for all voices and duplicate quality settings per player were cut. Save data and M03 address actual local bandwidth needs separately. | [Cuts](../docs/V1-SCOPE.md#L22) |
 | U17 | Keep | Simplified phone view for players. Prioritize the table, chat and audio. Allow play without a permanent participant grid or camera video. Account for screen space, bandwidth and storage. Keep GM hosting on desktop. | [Mobile player view](decisions.md#mobile-player-view) |
 | U18 | Keep | One **Save data** switch on the phone to cut optional traffic. The GM clarified the intended setting was data usage. Keep file sync independently opt-in. The exact streams and defaults are proposals. | [Phone controls](decentralization.md#phone-controls) |
 | U19 | Keep | Keep the application interface in English on all devices, including new warnings and mobile controls. Russian discussion and playtest notes can stay in Russian. | [Working across agents](README.md#working-across-agents) |
@@ -194,3 +194,27 @@ The [launcher decisions](../../launcher/docs/PRD.md#L511) have their own scope. 
 | E03 | Keep | Limit what downloaded packages can execute during installation. Keep updates deliberate and verify fresh builds. | [Dependency notes](../app/DEPENDENCIES.md) |
 | E04 | Keep | Keep common interactions fast on constrained connections. Prioritize live conversation over catch-up and surface stalled transfers. | [Implementation notes](README.md#implementation-checkpoint) |
 | E05 | Keep | Favor small, readable components that can be extended independently. Preserve a clear, attractive interface with little to learn. Evaluate new controls through actual tasks. | [Principles](principles.md) |
+
+## Feedback after the seven tasks
+
+19 December 2026 · [GM feedback and rationale](feedback-2026-12-19.ru.md) · [Technical comparison with VDO.Ninja](media.ru.md) · [Baseline implementation](delivery.md)
+
+This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requested outcome. Names of controls, engineering details and release order in the linked proposals remain open unless the GM chose them explicitly.
+
+| ID | Status | Wish or finding | Reason and boundary |
+| --- | --- | --- | --- |
+| G17 | Keep | Name the web app **TTRPG.Ninja**. GM owns the GitHub rename. | The product now covers play itself. Domain and hosting remain open. |
+| F11 | Keep | Move file exchange, folder access and sync into their own settings section for GM and players. Link there from Files. | Remove duplicate file browsing under People. Keep failures visible at the table and retain explicit copy and storage choices. |
+| U20 | Open | Review People, Players and Seats against the glossary. | Membership persists between visits. Guests and spectators have no permanent seats. |
+| U21 | Keep | Configurable feedback destinations and screenshot attachments. Leave real addresses empty. | A copied report needs a clear destination. People should control which images leave their device. |
+| G18 | Keep | Let the GM hear the outgoing music from a browser tab, accepting possible echo. | Check the level sent to everyone independently of the source tab and listener volumes. |
+| G19 | Keep | Consistent board open and save actions starting in the GM’s game folder. | Avoid extra dialogs and folder hunting. Protect the current drawing and original scene file. |
+| G20 | Keep | Fix the GM’s grid missing for players. | A shared tactical map needs the same reference points after edits, joins and reconnects. |
+| U22 | Keep | Compare what GM, players, guests, spectators and OBS actually see and hear. | Separate defects from intentional audience, layout, follow, volume and data-saving differences. Audit pending. |
+| G21 | Keep | Limited simultaneous board editing under `boardAnnotations`. | GM wants small changes if practical. Codex suggests own annotations, with GM control of the base scene. Full co-editing stays deferred. |
+| M01 | Keep | Explain and verify Best / Same as the call during recording. | The active game-wide switch contradicts the Call quality hint. Test a saved OBS file during live changes. |
+| M02 | Keep | GM chooses video priority between call and OBS. Default to proportional reduction when upload is insufficient. | GM selected D with C as the default. Preserve participant resource limits. |
+| M03 | Open | Codex proposes separate capture, send, receive, OBS link and local recording controls, with simple presets. | Receiver demand, available upload, mobile limits and recording quality can differ. |
+| M04 | Open | Codex proposes actual media statistics and prioritizing speech and live events over background transfer. | Observe congestion before tuning quality. Keep diagnostics optional and avoid exposing invitations. |
+| M05 | Keep | Implement optional SFU support in an upcoming step under `sfu`. Keep ordinary P2P play available. | Reduce upload for multiple viewers. Meshcast is acceptable to evaluate. Allow for a future home server or rented host. No provider commitment. |
+| E06 | Keep | Gate risky experiments separately. Preserve core play, existing data and explicit consent. | The GM requested SFU, annotations and other risky capabilities. See [proposed flag list](technology.md#feature-flags) for scope and defaults. |

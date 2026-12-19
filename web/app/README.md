@@ -1,9 +1,9 @@
-# TTRPG web table: the app
+# TTRPG.Ninja · web app
 
-What it should do and why: `../docs/PRD.md`, `../docs/V1-SCOPE.md`. Build order:
-`../docs/DEV-PLAN.md`. This folder currently holds milestones **M1: join and call**, **M2: games, links,
-storage folder, GM controls**, **M3: chat, dice and the session log** and **M4: screen share,
-layout and the settings panel**.
+See the [current handoff](../codex-docs/README.md) for recent decisions and
+[delivery notes](../codex-docs/delivery.md) for verification and known limits.
+The [original requirements](../docs/PRD.md), [v1 scope](../docs/V1-SCOPE.md) and
+[development diary](../docs/DEV-PLAN.md) preserve earlier milestones.
 
 ## Run it
 
@@ -48,18 +48,18 @@ Ways in, besides the GM's own page:
 
 - **Player link** carries a single seat’s ID, key and signed invitation.
 - **Guest player link**: one per game, shared. Guests are shown as "Name (Guest)".
-- **Spectator link**: one per game, shared. Spectators send nothing; players see how
-  many there are, and the spectator's page says that it only watches.
-- **Recording links (OBS)**: made in Game settings → "Recording (OBS)" from a few
+- **Spectator link** is shared. Spectators appear on the list and may send text to
+  spectators or to spectators and the GM. They publish no camera or microphone.
+- **Recording links (OBS)** are made in Game settings → Streaming and recording from a few
   choices (what it shows, names on tiles, sound), all with one shared key of their own
   (guest link `rec`). Underneath they are spectator links plus `rec=1` and the choices.
   The page (`src/ui/Recorder.tsx`) has no join screen and no buttons, joins by itself,
   and after "End session" waits for the next one. The GM's page knows it by its key and
   marks it `rec: true` on the roster: nobody shows it or counts it as a spectator, it gets
-  no chat, and every sending page gives it the recording quality. It fetches only what
-  its choices show or play (`recWant` in `src/protocol/link.ts`, the Room option `want`):
-  "sound only" asks nobody for video, "one person" only that person, so a sender sends
-  (and caps) video only where it is shown. A failed join is tried again after 5, 10, 20,
+  no chat, and every sending page applies the game's recording quality. The source
+  choices determine its subscriptions via `recWant` in `src/protocol/link.ts` (Room option `want`).
+  Sound only requests no camera video. One person requests that participant's camera
+  and microphone for playback or speaker detection. A failed join is retried after 5, 10, 20,
   40, then every 60 seconds.
   The Board or shared screen and Faces presets are silent. Use Sound only for the full mix,
   or combine per-person sources with Music only for separate audio. The latter excludes
@@ -233,6 +233,9 @@ Excalidraw; one over 3.2 MB, or not PNG/JPEG/WebP/GIF, is not sent, nor are web 
 and a board too large to send is not counted as sent (the GM's board says each of these).
 Elements are checked one by one: one that is not taken is dropped alone. The log gets `board` lines for on and off.
 
+**Known difference in `e015665`.** The GM's grid settings do not travel with the
+scene. Check the map on a player page and the OBS output before relying on grid lines.
+
 `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
 fits, and with a share the share in the middle and the faces in a strip at the side or
 on top, whichever leaves the share larger. Settings can force "side", "top" or "grid".
@@ -273,8 +276,17 @@ too. Every sending page caps what it sends **per viewer** (`src/rtc/quality.ts` 
 numbers): the SDK's own bitrate option applies one value to every viewer, so `room.ts`
 sets `maxBitrate` and `maxFramerate` on each connection's video sender itself, found
 through `sdk.connections`, every two seconds (so new connections get theirs) and only
-where the value differs. Auto shares about 2500 kbps by the number of viewers. The shared
-screen has its own caps. Connections to recording pages always get 2500 kbps.
+where the value differs. Auto divides 2500 kbps by the number of counted connections
+and limits each camera copy to 250–800 kbps. Screen shares have separate caps.
+
+**Best / Same as the call** under Record everything applies to **all OBS links for the
+game**, including separate streams already connected. Best is the default. It caps each
+recording video sender at 2500 kbps and 30 fps and excludes those connections from Auto.
+Same as the call applies the call limits and counts recording connections in Auto.
+Changing it updates live video caps without replacing URLs or commanding OBS to stop.
+It leaves previously recorded footage, audio settings, board data and local recording
+settings alone. Actual quality depends on the device and network. See the
+[comparison and proposed changes](../codex-docs/media.ru.md).
 
 Microphone sensitivity "set by hand" runs the microphone through a small audio worklet
 (`src/rtc/gate-worklet.js`) that passes sound only above the threshold; on "Auto" the

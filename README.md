@@ -5,7 +5,7 @@ Tools for running online tabletop RPG sessions. Two projects live side by side:
 | Folder | What it is | Status |
 |---|---|---|
 | [launcher/](launcher/) | **RPG Session Launcher.** A command-line tool that starts a game's applications and pages (OBS, Chromium, Discord, VDO.Ninja links) and hands out player invitations. | MVP built, not yet used in a real session |
-| [web/](web/) | **TTRPG Web Table.** A static web app on top of VDO.Ninja: a GM console and a player page with a shared board, dice and music. | Working implementation |
+| [web/](web/) | **TTRPG.Ninja** uses the VDO.Ninja SDK for a browser table with a shared board, dice, music and OBS outputs. | Working implementation |
 
 The two can be used together (the launcher opens the web tool's GM console)
 or apart.

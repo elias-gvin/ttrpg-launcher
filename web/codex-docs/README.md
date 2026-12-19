@@ -1,4 +1,4 @@
-# TTRPG Web Table · GM and Codex design notes
+# TTRPG.Ninja · GM and Codex design notes
 
 **[Second review at 0aabb43](review-0aabb43.md)** · Reproduced board data loss, OBS audio routing, direct messages, long sessions and a delivery order for the revised design.
 
@@ -6,7 +6,16 @@
 
 ## Current handoff
 
-[Seven implementation tasks and verification notes](delivery.md)
+The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rename. The launcher remains a separate tool. Older documents and the running UI may still use earlier names.
+
+| 19 December 2026 | Read here |
+| --- | --- |
+| Delivered through `e015665` | [Seven implementation tasks, verification and limits](delivery.md) |
+| Feedback after trying that build | [GM observations, decisions, reasons and Codex proposals in Russian](feedback-2026-12-19.ru.md) |
+| What the quality switch does and how VDO.Ninja compares | [Links, bandwidth, recording and optional SFU in Russian](media.ru.md) |
+| What should be available on a deployment | [Feature flags and proposed defaults](technology.md#feature-flags) |
+
+This feedback round updates documentation only. The GM has yet to select the next implementation package. For work after the seven tasks, consult the [new wish IDs](wishes.md#feedback-after-the-seven-tasks) and [current decisions](decisions.md#media-and-experiments) before using earlier status notes.
 
 The GM wants implementation and technical verification first. The GM will play afterwards using the [Russian checklist](playtest.ru.md). The earlier proposal to play a real game before continuing development is superseded. No game is required to proceed. Preserve the existing board concept.
 
@@ -33,7 +42,7 @@ The GM wants the application UI in English, including on phones (U19). Keep labe
 
 **[Playing on a phone](decisions.md#mobile-player-view).** The GM wants a simpler player interface, a data saver switch and sync choices that respect screen size, traffic and local space. The current responsive layout is a starting point. Hosting a game from a phone is outside this scope.
 
-**[Recording scope](decisions.md#recording-scope).** Support OBS and portable session logs. Capturing original tracks on each device and collecting them via P2P is a future possibility. Automatic video editing is outside the project, including its long-term roadmap.
+**[Recording scope](decisions.md#recording-scope).** Support OBS and portable session logs. A first version of [device recording and optional P2P collection](delivery.md#7-distributed-recording) is available for testing. Automatic video editing is outside the project, including its long-term roadmap.
 
 **How much of the evening can continue if the GM’s computer disappears?** Our working direction is for players to keep their own work, communicate with connected peers and recover the same table when the GM returns. The GM still controls the campaign.
 

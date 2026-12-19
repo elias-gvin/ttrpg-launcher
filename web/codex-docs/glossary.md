@@ -52,6 +52,8 @@ These arrows describe relationships. In particular, the GM workspace does not ne
 | Me in this game | Seat-specific name, avatar and materials. The same browser may be used for several games. |
 | Game policy | Shared settings including links, call quality, logging and optional enforced theme. A theme override should leave the personal preference intact. |
 | Workspace settings | GM-wide choices such as the active folder. Together with device, Me in this game and game policy these form the four settings scopes. |
+| Deployment / feature flag | One published build or installation / availability of an optional capability there. A flag sits outside the four user settings scopes. See [proposed rollout rules](technology.md#feature-flags). |
+| Link options | Initial choices for a particular visit or output. They cannot grant permissions. Per-link video quality is proposed under U14. |
 | Resume / Start fresh | Continue the same session and time line / create a new session boundary. Reloading a page alone means neither. |
 
 ## Content and storage
@@ -78,12 +80,17 @@ These arrows describe relationships. In particular, the GM workspace does not ne
 | Event / divider | A time-stamped action or state change / a visible Start or End marker in continuing chat. |
 | Stage / layout | Central visual area / personal arrangement of faces and the visual. Speaker big is one such arrangement. |
 | Board / scene / viewport | Shared Excalidraw surface / drawing and assets / the area someone is looking at. Panning away from a secret does not hide it. |
+| Grid / snapping / annotation | Visible reference lines on the shared drawing / local alignment aid / proposed limited player mark on a published scene. |
 | Follow / Back to GM | Track the GM viewport / resume after personal exploration. Recorder follows the GM automatically. |
 | Screen share | A captured tab, window or display. Distinct from native board rendering and tab audio for music. |
 | Stream / track / mix | A live media source / a video or audio component / audio combined for a listener or output. A source URL does not itself write a file. |
 | OBS scene / recording | Composition of OBS sources / saved audio and video. An OBS scene is unrelated to an Excalidraw scene. |
 | Speaking interval / speaker highlight | A time range tied to a voice / live visual feedback. Simultaneous speech matters even when one face stays large. |
-| Distributed recording | Future capture on participants’ own devices, followed by collection and alignment. Separate from ordinary file replication. |
+| Publisher / subscriber | A device sending a source / a device requesting it. One participant can do both, with a different budget in each direction. |
+| Capture / bitrate cap / measured bitrate | Media obtained from a device / upper bound requested of a sender / observed bits per second. An output link cannot guarantee resolution or throughput. |
+| Mesh / TURN / SFU | Peer connections between participants / relay for a peer connection / Selective Forwarding Unit that distributes a publication to multiple receivers. [SFU support is planned](media.ru.md). |
+| Monitoring | Local playback of the outgoing signal. Each listener still has independent volume and network conditions. |
+| Distributed recording | Consensual capture on participants’ own devices with optional collection of clips. Independent of OBS and ordinary file replication. Editing and alignment belong to external tools. |
 | Launcher preset / quality preset | Desktop app and page setup / choices about media quality. Neither is a session’s own settings folder. |
 
 ## Access at a glance

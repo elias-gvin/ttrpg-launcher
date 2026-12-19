@@ -4,6 +4,22 @@
 
 **Reading rule.** A past GM decision is a constraint to carry forward until the GM changes it. A design suggestion can be popular and still need a decision. A behavior observed in code tells us what happens today, not what the GM wants forever.
 
+## Media and experiments
+
+19 December 2026 · after [the seven tasks](delivery.md) · [GM feedback and reasons](feedback-2026-12-19.ru.md) · [New wish IDs](wishes.md#feedback-after-the-seven-tasks)
+
+| GM choice | Scope and rationale |
+| --- | --- |
+| G17 · TTRPG.Ninja | The web product covers the game itself. The GM will rename the GitHub repository. No domain or hosting decision follows from the name. |
+| M02 · D with C as default | The GM can choose which video to favor under limited upload, the call or OBS. By default reduce requested rates proportionally. Keep device limits effective. See the [examples and open choices](media.ru.md). |
+| M05 · Optional SFU | Implement an optional server distribution path in an upcoming step. Keep normal P2P play independent of it. Meshcast is an acceptable first candidate given the GM’s trust in VDO.Ninja. Preserve a path to a home server or rented host. Avoid adding unrelated hosted dependencies. |
+| G21 · Limited simultaneous board editing | Small player contributions are enough. Keep GM control over the scene. The proposed annotation layer, tools, author rules and persistence still need design. |
+| E06 · Independent feature flags | Gate SFU, collaborative board changes and other risky functionality. See [the flag proposal](technology.md#feature-flags) for availability versus consent and how to preserve working defaults. This is separate from the earlier plugin discussion. |
+
+**Further GM requests.** Separate file exchange and storage settings from People, link there from Files, allow reports with screenshots and configurable destinations, offer tab music monitoring, simplify board open and save, and investigate differences between GM, player and recorder views starting with the grid. The [dated feedback](feedback-2026-12-19.ru.md) distinguishes each request from the proposed UI and tests.
+
+**Open choices.** Final labels for people and seats, precedence of link and live settings, supported media routes, flag configuration, annotation rights and delivery order. The GM asked to capture the discussion before choosing the next work. This entry records intent only.
+
 ## Minimum for the GM’s games
 
 **GM clarification.** The point of the table is to run and record a game without repeatedly switching tools or coordinating them by hand. Alongside the call, the minimum includes chat, dice, music, a way to show visual material and reliable video recording through OBS. The GM wants a board. Either a board or screen sharing can cover the minimum visual requirement. Whether screen sharing also earns a permanent place remains open.
@@ -18,7 +34,7 @@ The ability to watch a recording later is critical. Preserve separate OBS output
 
 For music, sharing audio from a browser tab is a candidate for the standard setup. Verify it on supported browsers. A routed input and desktop player controls can still be convenient for the GM. For recording, keep OBS support for the GM’s games. Whether every group needs a built-in way to record without OBS remains open.
 
-**Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](../app/README.md#L48) already implement the link workflow. Confirm which recording paths matter before expanding scope.
+**Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](../app/README.md#who-is-let-in) already implement the link workflow. See [recording scope](#recording-scope) for the first browser implementation.
 
 ## Mobile player view
 
