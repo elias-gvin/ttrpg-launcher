@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import { features } from '../config';
+import { videoRequest } from '../rtc/quality';
+import { loadPrefs, savePrefs, type Prefs } from '../state/prefs';
+import type { Session } from '../state/session';
+
+export function MediaSettings({ session, watch }: { session: Session | null; watch?: boolean }) {
+  const [prefs, set] = useState(loadPrefs);
+  const save = (p: Partial<Prefs>) => set(savePrefs(p));
+  return <details className="file-options">
+    <summary>Video on this device</summary>
+    {!watch && <label>Camera target
+      <select value={prefs.cameraHeight ?? 720} onChange={e => save({cameraHeight:Number(e.target.value) as Prefs['cameraHeight']})}>
+        {[360,720,1080].map(h => <option value={h} key={h}>{h}p</option>)}
+      </select>
+    </label>}
+    {(['sendLimit','receiveLimit'] as const).map(key => watch && key === 'sendLimit' ? null :
+      <label key={key}>{key === 'sendLimit' ? 'Send per connection' : 'Receive per connection'}
+        <select value={prefs[key] ?? ''} onChange={e => save({[key]:e.target.value || undefined})}>
+          <option value="">No extra limit</option>
+          <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
+        </select>
+      </label>)}
+    <small>Camera changes apply when reopened. Connection limits apply next join. Save data still takes priority.</small>
+    {!watch && features.distributedRecording && <>
+      <label>Local video per source
+        <select value={prefs.clipRate ?? 950} onChange={e => save({clipRate:Number(e.target.value) as Prefs['clipRate']})}>
+          {[500,950,2000].map(n => <option key={n} value={n}>{n} kbps</option>)}
+        </select>
+      </label>
+      <small>Starts with your next local recording. Higher rates need more space and transfer time.</small>
+    </>}
+    {session?.saveData && <small>Save data is on.</small>}
+  </details>;
+}
+
+export function ActiveRecordings({session}: {session: Session}) {
+  const [, update] = useState(0);
+  useEffect(() => features.liveStreamReconfiguration ? session.subscribe(() => update(n => n + 1)) : undefined, [session]);
+  if (!features.liveStreamReconfiguration) return null;
+  return <>{[...session.roster.values()].filter(e => e.rec).map(e =>
+    <form className="row" key={e.id} onSubmit={event => {
+      event.preventDefault();
+      const value = new FormData(event.currentTarget).get('quality');
+      if (window.confirm('Change live video for OBS ' + e.id + '? This can affect the recording immediately.'))
+        session.updateRecordingSource(e.id, videoRequest(value));
+    }}>
+      <label>OBS · {e.id} <select name="quality" defaultValue={e.liveVideo ?? ''}>
+        <option value="">Use link</option><option value="call">Call</option><option value="best">Best</option>
+        <option value="low">Low</option><option value="balanced">Balanced</option>
+      </select></label>
+      <button>Apply to active source</button>
+    </form>)}</>;
+}

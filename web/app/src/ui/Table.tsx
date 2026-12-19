@@ -7,6 +7,8 @@ import { Voices } from '../rtc/voices';
 import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
+import { tighter } from '../rtc/quality';
+import { MediaSettings } from './MediaSettings';
 import { BoardSlot } from './BoardSlot';
 import { Chat, ChatDeliveryNotice } from './Chat';
 import { Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
@@ -102,7 +104,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
       gmId: link.gm, key: link.key, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret,
-      saveData: joined.saveData, receive: link.receive, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
+      saveData: joined.saveData, receive: tighter(link.receive, loadPrefs().receiveLimit),
+      sendLimit: loadPrefs().sendLimit, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -834,6 +837,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {panel === 'settings' && (
         <Settings
+          media={<MediaSettings session={session} watch={watch} />}
           files={session.personal ? <PlayerFileSettings session={session} /> : null}
           watch={watch}
           isGm={session.isGm}

@@ -7,6 +7,7 @@
 // picture, microphone, camera, sound, layout and theme use the same components as the
 // settings panel at the table (ui/Pickers.tsx), so the two look and behave alike.
 
+import { MediaSettings, ActiveRecordings } from './MediaSettings';
 import { SyncOptions } from './FileSharing';
 import { useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
@@ -235,6 +236,7 @@ export function GameSettings(p: Props) {
 
               <Card id="devices" title="Mic, camera and sound" sub="This device, the same in every game. The same rows a player has behind the gear at the table.">
                 <DevicesCard live={liveHere} />
+                <MediaSettings session={liveHere ? p.session : null} />
               </Card>
 
               <Card id="look" title="Layout and appearance" sub="The same picture controls a player gets; the rows marked GM only are added for you.">
@@ -247,6 +249,7 @@ export function GameSettings(p: Props) {
               </Card>
 
               <Card id="recording" title="Streaming and recording" sub="Everything that leaves the table as a stream or a file. Recording links are watch-only; nobody sees them in the call.">
+                {liveHere && p.session && <ActiveRecordings session={p.session} />}
                 <Recording key={game.id} game={game} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
                 <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
               </Card>
@@ -934,9 +937,9 @@ function bigWhat(q: Quality): string {
 
 function bigWhatFor(q: Quality): string {
   const big = `A camera shown big (Speaker big, the only other person, or any tile wider than ${BIG_TILE_PX} px)`;
-  if (q === 'high') return `${big} comes at full size, 1280×720, at no extra upload.`;
-  if (q === 'auto') return `${big} comes at full size, 1280×720, while the table has up to ${autoFullUpTo()} people; with more it is as sharp as a small tile.`;
-  return `${big} is no sharper than a small tile: too little for 1280×720 to stay smooth. Choose High, or Auto with up to ${autoFullUpTo()} people, for that.`;
+  if (q === 'high') return `${big} comes at full size, up to camera resolution, at no extra upload.`;
+  if (q === 'auto') return `${big} comes at full size, up to camera resolution, while the table has up to ${autoFullUpTo()} people; with more it is as sharp as a small tile.`;
+  return `${big} is no sharper than a small tile: too little for up to camera resolution to stay smooth. Choose High, or Auto with up to ${autoFullUpTo()} people, for that.`;
 }
 
 /**
@@ -949,7 +952,7 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   return (
     <section data-section="quality" className="gs-rows">
       <div className="set-row">
-        <span className="set-label grow">Overall bitrate<span className="faint"> · players have no setting of their own</span></span>
+        <span className="set-label grow">Overall bitrate<span className="faint"> · devices can limit video further</span></span>
         <div className="seg" role="radiogroup" aria-label="Overall bitrate">
           {QUALITIES.map((x) => (
             <button key={x.id} role="radio" aria-checked={q === x.id} className={q === x.id ? 'on' : ''} data-quality-pick={x.id} disabled={p.readOnly} onClick={() => void p.onSave({ ...p.game, quality: x.id === 'auto' ? undefined : x.id })}>

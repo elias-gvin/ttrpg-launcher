@@ -1,5 +1,7 @@
 // Camera, microphone and speaker handling. No SDK code here.
 
+import { loadPrefs } from '../state/prefs';
+
 export interface Devices {
   cameras: MediaDeviceInfo[];
   mics: MediaDeviceInfo[];
@@ -38,11 +40,10 @@ const audioConstraints = (id?: string, cleanup = true): MediaTrackConstraints =>
   noiseSuppression: cleanup,
   autoGainControl: cleanup,
 });
-const videoConstraints = (id?: string): MediaTrackConstraints => ({
-  deviceId: id ? { exact: id } : undefined,
-  width: { ideal: 1280 },
-  height: { ideal: 720 },
-});
+export function videoConstraints(id?: string, preferred = loadPrefs().cameraHeight): MediaTrackConstraints {
+  const height = preferred === 360 || preferred === 1080 ? preferred : 720;
+  return { deviceId: id ? { exact: id } : undefined, width: { ideal: height * 16 / 9 }, height: { ideal: height } };
+}
 
 async function open(constraints: MediaStreamConstraints, id?: string): Promise<MediaStream> {
   try {

@@ -14,6 +14,7 @@ import { ProfileBlock } from './Profile';
 
 export interface SettingsProps {
   files?: React.ReactNode;
+  media?: React.ReactNode;
   /** Spectators send nothing: they get sound, layout and theme only. */
   watch: boolean;
   isGm: boolean;
@@ -77,6 +78,7 @@ export function Settings(p: SettingsProps) {
       <div className="chat-head"><b>Settings</b></div>
       <div className="set-list">
         {p.files}
+        {p.media}
         {!p.watch && (
           <>
             <div className="set-group">You in this game</div>

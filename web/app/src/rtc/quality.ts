@@ -24,6 +24,12 @@ export function receivesBest(recording: boolean, defaultBest: boolean, request?:
   return recording && (request === 'best' || (request !== 'call' && defaultBest));
 }
 
+export function tighter(a?: VideoRequest, b?: VideoRequest): VideoRequest | undefined {
+  if (!isQuality(b)) return a;
+  if (!isQuality(a)) return b;
+  return cameraCap(a, 1).kbps <= cameraCap(b, 1).kbps ? a : b;
+}
+
 /** A receiving page can reduce a limit. The publisher always has the last word. */
 export function limitCap(cap: Cap, kind: 'camera' | 'screen', request?: VideoRequest): Cap {
   if (!isQuality(request)) return cap;

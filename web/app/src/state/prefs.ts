@@ -4,6 +4,10 @@
 // the GM's side (M2).
 
 export interface Prefs {
+  cameraHeight?: 360 | 720 | 1080;
+  sendLimit?: 'low' | 'balanced' | 'high';
+  receiveLimit?: 'low' | 'balanced' | 'high';
+  clipRate?: 500 | 950 | 2000;
   /** The name last used in a room without personal links. */
   name: string;
   /** The name used with each personal or guest link, keyed by room and link ID. */

@@ -57,6 +57,7 @@ export interface RosterEntry {
   id: string; name: string; role: 'player' | 'watch';
   /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
   rec?: true;
+  liveVideo?: VideoRequest;
   guest?: true;
 }
 /** GM to everyone: who is at the table, and when the session started. */
@@ -316,6 +317,7 @@ export function parse(data: unknown): Parsed {
       if (d.music !== true) delete d.music;
       for (const p of people as Record<string, unknown>[]) {
         if (p.rec !== true) delete p.rec;
+        if (!p.rec || !videoRequest(p.liveVideo)) delete p.liveVideo;
         if (p.guest !== true) delete p.guest;
       }
       return { ok: true, msg: d as unknown as RosterMsg };

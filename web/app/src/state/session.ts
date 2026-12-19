@@ -120,6 +120,7 @@ export interface SessionOptions {
   /** What to fetch from the room (recording pages); absent: everything. */
   want?: RoomWant;
   receive?: VideoRequest;
+  sendLimit?: VideoRequest;
 }
 
 export type Phase =
@@ -167,7 +168,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
@@ -400,7 +401,19 @@ export class Session {
     const recorders = new Set<string>();
     // With "same as the call" a recording page is a viewer like any other: counted, and capped like one.
     for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
-    this.room.setCaps(this.quality, this.recCall ? new Set() : recorders, recorders);
+    const live = new Map<string, VideoRequest>();
+    if (features.liveStreamReconfiguration) {
+      for (const e of this.roster.values()) if (e.rec && e.liveVideo) live.set(e.id, e.liveVideo);
+    }
+    this.room.setCaps(this.quality, this.recCall ? new Set() : recorders, recorders, live);
+  }
+
+  updateRecordingSource(id: string, value?: VideoRequest) {
+    const entry = this.roster.get(id);
+    if (!features.liveStreamReconfiguration || !this.isGm || !entry?.rec) return;
+    this.roster.set(id, { ...entry, liveVideo: value });
+    this.sendRoster();
+    this.emit();
   }
 
   // --- screen share ---

@@ -1,5 +1,7 @@
 /** Each clip has its own container header. MediaRecorder timeslices alone
  * would need the start of the recording to play after a lost segment. */
+import { loadPrefs } from './prefs';
+
 export type Source = 'personal' | 'music' | 'screen' | 'board';
 export type Streams = Partial<Record<Source, MediaStream | null>>;
 export interface Segment {
@@ -11,7 +13,12 @@ export interface Segment {
 }
 const WINDOW_MS = 15_000;
 type Recorder = { recorder: MediaRecorder; tracks: MediaStreamTrack[]; at: number; stop(): void };
+export function clipBitrate(rate = loadPrefs().clipRate) {
+  return rate === 500 || rate === 2000 ? rate * 1000 : 950_000;
+}
+
 export class Segments {
+  private readonly videoRate = clipBitrate();
   private live = new Map<Source, Recorder>();
   private closing = new Set<Promise<void>>();
   private timer?: ReturnType<typeof setInterval>;
@@ -54,7 +61,7 @@ export class Segments {
     if (!mimeType) throw new Error('Unsupported media format.');
     // Use the very same tracks the call uses. Muting and disabling still apply.
     const recorder = new MediaRecorder(new MediaStream(tracks), {
-      mimeType, videoBitsPerSecond: 950_000, audioBitsPerSecond: 80_000,
+      mimeType, videoBitsPerSecond: this.videoRate, audioBitsPerSecond: 80_000,
     });
     const chunks: Blob[] = [];
     const start = Date.now(), at = performance.now();

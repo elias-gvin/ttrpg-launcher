@@ -9,7 +9,7 @@ import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
-import { capFor, limitCap, receivesBest, type VideoRequest, shouldTell, type Quality } from './quality';
+import { capFor, tighter, limitCap, receivesBest, type VideoRequest, shouldTell, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -59,6 +59,7 @@ export interface RoomOptions {
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
   receive?: VideoRequest;
+  sendLimit?: VideoRequest;
   saveData?: boolean;
 }
 
@@ -109,6 +110,7 @@ export class Room {
   private recorders: ReadonlySet<string> = new Set();
   /** Sender side (2026-12-19): people whose page draws this page's camera big. */
   private allRecorders: ReadonlySet<string> = new Set();
+  private live = new Map<string, VideoRequest>();
   private requests = new Map<string, VideoRequest>();
   private bigFor = new Set<string>();
   /** Viewer side: how this page draws each person's camera, and since when (see drawnBig). */
@@ -231,7 +233,8 @@ export class Room {
    * The quality the GM set, and which pages record. Applied now and again every two
    * seconds, so connections that open later get their cap too.
    */
-  setCaps(quality: Quality, recorders: ReadonlySet<string>, all = recorders): void {
+  setCaps(quality: Quality, recorders: ReadonlySet<string>, all = recorders, live = new Map<string, VideoRequest>()): void {
+    this.live = live;
     this.allRecorders = all;
     this.quality = quality;
     this.recorders = recorders;
@@ -250,8 +253,9 @@ export class Room {
     const requests = new Map<string, VideoRequest>();
     for (const [id, { uuid }] of this.peers) {
       if (!uuid) continue;
-      const request = this.requests.get(id);
-      if (request) requests.set(uuid, request);
+      const request = this.live.get(id) ?? this.requests.get(id);
+      const limit = tighter(request, this.opts.sendLimit);
+      if (limit) requests.set(uuid, limit);
       if (receivesBest(this.allRecorders.has(id), this.recorders.has(id), request)) recUuids.add(uuid);
     }
     const bigUuids = new Set<string>();
