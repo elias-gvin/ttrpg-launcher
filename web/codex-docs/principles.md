@@ -4,6 +4,8 @@
 
 ## The evening we are designing for
 
+The [minimum for a real game](decisions.md#minimum-for-the-gms-games) includes a recording the GM can watch afterwards.
+
 The GM describes a locked room. One player reads the map, another sends a secret, a third checks a character sheet. The GM changes the music, asks for a blind roll and watches everyone’s faces. How many times does someone have to stop playing to operate the software?
 
 **Codex’s proposed measure of success** is the number and duration of those interruptions compared with the GM’s existing setup. The launcher helps before play. The web table should earn its place during play.
@@ -15,12 +17,14 @@ These are paraphrases of the GM’s stated priorities, drawn from our conversati
 - **Joining should be easy.** One recurring invitation per player and game. No mandatory account, install or password entry. Returning from a different device should feel familiar.
 - **Conversation comes first.** People should hear each other, see reactions, recognize who is speaking, step away for tea and hear the GM’s bell when the break ends.
 - **The GM sets the scene.** Show art and diagrams, switch to a screen share, play familiar music and optionally show the track. Each person controls their listening level. OBS should support a composed view and separate outputs.
-- **Materials should outlive the app.** The GM wants a portable folder of ordinary files, backup and recovery, external editing, and access to players’ materials. Players need their own sheets, notes and handouts.
+- **Materials should outlive the app.** The GM wants a portable folder of ordinary files, backup and recovery, external editing and a way to receive copies from players. Players need their own sheets, notes and handouts.
 - **Failures must be obvious.** A player should know what they can edit, who can see it, whether it was saved and what to do if it was not.
 - **Keep the core small.** Avoid a service the GM has to operate. Preserve flexibility without a plugin ecosystem, duplicate settings or a new file hierarchy for every evening.
-- **A brief absence should not end the game.** The GM raised local-only player files and everyone writing a log as possible ways to reduce fragility. Those ideas are alternatives to evaluate.
+- **A brief absence should not end the game.** Local player files and optional logs on permanent seats reduce dependence on a single page.
 
-The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTube Music, Obsidian and OBS. Replacing every tool is a poor measure of success. Keep the tools that already work well and reduce the coordination required during a scene.
+The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTube Music, Obsidian and OBS. These tools reflect the constraints of earlier games. Check which needs they served before carrying their interaction patterns into the app.
+
+**Browser access.** A new group should be able to run a game with just a browser. Test the core experience with no desktop integrations installed, including on the GM’s machine. Optional tools can automate personal workflows. See [desktop tools and recording](decisions.md#browser-access-and-optional-desktop-tools).
 
 ## Principles the GM explicitly values
 
@@ -31,9 +35,26 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | Nothing to guess | Show the audience before sending, ownership before editing and recovery options when a save fails. A disabled action should explain what it needs. |
 | Simplicity with room to grow | Start with the smallest behavior that works through join, play, disconnect and return. Every optional feature adds combinations to test. |
 
+### When a possibility becomes a requirement
+
+**An architectural possibility alone does not make a feature a requirement.** Before adding a feature to the plan, name the concrete problem it solves for the GM or players and weigh that benefit against the added complexity. Keep promising ideas available for later discussion, as with [offline launch and PWA](decisions.md#link-only-entry--revised-scope).
+
+## Applying first principles
+
+| Question to ask before adding a feature | Practical consequence |
+| --- | --- |
+| Can a stranger host or join without the GM’s desktop setup? | Keep a browser path. Treat automation as an optional convenience. |
+| Does this interrupt the conversation? | Give common actions working defaults. Explain failures at the point of action. |
+| Who decides, who keeps a copy and who can see it later? | Declare live and archived audiences separately. Keep replicas outside the normal file list and agent scope. |
+| What survives a closed tab, a repeat click or a second device? | Preserve drafts and identity. Reconcile confirmed actions. Mark uncertainty. |
+| What is the simplest useful boundary? | Separate a recurring game from one sitting. Prefer an independent handout over a shared editor until ongoing updates justify it. |
+| What evidence shows it worked? | Check the saved file, the recipient’s page and the recording. Write down the reason and the evidence separately. |
+
+These applications synthesize the [original principles](../docs/PRD.md#L84) and later GM decisions. A previous workaround can identify a problem without specifying the preferred solution. In particular, Draw.io tabs and covering rectangles do not define the board design.
+
 ## Principles Codex proposes adding
 
-1. **Separate ownership, availability and authority.** A player can author a sheet, a browser can hold the working copy and the GM can retain a backup. Each is a separate choice.
+1. **Separate ownership, availability and authority.** A player can author a sheet, a browser can hold the working copy and a willing peer can retain a replica. Each is a separate choice.
 2. **Preserve personal work first.** A local save and a remote acknowledgement are distinct facts. Expose that distinction when it matters.
 3. **Limit the effect of a failure.** Losing music should leave conversation intact. Losing contact with the GM should leave a cached sheet usable.
 4. **Preserve the intended audience.** A missing recipient must never turn a direct draft into a public message. Unpublished board content stays on the GM’s machine.
@@ -42,7 +63,7 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 
 ## Constraints no design can remove
 
-- A new laptop cannot retrieve a sheet if every machine holding a copy is offline. A GM backup helps only through its last confirmed revision.
+- A new laptop cannot retrieve a sheet if every machine holding a copy is offline. A peer can supply only revisions it received.
 - A GM archive cannot recover an event once all holders have discarded it. Turning history off limits recovery by design.
 - Direct peer communication can continue only among reachable peers. A participant who reloads may need admission again.
 - A published file may already have been copied. Removing someone changes future access and cannot recall previously delivered content.

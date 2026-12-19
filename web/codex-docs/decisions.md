@@ -4,6 +4,32 @@
 
 **Reading rule.** A past GM decision is a constraint to carry forward until the GM changes it. A design suggestion can be popular and still need a decision. A behavior observed in code tells us what happens today, not what the GM wants forever.
 
+## Minimum for the GM’s games
+
+**GM clarification.** The point of the table is to run and record a game without repeatedly switching tools or coordinating them by hand. Alongside the call, the minimum includes chat, dice, music, a way to show visual material and reliable video recording through OBS. The GM wants a board. Either a board or screen sharing can cover the minimum visual requirement. Whether screen sharing also earns a permanent place remains open.
+
+The ability to watch a recording later is critical. Separate outputs and automated editing are further goals. Other wishes and earlier design choices do not all have to ship before the first useful game. This priority order does not imply removing existing features.
+
+**Modularity.** The GM described modularity and extensibility as coding preferences. They do not by themselves require user-facing module switches or a plugin API. Codex recommends isolating features where independent testing or failure handling benefits the game.
+
+## Browser access and optional desktop tools
+
+**GM decision.** Other groups should be able to host and play with a browser alone. Every core function needs a usable path without installing a launcher, helper, driver or extension. Optional software is welcome when it makes the GM’s own setup easier. The choice of whether to reuse the Python launcher for any integration remains open.
+
+For music, sharing audio from a browser tab is a candidate for the standard setup. Verify it on supported browsers. A routed input and desktop player controls can still be convenient for the GM. For recording, keep OBS support for the GM’s games. Whether every group needs a built-in way to record without OBS remains open.
+
+**Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](../app/README.md#L48) already implement the link workflow. Confirm which recording paths matter before expanding scope.
+
+## Future idea for distributed recording and automatic editing
+
+**GM interest.** Keep OBS as the first recording priority. Explore a browser-only workflow inspired by VDO.Ninja’s remote recording. Capturing each person at the source can preserve footage lost in transit and spread the recording workload across devices.
+
+1. The GM requests recording. Participating browsers record their own camera and microphone locally. Consider saving short, independently playable segments to limit losses after a crash.
+2. Collect the original tracks on the editor’s machine through an optional direct peer transfer. Reuse file transfer where practical. Keep large recordings out of general campaign replication.
+3. Align tracks with the session timeline. An external editor could use speech intervals, including overlaps, and scene changes to cut a first draft automatically. Record the board or shared screen and music separately to supply the actual visuals and sound.
+
+Before implementation, decide how participants approve and stop local capture, how to handle limited disk space and interrupted transfers, and how to align clocks and mark missing footage. The existing decision about OBS indicators covers external recording only.
+
 ## Prior GM decisions carried into this discussion
 
 | Choice | Reason and consequence |
@@ -14,9 +40,9 @@
 | The GM can enforce a game theme. | Atmosphere matters. Codex would preserve personal contrast and text size. This proposed exception needs discussion. |
 | One central visual source, board or screen. | The GM already puts illustrations on a board. Sending a chat handout serves a separate purpose. |
 | Prefer a routed music input with optional MPRIS metadata and a browser tab fallback. | Keep the external player the GM knows. Avoid building a full music player. Metadata and audio must refer to the same source. |
-| In the app, people edit their own files. The GM can inspect player files and add material. | Make permissions clear. The GM’s ability to edit the folder externally introduces a conflict case. |
+| In the app, people edit their own files. The earlier plan allowed GM inspection. | Superseded below. Give the GM a copy explicitly. |
 | Public and blind rolls have explicit audiences independent of the chat recipient. | A roll should have predictable visibility. The location where it is calculated is a separate choice. |
-| Defer community plugins. Prefer internal modules and game-level switches. | Avoid installation, distribution and compatibility work until concrete use cases justify it. Codex would add switches selectively. |
+| Defer community plugins. Earlier notes favored game-level switches. | Avoid installation, distribution and compatibility work until concrete use cases justify it. See the scope clarification above. |
 
 Sources include [v1 choices](../docs/V1-SCOPE.md), [settings and themes](../docs/OPEN-QUESTIONS.md#L110), [visuals, music, sessions, files and modules](../docs/OPEN-QUESTIONS.md#L160) and [later file rules](../docs/DEV-PLAN.md#L832). These choices were recorded at different times. Their implementation status varies.
 
@@ -24,25 +50,108 @@ Sources include [v1 choices](../docs/V1-SCOPE.md), [settings and themes](../docs
 
 The GM saw a message that the call continued after the GM left, but the useful actions had stopped working. The GM suggested keeping player files exclusively local and having everyone write a log. The goal was to remove dependence on a single machine. See [the original question](../docs/DEV-PLAN.md#L1218).
 
-**Discussion outcome.** The GM responded positively to a hybrid approach. No detailed decentralization policy or implementation was approved. The conversation remains at the design stage.
+## Decisions from the follow-up discussion · 19 December 2026
 
-## Alternatives considered by Codex
+These describe desired behavior. Implementation and verification are separate.
 
-| Approach | What it buys | What it costs | Recommendation |
-| --- | --- | --- | --- |
-| Route every shared action through the GM | Simple ordering and one archive | Ordinary actions stop during GM outages | Baseline for comparison |
-| Local-only files and separate full logs | Strong independence for existing devices | New devices lack a source of truth. Full logs can expose private content and disagree. | Preserve local work and limit replicas to authorized content |
-| Local files backed up by GM, with GM-mediated chat | Independent editing with less protocol change | Chat and public rolls still pause | Useful intermediate step |
-| Direct interaction, local work and GM campaign authority | Reachable players keep playing through interruptions | Reconciliation, privacy and membership need explicit rules | Preferred target |
-| Replicate all state and transfer authority between peers | Potentially allows play without the original host | More coordination, retention and trust decisions | Revisit if actual games need a substitute GM |
+### Seats and access
 
-## Questions to settle before changing behavior
+- A seat belongs to one game. The GM creates it and the player manages their name, avatar and files. Characters need no separate entity. No global account, password or device enrollment.
+- A personal link grants access to the seat, including recovery of available synchronized files. Anyone holding it, potentially including the GM, can act as that player. The group accepts this tradeoff for easy device switching.
+- One active participant per seat. Offer explicit takeover on a second connection and preserve unsent local work. Defer companion devices, multiple windows and guest promotion.
+- Kick disconnects immediately. The person may immediately rejoin. Remove player retires the seat and invitation, preserving available metadata and legitimately held materials for recovery. It grants no new access to personal files. Replace link preserves the seat. Reset all links preserves the game and seats.
 
-1. **Identity.** Should replacing a personal invitation keep the same files and profile? Codex favors a stable person ID independent of link credentials. Decide how an old device loses future access, whether two devices can participate at once, and what guests can retain.
-2. **Files.** Does the GM’s folder hold a backup of a player-owned original or the authoritative original with local edits? Codex favors player authorship and a synchronized campaign copy. Decide how an external edit, rename or deletion is resolved. Is a genuinely private local notebook useful?
-3. **Privacy.** Who can see a direct message live, who can read it later and who receives its attachments? Codex favors excluding player DMs from the archive by default. This changes existing behavior. Decide whether messages may proceed when a required archive recipient is absent.
-4. **Synchronization.** How much history can survive a reload with logging off? How long may local drafts, attachments and received scenes remain on a shared device? What is the visible recovery path when storage fills up?
-5. **Session boundaries.** Should players gather before the GM arrives or stay after End? An existing admitted group surviving an interruption is the narrower proposal. A pre-game lounge or after-game room needs its own admission, revocation and logging rules. Should a fresh GM tab resume automatically or ask first?
-6. **Architecture and trust.** Are participant-calculated public rolls acceptable for this group? What happens when two groups of peers can no longer reach one another and only one hears a removal or End? How much temporary disagreement is acceptable?
+### Files
 
-The most useful first decision is what two already admitted players should be able to do during a one-minute GM outage. [Run through that scene](rehearsal.md) before choosing a synchronization technology.
+- Everyone browses only their own collection in the app. Game settings may show administrative information. The GM has no special file browser. Owners may edit externally. Editing someone else’s replica through the filesystem is unsupported.
+- Any permanent seat can send independent copies to one or more other seats, including the GM, with sync off. The recipient manages their own copy. Shared, centrally updated materials are deferred.
+- Ask about storage on first opening Files, never as a condition of joining. Recommend an ordinary folder where supported and offer browser storage and export. The player can change the location later.
+- Use limited local Markdown recovery snapshots. Leave Git entirely to the user. Snapshot frequency, retention, conflict UI and deleted-file recovery details remain open.
+- Build local files and explicit delivery first. Add [optional peer synchronization](decentralization.md#optional-file-synchronization) separately. This replaces the earlier plan for a mandatory GM backup. No volunteer means local storage only. Never assign a host automatically.
+
+### Live chat and queued copies · agreed
+
+- Chat, including attachments, is for people currently at the table. Do not queue messages addressed to absent people. Recovering eligible current-session history on join or reconnect remains independent of this rule.
+- Send a copy can target offline permanent seats, including the GM. Keep pending deliveries on the sending device across sessions. Deliver automatically when that device and the recipient are online together. This works with file replication disabled.
+
+### Dice commands · agreed
+
+Keep two commands for now. Everyone in the chat sees that a roll occurred, including when the GM rolls secretly. With `/r`, everyone sees the result. With `/br`, only the GM sees the result until the GM chooses to reveal it. Neither command follows the chat recipient. Revisit fully silent rolls only if play shows a need for them.
+
+**Blind roll logs · Option B.** The GM delegated this choice to Codex. Before Reveal, only the GM holds the result, including in the log. Everyone else gets the same filtered roll they see in chat. After Reveal, the original entry shows the result to current and later participants. This reuses the live audience rule for history and keeps unrevealed results out of player logs. The archive preserves when the reveal happened for editing.
+
+### Audiences and history
+
+- Player DMs are visible to the GM by default, configurable per game. Show the audience in the composer and history. Distinguish live visibility from [archive access](#session-archive). Avoid a lock or wording promising exclusive access when other people can read the message in their logs.
+- Spectators may enter a name or appear with a generated label. Everyone can inspect the spectator list. Spectators receive public gameplay, including chat, attachments and rolls.
+- Spectators write in regular chat to spectators or spectators plus GM. The GM can address spectators. Ordinary players cannot target them explicitly.
+- Logging is configurable. Codex proposed gameplay and GM-visible DMs on, spectator conversations off. Exact switches and defaults remain open. Explain any retention that gives the GM access to spectator commentary.
+- No OBS or recording indicator. Recorder outputs stay out of spectator counts. The GM handles communication about recording independently.
+
+### Table and session · Model B
+
+The GM chose a persistent table with temporary play sessions. Players can meet on their own before play, stay after End and return between games even after everyone has left. They should be able to talk and prepare without waiting for the GM. Joining as GM gives limited controls until the GM explicitly starts play.
+
+Show everyone a persistent “Session not started” indicator whenever the table is idle, including when the GM is present. Starting begins the timer and applies session logging policy. Ending returns to the idle table. A connection loss alone never ends a session.
+
+**Access between sessions.** Only the GM and permanent players can join or remain at the idle table. Guest, spectator and OBS links grant access only during an active session. This lets regulars talk before and after play without an audience.
+
+**Outside a session.** Dice remain available. Music, the shared board and screen sharing require an active session. The same rules apply before Start and after End. Actions that require a connected GM still depend on GM presence.
+
+**Chat · Model B.** Keep visible messages and rolls in place. Insert a timestamped divider at Start and End. With logging enabled, only eligible events during the session enter its log. This preserves the conversation without committing to permanent cross-session history.
+
+**Late arrivals · Model B.** During play, everyone joining the chat receives history from the current Start, filtered by role and message audience. This includes guests and spectators and works with persistent logging off. Outside a session, new arrivals see messages from joining onward.
+
+### Ending a session
+
+**Agreed.** Explicit End takes effect immediately. Otherwise, end the session after two continuous minutes with no GM or permanent player connected. Guests, spectators and OBS outputs neither keep it alive nor reset the timer. A returning GM or permanent player cancels the empty-table countdown. The grace period lets the group recover from a brief collective outage.
+
+**Working proposal.** When permanent players remain, warn them and end play after 30 minutes without the GM. A player returning alone would cancel only the empty-table countdown. Timing of the warning and recovery after a network split remain open.
+
+### Joining without the GM · agreed
+
+- The GM controls membership. Permanent seats exchange the latest known GM-issued access rules even with file sync off. The group accepts delayed revocation to avoid requiring an always-online authority.
+- A personal invitation must let a new player join for the first time without the GM, even if other peers have an older roster. A known later removal or link replacement overrides the old invitation.
+- Share only the state needed to run the table. Keep other seats’ links, GM secrets and device settings out of it. See [admission and updates](decentralization.md#admission-and-updates).
+
+### Session archive
+
+**GM decision · Option A.** Keep a machine-readable event log for external analysis, replay of events and editing a recording from separate streams. Markdown generation belongs in external tools. Board snapshots and a built-in replay player are outside this scope. For editing, the log supplies timing and context. The recordings supply the actual pictures and sound.
+
+**Archive access.** When logging is enabled, only the GM and permanent players may keep the full local event log. This can include direct messages hidden from their live chat. Guests and spectators are limited to what their own interface shows. OBS outputs receive no archive. Explain the distinction before a message is sent. Archive access does not imply permission to publish.
+
+**Visual and music events.** Log board open, close and scene loads, screen share start and stop, music start and stop, and track changes when metadata is available. Include participant changes. Leave individual drawing strokes, cursor movement and viewport changes out. Use separate recordings for the actual visuals.
+
+**Speech activity.** Include speech start and stop events by default when logging is enabled. Keep independent intervals for each speaker so external editing tools can locate turns and overlapping speech. These events contain timing and speaker identity. Audio stays in the recordings.
+
+### GM access on another computer · Option A
+
+The GM opens a workspace containing the game’s GM configuration. To switch computers, the GM transfers or synchronizes that workspace independently of the app. This keeps the current access model and avoids introducing another privileged invitation. Optional seat file replication excludes GM credentials.
+
+**Deferred · Option B.** Revisit a personal GM link if managing a table without the workspace becomes useful. A link alone would not bring over preparation files.
+
+**Recovery.** Defer rebuilding the GM workspace from other participants’ replicas. The GM manages workspace backups independently. Routine session reconnection and player file synchronization remain separate.
+
+**Cross-device GM takeover · wording to confirm.** Working assumption: defer transfer of a live GM role between machines. This leaves player takeover and the existing same-browser GM tab guard unchanged.
+
+### Version compatibility · agreed
+
+Track the app release, network protocol and storage format independently. Different releases can play together if their protocols are compatible. Detect incompatibility before admission and offer a manual update on the outdated client. Never force a reload during play. Protect newer workspace formats against writes by older releases.
+
+### Link-only entry · revised scope
+
+Players, guests and spectators enter through their invitation links. OBS uses its output link. Keep the existing GM entry at the base URL with a workspace. Drop the combined My games home page, saved invitation list and alternate join flows.
+
+This supersedes the earlier offline-first and PWA plan. Neither offline launch nor installation is a milestone. Consider offline techniques only where they simplify an agreed feature and fit the design. Keep local saves, queued copies and optional peer sync independent of any installation or launch guarantees.
+
+### Revisit later
+
+The GM flagged offline-first design, offline launch and PWA support as worth revisiting. No implementation or timeline is planned. When the discussion resumes, distinguish techniques that simplify existing features from new behavior that people would actually use. See the [scope principle](principles.md#when-a-possibility-becomes-a-requirement).
+
+## Remaining questions
+
+1. **Admission mechanics.** How should clients verify GM-issued invitations and revisions, including after a GM backup restore?
+2. **Recovery.** How should an existing device handle a new invitation, two independently edited copies, or a stale replica after removal? How long may a disconnected peer retain replicas?
+3. **Communication.** Which actions continue without the GM? Direct delivery and locally calculated public rolls remain proposals. What if the GM is a required recipient?
+4. **Storage.** Choose quotas, retention, eligible GM files, replica protection and the precise acknowledgement needed to claim synchronization. Decide whether mobile users can explicitly volunteer storage.
+5. **Architecture.** Evaluate existing replication tools against ordinary files, external edits, browser support and optional participation before selecting an engine.

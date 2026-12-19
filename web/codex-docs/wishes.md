@@ -1,0 +1,189 @@
+# GM wish register
+
+[Guide](README.md) · 19 December 2026 · [Glossary](glossary.md) · [Engineering](technology.md) · [Acceptance checks](playtest.ru.md)
+
+**Read the status as intent.** Core = essential to the GM’s games. Keep = accepted direction, possibly unfinished. Later = preserve for future work. Open = question, interest or trial. Replaced = historical idea with a newer answer. Out = deliberately excluded for now. Evidence of implementation lives in [the review](review-0aabb43.md), code and tests. A Keep row does not promise a release date.
+
+The first index preserves all 78 numbers in Claude’s [question log](../docs/OPEN-QUESTIONS.md), including suggestions and questions that did **not** originate with the GM. Each Q link goes to the original wording and attribution. Later sections collect wishes outside that list. A row is the current reading of the cited material and the [later decisions](decisions.md). Reasons without a direct quotation are editorial summaries. Unresolved ideas stay open. The canvases are evidence of exploration only.
+
+## Original questions and their disposition
+
+| Source | Status | Subject and reason |
+| --- | --- | --- |
+| [Q01](../docs/OPEN-QUESTIONS.md#L7) | Replaced | Link or copy files into each session → keep campaign files in the game. A session adds a time boundary, no file tree. |
+| [Q02](../docs/OPEN-QUESTIONS.md#L8) | Open | Logging is configurable. Exact defaults by category still need a decision because full archives can contain DMs. |
+| [Q03](../docs/OPEN-QUESTIONS.md#L9) | Out | Simultaneous board and screen would compete for space. Choose one central visual. |
+| [Q04](../docs/OPEN-QUESTIONS.md#L10) | Replaced | Per-session playlists and an internal player → external playback, Q75. Preserve existing music habits. |
+| [Q05](../docs/OPEN-QUESTIONS.md#L11) | Open | Private preparation while showing another scene. Protect surprises, leave the preview UI undecided. |
+| [Q06](../docs/OPEN-QUESTIONS.md#L12) | Replaced | Cockpit variants 3b/3d/3e explored control placement. Use the existing table and the later settings review. |
+| [Q07](../docs/OPEN-QUESTIONS.md#L13) | Later | Split panels and pop-out windows could use multiple monitors. Defer window coordination. |
+| [Q08](../docs/OPEN-QUESTIONS.md#L14) | Replaced | Special note types → ordinary owner-managed documents. A handout can be an independent copy. |
+| [Q09](../docs/OPEN-QUESTIONS.md#L15) | Keep | Allow direct messages in archives. Disclose archive readers separately from live recipients. |
+| [Q10](../docs/OPEN-QUESTIONS.md#L16) | Keep | Preserve machine-readable events for analysis and editing. External tools can make Markdown or replay them. |
+| [Q11](../docs/OPEN-QUESTIONS.md#L17) | Open | Skip a returning visitor’s join form? Preserve deliberate device choices. A link remains the entry. |
+| [Q12](../docs/OPEN-QUESTIONS.md#L18) | Replaced | An entire player mockup is too coarse an approval. Preserve individually agreed behavior and review the running UI. |
+| [Q13](../docs/OPEN-QUESTIONS.md#L22) | Keep | Web table works independently. Personal launcher automation remains welcome when it saves effort. |
+| [Q14](../docs/OPEN-QUESTIONS.md#L23) | Replaced | Plain modules vs bundler settled in the implementation with Vite, React and TypeScript. See Engineering. |
+| [Q15](../docs/OPEN-QUESTIONS.md#L24) | Open | Static hosting without a server to operate. Provider and domain undecided. |
+| [Q16](../docs/OPEN-QUESTIONS.md#L25) | Keep | Game art in files and published scenes. A separate public art host adds setup. |
+| [Q17](../docs/OPEN-QUESTIONS.md#L26) | Later | Player drawing could help collaboration. GM editing and player viewing suffice today. |
+| [Q18](../docs/OPEN-QUESTIONS.md#L27) | Keep | Edit your own notes in the app and externally. Preserve portable documents. |
+| [Q19](../docs/OPEN-QUESTIONS.md#L28) | Later | Obsidian panel for campaign research. Ordinary Markdown covers the basic need. |
+| [Q20](../docs/OPEN-QUESTIONS.md#L29) | Open | Obsidian syntax, wiki links, embeds and live editing need real note examples before choosing a renderer. |
+| [Q21](../docs/OPEN-QUESTIONS.md#L30) | Replaced | Separate Stage mode → one visual area for the board or a screen. |
+| [Q22](../docs/OPEN-QUESTIONS.md#L31) | Later | NPC voice effects. EasyEffects, helper and browser approaches remain alternatives. |
+| [Q23](../docs/OPEN-QUESTIONS.md#L32) | Later | Ask questions of GM notes or use a speaker-labelled transcript as context. No model or service selected. |
+| [Q24](../docs/OPEN-QUESTIONS.md#L33) | Replaced | Named sessions with independent settings and materials → temporary periods of play within one game. |
+| [Q25](../docs/OPEN-QUESTIONS.md#L34) | Keep | Portable versioned GM workspace, local seat files and device settings. Avoid trapping a campaign in a browser profile. |
+| [Q26](../docs/OPEN-QUESTIONS.md#L35) | Keep | Separate person links for OBS editing. Verify actual recorded tracks, since a link only supplies a source. |
+| [Q27](../docs/OPEN-QUESTIONS.md#L36) | Out | Plugin platform at launch would add distribution, compatibility and trust work before a concrete need. |
+| [Q28](../docs/OPEN-QUESTIONS.md#L37) | Keep | Listening levels belong to the listener’s device. They should not change another person’s mix. |
+| [Q29](../docs/OPEN-QUESTIONS.md#L38) | Replaced | Concurrent sheet editing and last-write-wins → one owner. Device conflicts still need recovery. |
+| [Q30](../docs/OPEN-QUESTIONS.md#L39) | Keep | Give selected people a handout via Send a copy. For people present, a chat attachment also works. |
+| [Q31](../docs/OPEN-QUESTIONS.md#L43) | Keep | Replace one invitation while retaining its seat. Everyone else keeps their links. |
+| [Q32](../docs/OPEN-QUESTIONS.md#L44) | Keep | Explain failures, blocked devices, unavailable actions and recovery. Brief GM absence should be survivable. |
+| [Q33](../docs/OPEN-QUESTIONS.md#L45) | Keep | Separate release, protocol and storage versions. Explain incompatibility before admission. Avoid forced reload. |
+| [Q34](../docs/OPEN-QUESTIONS.md#L46) | Open | Six people plus OBS is a useful load scenario. Simulated peers help, real upload and playback still need measurement. |
+| [Q35](../docs/OPEN-QUESTIONS.md#L47) | Keep | Back up ordinary game folders independently. Keep credentials out of exports and shared replicas. |
+| [Q36](../docs/OPEN-QUESTIONS.md#L48) | Keep | Phone and tablet participation for players. GM mobile hosting remains open. |
+| [Q37](../docs/OPEN-QUESTIONS.md#L49) | Replaced | The earliest milestone list has evolved. Use the GM minimum and post-implementation checklist below. |
+| [Q38](../docs/OPEN-QUESTIONS.md#L57) | Out | Claude’s internal-player-only simplification would drop the GM’s existing streaming sources. |
+| [Q39](../docs/OPEN-QUESTIONS.md#L58) | Keep | Avoid session copies. Duplicate a game file deliberately for a variant. |
+| [Q40](../docs/OPEN-QUESTIONS.md#L59) | Replaced | Claude suggested rolls follow To. GM chose two explicit commands independent of message recipients. |
+| [Q41](../docs/OPEN-QUESTIONS.md#L60) | Open | Locked elements and per-board drawing rights only matter if players can edit. |
+| [Q42](../docs/OPEN-QUESTIONS.md#L61) | Replaced | Always showing a sheet to GM conflicts with seat ownership. Share an independent copy deliberately. |
+| [Q43](../docs/OPEN-QUESTIONS.md#L62) | Later | Player pop-outs and per-player chat restrictions can wait. Friends need little moderation. |
+| [Q44](../docs/OPEN-QUESTIONS.md#L63) | Keep | Record useful events now when enabled. External replay can be built later. |
+| [Q45](../docs/OPEN-QUESTIONS.md#L67) | Open | GM force-follow was previously wanted. Claude proposed dropping it. Default follow and a personal return button are settled. |
+| [Q46](../docs/OPEN-QUESTIONS.md#L68) | Open | Label old canvas variants as historical. No request to delete the drawings. |
+| [Q47](../docs/OPEN-QUESTIONS.md#L74) | Replaced | Automatic layouts alone → offer adaptable layouts with a personal choice. |
+| [Q48](../docs/OPEN-QUESTIONS.md#L75) | Keep | One settings entry plus quick microphone and camera controls reduces duplicate navigation. |
+| [Q49](../docs/OPEN-QUESTIONS.md#L76) | Keep | Choose Board, Share or Nothing together. The final placement of every picker remains flexible. |
+| [Q50](../docs/OPEN-QUESTIONS.md#L77) | Keep | Elapsed session timer starts with actual play, even if the group gathered earlier. |
+| [Q51](../docs/OPEN-QUESTIONS.md#L78) | Keep | One Away mode, with a bell to bring people back. Break length is negotiated by voice. |
+| [Q52](../docs/OPEN-QUESTIONS.md#L82) | Open | Keep the GM’s quality reading reminder. Compare observed call and recording quality before adding controls. |
+| [Q53](../docs/OPEN-QUESTIONS.md#L98) | Keep | GM files may include audio alongside notes, boards and images. Open tracks in the preferred player where possible. |
+| [Q54](../docs/OPEN-QUESTIONS.md#L99) | Later | Community voice or LLM extensions, including group reverb. Actual uses should justify the extension mechanism. |
+| [Q55](../docs/OPEN-QUESTIONS.md#L103) | Keep | Concern about inconsistent moving parts. Test each addition against the same ownership and interaction rules. |
+| [Q56](../docs/OPEN-QUESTIONS.md#L107) | Keep | Players need sheets and multiple notes without a permissions system or template editor. |
+| [Q57](../docs/OPEN-QUESTIONS.md#L108) | Keep | Omit session-specific settings. Separate evenings through events and logs. |
+| [Q58](../docs/OPEN-QUESTIONS.md#L109) | Keep | Preserve concerns and proposals so later work can revisit them without reconstructing the conversation. |
+| [Q59](../docs/OPEN-QUESTIONS.md#L111) | Keep | Simple and flexible code is a preference. Add user-facing switches only for actual use cases. |
+| [Q60](../docs/OPEN-QUESTIONS.md#L116) | Keep | Four settings scopes make persistence predictable. See the glossary for the theme override. |
+| [Q61](../docs/OPEN-QUESTIONS.md#L128) | Keep | Consistency and idempotency reduce learning and repeated actions after reconnects. |
+| [Q62](../docs/OPEN-QUESTIONS.md#L131) | Keep | Use Excalidraw for both illustrations and sketches. Past Draw.io workarounds do not prescribe interaction. |
+| [Q63](../docs/OPEN-QUESTIONS.md#L132) | Replaced | Parsing track names gave way to optional MPRIS metadata in Q75. Avoid provider-specific integrations. |
+| [Q64](../docs/OPEN-QUESTIONS.md#L149) | Keep | GM may create a custom theme or enforce a standard or custom one. Disable the player selector visibly while enforced. |
+| [Q65](../docs/OPEN-QUESTIONS.md#L151) | Keep | Separate GM camera, participant, visual and audio sources for editing. Music isolation remains a gap. |
+| [Q66](../docs/OPEN-QUESTIONS.md#L152) | Replaced | Full player UI including chat in OBS → composed media or individual streams. Spectator links provide public chat. |
+| [Q67](../docs/OPEN-QUESTIONS.md#L153) | Replaced | Recent-image picker and a separate image mode → place art on the board. Revisit only if needed. |
+| [Q68](../docs/OPEN-QUESTIONS.md#L154) | Keep | Clickable links, expandable pictures, GIFs and small files reduce trips to another messenger. |
+| [Q69](../docs/OPEN-QUESTIONS.md#L155) | Keep | Game-level logging switch. Preserve messages, rolls, arrivals and departures. Away events were requested too. |
+| [Q70](../docs/OPEN-QUESTIONS.md#L156) | Open | GM raised dependency compromise and Bun. Evaluate the toolchain separately from adding product features. |
+| [Q71](../docs/OPEN-QUESTIONS.md#L157) | Keep | TypeScript is already the app language. Converting standalone browser scripts remains undecided. |
+| [Q72](../docs/OPEN-QUESTIONS.md#L158) | Later | Review implementation and dependency choices once stable. The GM wants to understand the resulting code. |
+| [Q73](../docs/OPEN-QUESTIONS.md#L162) | Keep | Board is the sole built-in surface for art. Screen sharing remains another visual source. |
+| [Q74](../docs/OPEN-QUESTIONS.md#L176) | Keep | Adapt to available space, including wide chat and narrow phones. Keep faces visible where possible. |
+| [Q75](../docs/OPEN-QUESTIONS.md#L188) | Keep | External music input with optional MPRIS metadata and a browser tab path. Browser-only use must remain practical. |
+| [Q76](../docs/OPEN-QUESTIONS.md#L210) | Keep | Game owns preparation and settings. Session marks one sitting for history, timer and logs. |
+| [Q77](../docs/OPEN-QUESTIONS.md#L224) | Replaced | Keep separate personal file lists and owner editing. GM-hosted storage and privileged browsing give way to local files and explicit copies. |
+| [Q78](../docs/OPEN-QUESTIONS.md#L243) | Replaced | Keep internal boundaries. Mandatory module toggles and a third-party plugin API are outside current scope. |
+
+## Playing and preparing a game
+
+| ID | Status | Wish and reason | Evidence |
+| --- | --- | --- | --- |
+| G01 | Core | Conduct the evening without juggling tools. Conversation with faces, chat, dice, music, showing visuals and a watchable OBS recording define success for this GM. | [Minimum](decisions.md#minimum-for-the-gms-games) |
+| G02 | Keep | Host and play in the browser without accounts, installers, typed passwords, extensions or a server the group operates. Personal desktop shortcuts are welcome. | [Access](decisions.md#browser-access-and-optional-desktop-tools) |
+| G03 | Keep | Several games per workspace. Create, rename, switch and explicitly confirm removal because links and materials are affected. Back up or move the versioned folder. | [Scope](../docs/V1-SCOPE.md#L17) |
+| G04 | Keep | Join by familiar link, choose devices and display name, remember choices. Mute, disable camera, leave independently, or adjust one person’s volume without affecting others. | [Call](../docs/PRD.md#L478) |
+| G05 | Open | Sensible quality defaults, custom presets for good audio, good video, silent viewing, audio only and weak links. Preset contents remain open. GM controls call quality for now. | [Wishes](../docs/PRD.md#L40) · [Scope](../docs/V1-SCOPE.md#L24) |
+| G06 | Keep | Highlight the active speaker including yourself in blue. GM can soft-mute, player can unmute. Avoid a complex moderator system among friends. | [Call controls](../docs/V1-SCOPE.md#L29) |
+| G07 | Keep | Away dims the screen, silences the call and cuts camera and mic. Keep chat usable. Restore previous states on return. Ring one or all, offer recall when GM returns. No break countdown. | [Breaks](../docs/V1-SCOPE.md#L35) |
+| G08 | Keep | Embedded Excalidraw, prepared scenes, images, drawing, erasing, moving, undo, zoom, auto-follow, manual exploration and Back to GM. Preserve the current concept. Tabs and covering rectangles were workarounds. | [Board](../docs/PRD.md#L508) · [Clarification](principles.md) |
+| G09 | Keep | GM shares a tab, window or screen. One working visual path suffices for minimum play. Keep existing sharing while its long-term priority is open. | [Minimum](decisions.md#minimum-for-the-gms-games) |
+| G10 | Keep | YouTube Music is the GM’s usual source. Other players and services should work. After setup aim for one action. Independent stream, GM send level and monitoring, local mute and volume for each listener. Only GM controls playback. | [Music](../docs/PRD.md#L582) · [Controls](../docs/V1-SCOPE.md#L38) |
+| G11 | Later | Optional live track name, artist and artwork, plus transport controls where possible. Match the metadata to the source actually being broadcast. | [Q75](../docs/OPEN-QUESTIONS.md#L188) |
+| G12 | Keep | Standard dice expressions including modifiers, Fudge, keep/drop and exploding dice. Show individual dice and totals where authorized. Discord remains a personal fallback. | [Dice](../docs/PRD.md#L562) |
+| G13 | Out | Separate initiative tracking, fixed game systems, dedicated character objects and sheet templates would add rules the group manages itself. | [Initiative](../docs/PRD.md#L741) · [Seats](decisions.md#seats-and-access) |
+| G14 | Later | Remember window positions across monitors, separate GM tools and player-view window. Companion devices may eventually share a seat. Keep a single active participant for now. | [Windows](../docs/PRD.md#L258) · [Seats](decisions.md#seats-and-access) |
+| G15 | Open | Prefer invisible GM message verification if it adds no friction. Trust among friends is acceptable. Admission after backup restore remains open. | [Privacy](../docs/PRD.md#L731) |
+| G16 | Keep | Test perceptible responsiveness, originally around one second for board, chat and rolls, and upload for six people plus OBS. These are targets to measure. | [Original targets](../docs/PRD.md#L754) |
+
+## Interface and feedback from actual builds
+
+| ID | Status | Wish and reason | Evidence |
+| --- | --- | --- | --- |
+| U01 | Keep | Calm player view, game name, side rail, quick mic and camera selectors, visible Leave or End and elapsed time. Explain actions that are unavailable. | [Scope](../docs/V1-SCOPE.md#L9) |
+| U02 | Keep | One GM sheet with related actions together. Workspace above game dropdown. Group links and controls by person, keep common copy actions visible, tuck rare destructive actions away. | [Grouping](../docs/DEV-PLAN.md#L353) · [Workspace](../docs/DEV-PLAN.md#L499) |
+| U03 | Keep | Keep Table / Game settings while connected. Remove redundant navigation only where equivalent. The left list highlights location, jumps and toggles sections on repeat. | [Navigation](../docs/DEV-PLAN.md#L950) · [Correction](../docs/DEV-PLAN.md#L1177) |
+| U04 | Keep | Same profile, mic, camera, speaker and appearance controls for GM and players. Explicit Save and Cancel for profile drafts. One live microphone meter with automatic or manual sensitivity and cleanup. | [Controls](../docs/DEV-PLAN.md#L524) · [Save](../docs/DEV-PLAN.md#L965) |
+| U05 | Keep | Theme and layout previews, adjustable scale, accent, background and font. Improve light theme readability and indicate enforced appearance. | [Reference](../docs/DEV-PLAN.md#L319) · [Appearance](../docs/DEV-PLAN.md#L767) |
+| U06 | Open | Try compact icons or emoji where they improve scanning. Avoid assuming that the latest drawing solves the GM’s ergonomic concerns. | [Icons](../docs/DEV-PLAN.md#L728) |
+| U07 | Keep | Camera-off avatar, optional large pictures, separate small and sharp versions to control transfer and avoid blurred faces. | [Images](../docs/DEV-PLAN.md#L1000) |
+| U08 | Later | Camera background blur and green-screen cutout. Interesting for presentation, optional compute cost. | [Camera](../docs/DEV-PLAN.md#L707) |
+| U09 | Keep | Slash button, discoverable examples, keyboard navigation, paperclip, drag and drop, paste, preview and full-size media. Surface type restrictions before picking. | [Chat trial](../docs/DEV-PLAN.md#L235) |
+| U10 | Keep | Resizable chat, usable wide and side file views, clear hints. Avoid losing a note when switching panels. Check Auto, side, top, grid and speaker layouts with and without visuals. | [Layouts](../docs/DEV-PLAN.md#L695) · [Morning notes](../docs/DEV-PLAN.md#L1173) |
+| U11 | Keep | Speaker big tolerates pauses, holds the last speaker in silence and gives the visual equal space. Judge with two and three or more people. Exact timing is a trial. | [Speaker](../docs/DEV-PLAN.md#L867) |
+| U12 | Keep | Centered Report a problem form with a letter the user can send. Other GMs and players need a way to report bugs. | [Feedback](../docs/DEV-PLAN.md#L983) |
+| U13 | Keep | Show only a few recent files then expand. Offer easy folder access where supported. Respect the newer ownership boundary. | [File UX](../docs/DEV-PLAN.md#L621) |
+| U14 | Open | Important GM preference for consistent VDO.Ninja-style link options across **all** links, including independent recording qualities. Decide which settings travel with a link and which remain live game policy before changing URLs. | [Explicit request](../docs/DEV-PLAN.md#L650) |
+| U15 | Keep | Verify real bitrate, resolution, microphone response and layouts. A stored setting is insufficient evidence. Include Best versus Same as the call. | [Measurements](../docs/DEV-PLAN.md#L679) |
+| U16 | Out | A master slider for all voices and individual player quality overrides were cut to avoid duplicate controls. Revisit only with a real mixing or bandwidth issue. | [Cuts](../docs/V1-SCOPE.md#L22) |
+
+## Later decisions with Codex
+
+These rows preserve the later conversation, including changes to older wishes. Links lead to the detailed records. The order of implementation is a separate choice.
+
+| ID | Status | Wish and reason | Record |
+| --- | --- | --- | --- |
+| T01 | Keep | One seat per game. Its personal invitation is sufficient for access, including available personal files. Manage names, avatars and characters yourself. No account or device enrollment. | [Seats](decisions.md#seats-and-access) |
+| T02 | Keep | Explicit takeover on a second device. Preserve unsent work on the old one. A new device can retrieve only available copies. | [Devices](decentralization.md#switching-devices) |
+| T03 | Later | Make a guest permanent without creating a moderation system. Shared guest identities need an explicit transition. | [Seats](decisions.md#seats-and-access) |
+| T04 | Keep | Leave voluntarily, Kick with immediate rejoin allowed, remove a seat for cleanup or permanent exclusion, replace one key or reset all. Preserve available metadata and files. | [Seats](decisions.md#seats-and-access) |
+| T05 | Keep | Permanent players can meet from an empty table and use a new invitation without GM. Apply newer known GM rules even with file sync off. Accept delayed revocation among disconnected friends. | [Admission](decentralization.md#admission-and-updates) |
+| T06 | Keep | Visible idle state even with GM. Only regulars and GM. Chat, dice and files available. Music, board presentation and screen sharing wait for Start. | [Lifecycle](decentralization.md#session-lifecycle) |
+| T07 | Keep | Explicit Start and End. Keep regulars connected, remove temporary audiences at End, put OBS on standby. Two minutes after the last regular or GM leaves, end unless one returns. | [End](decisions.md#ending-a-session) |
+| T08 | Open | GM suggested a warning and End after 30 minutes of GM absence. Timing and network splits need resolution. | [Timeout](decisions.md#ending-a-session) |
+| T09 | Keep | Visible chat persists across timestamped dividers. Late arrivals receive only eligible current-session history from Start, even with logging off. New idle joins start fresh. | [History](decentralization.md#conversation-dice-and-history) |
+| T10 | Keep | Chat targets people present. Show live GM visibility for DMs, enabled by default and configurable. Reserve Private and the lock for genuinely inaccessible content. | [Audiences](decisions.md#audiences-and-history) |
+| T11 | Keep | Spectator list, optional names or generated labels, access to public messages, shared files, pictures and rolls. Same chat window with spectators-only or spectators plus GM. GM may address spectators, regular players cannot target them. | [Audiences](decisions.md#audiences-and-history) |
+| T12 | Keep | /r public, /br result only for GM until Reveal. Everyone sees the fact of the roll. No silent mode, separate /gmr or recipient-dependent roll. Rejoining must preserve reveal state. | [Dice](decisions.md#dice-commands--agreed) |
+| T13 | Keep | Full logs for GM and permanent seats can contain DMs hidden in live chat. Explain this. Guests and spectators retain only their visible information. OBS receives no chat or archive. Unrevealed results stay GM-only. | [Archive](decisions.md#session-archive) |
+| T14 | Keep | Log speech intervals by default when logging, including overlap, plus joins, rolls, reveal time, scene loads and media transitions. No individual board strokes. External analysis, replay and editing need timing. | [Events](decisions.md#session-archive) |
+| T15 | Keep | External OBS links stay out of spectator counts. No external recorder indicator requested. GM handles communication. | [Audiences](decisions.md#audiences-and-history) |
+| T16 | Later | Record camera and mic on each device, preserve segments, collect originals via optional P2P, align with logs and cut automatically. Keep local capture consent and space management open. | [Recording](decisions.md#future-idea-for-distributed-recording-and-automatic-editing) |
+| T17 | Later | GM recovery from replicas and live handoff between GM machines. Today transfer the GM workspace independently. Clarify cross-device handoff before development. | [Recovery](decisions.md#gm-access-on-another-computer--option-a) |
+| T18 | Replaced | Mandatory offline launch, PWA milestone, combined home screen and saved invite manager → link-only entry. Revisit offline use later. Local persistence still matters. | [Entry](decisions.md#link-only-entry--revised-scope) |
+| T19 | Keep | Implement and run technical checks first. GM will play afterwards using a prepared checklist. A real game is no prerequisite for implementation. | [Current handoff](README.md) |
+
+## Personal files and synchronization
+
+| ID | Status | Wish and reason | Record |
+| --- | --- | --- | --- |
+| F01 | Keep | Own files locally by default. Choose a folder when first opening Files, allow changes and external edits. Browser storage and export where needed. Keep joining simple. | [Files](decisions.md#files) |
+| F02 | Keep | Multiple Markdown notes including character sheets, images, inline PDFs. GM can also keep boards and music. Show type and size caps before import. Existing 3.2 MB player transfer cap was accepted. | [Types](../docs/DEV-PLAN.md#L832) · [Limits](../docs/DEV-PLAN.md#L935) |
+| F03 | Keep | Obvious editability, automatic periodic saves, visible progress and prominent failure. Undo, recovery snapshots and export. Git remains user-managed. | [Saving](../docs/DEV-PLAN.md#L879) · [Files](decisions.md#files) |
+| F04 | Replaced | GM browsing player documents or dropping a file directly into another folder → administrative metadata only and explicit Send a copy. Trust does not require opening others’ work casually. | [Files](decisions.md#files) |
+| F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. | [Delivery](decentralization.md#send-a-copy) |
+| F06 | Later | Automatically updated shared rules, lore and sheets would help. Independent copies first. No coediting or GM edits to someone else’s original. | [Files](decisions.md#files) |
+| F07 | Keep | Optional peer sync for seats and GM. Independently opt into syncing own files and storing others’ replicas. Default both off. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
+| F08 | Keep | Phone sync defaults to own files only after opt-in to conserve traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Devices](decentralization.md#switching-devices) |
+| F09 | Keep | Exclude credentials, settings, log archives, snapshots and unrelated metadata. Isolate other people’s replicas from normal browsing, export, search and LLM agents. Protection method open under the trust model. | [Boundaries](decentralization.md#storage-trust-and-agents) |
+| F10 | Open | Snapshot depth, replica quotas, encryption, expiration, mobile volunteering and handling divergent edits. Keep unavailable distinct from empty. | [Questions](decisions.md#remaining-questions) |
+
+## Desktop launcher and engineering preferences
+
+The [launcher decisions](../../launcher/docs/PRD.md#L511) have their own scope. Desktop preferences never become installation requirements for a web participant.
+
+| ID | Status | Wish and reason | Evidence |
+| --- | --- | --- | --- |
+| L01 | Keep | Linux including NixOS and other distributions. Reproducible launcher, simple CLI picker and checks. Reduce manual game preparation across machines. | [Platform](../../launcher/docs/PRD.md#L532) |
+| L02 | Keep | Private editable game presets with per-machine overrides, hostname or explicit choice, no duplication. Dedicated Chromium profile and tabs or separate windows. | [Presets](../../launcher/docs/PRD.md#L554) |
+| L03 | Keep | Start configured apps including Discord. Use native OBS scene, profile and collection names. Leave running OBS untouched. Only record on explicit opt-in. Never terminate unrelated apps on exit. | [Native applications](../../launcher/docs/PRD.md#L532) |
+| L04 | Keep | Copy individual invitation text plus shared links. Keep GM URLs separate. Show component failures, continue where possible and list manual checks. | [Invites](../../launcher/docs/PRD.md#L250) |
+| L05 | Out | Drive and Roll20 launch steps were explicitly left out. Avoid unused setup. | [Preferences](../../launcher/docs/PRD.md#L517) |
+| L06 | Open | Session overrides, private preset sync, second-machine OBS setup and verification. Earlier MKV, 30 fps and Indistinguishable Quality wish differs from observed profile. No automatic change. | [Unresolved](../../launcher/docs/PRD.md#L616) |
+| L07 | Open | Optional helper for routing, player controls and voice effects. Reusing the launcher is undecided. Keep YouTube and the existing desktop flow available. | [Roadmap](../../launcher/docs/PRD.md#L635) |
+| E01 | Keep | Prefer mature open components where reuse simplifies work. Version changes in Git, use Git LFS for project pictures and keep private presets out. | [Principles](../docs/PRD.md#L84) · [Images](../docs/DEV-PLAN.md#L594) |
+| E02 | Keep | Preserve reasons, alternatives, doubts and changed decisions. Keep Claude and Codex records separate and make the common reading order discoverable. | [Principles](../docs/PRD.md#L84) · [Guide](README.md) |
