@@ -4,17 +4,35 @@
 // used and maintained.
 //
 // It is loaded only when the first roll is made, and only on the GM's page, where all
-// rolls are made: players' pages never download it.
+// rolls are made: players' pages never download it. A load that failed (the GM's network
+// was down for a moment) is not kept: the next roll tries again (2026-12-19, bug B4).
 
 export interface Rolled { expr: string; detail: string; total: number }
 
 type Lib = typeof import('@dice-roller/rpg-dice-roller');
 let lib: Promise<Lib> | null = null;
+let load: () => Promise<Lib> = () => import('@dice-roller/rpg-dice-roller');
+
+/** Tests only: load the library another way (and forget any load so far). */
+export function setDiceLoader(fn: () => Promise<Lib>): void {
+  load = fn;
+  lib = null;
+}
+
+/** The text a roller is told when the dice library could not be loaded. */
+export const NOT_LOADED = 'This roll could not be made: the dice could not be loaded on the GM\'s computer. Try the roll again.';
 
 /** Rolls the expression; throws an Error with a short, readable message when it cannot. */
 export async function roll(expr: string): Promise<Rolled> {
-  lib ??= import('@dice-roller/rpg-dice-roller');
-  const { DiceRoll } = await lib;
+  const loading = (lib ??= load());
+  let DiceRoll: Lib['DiceRoll'];
+  try {
+    ({ DiceRoll } = await loading);
+  } catch {
+    // Forget the failed load, so the next roll loads it again.
+    if (lib === loading) lib = null;
+    throw new Error(NOT_LOADED);
+  }
   let r: InstanceType<Lib['DiceRoll']>;
   try {
     r = new DiceRoll(expr);
