@@ -6,6 +6,7 @@ import { pickAvatar } from './avatar';
 import { Avatar } from './Tile';
 
 export interface JoinResult {
+  saveData?: boolean;
   name: string;
   avatar?: string;
   password?: string;
@@ -34,6 +35,9 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
+  const player = !!link.gm && !nameFirst && !action;
+  const [saveData, setSaveData] = useState(() => player && (prefs.saveData ??
+    matchMedia('(pointer: coarse) and (max-width: 700px)').matches));
   // A shared link (guest or spectator) is used by different people, so nothing is
   // remembered for it beyond this tab: every guest starts with a blank name and picture
   // (GM, 2026-12-17). The tab keeps them, so a reload does not ask again.
@@ -60,7 +64,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const [camId, setCamId] = useState(prefs.camId);
   const [speakerId, setSpeakerId] = useState(prefs.speakerId);
   const [micOn, setMicOn] = useState(prefs.micOn);
-  const [camOn, setCamOn] = useState(prefs.camOn);
+  const [camOn, setCamOn] = useState(!saveData && prefs.camOn);
   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -74,7 +78,8 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
     let mine: MediaStream | null = null;
     (async () => {
       const c = watch ? { stream: new MediaStream(), problem: undefined }
-        : link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId, prefs.cleanup !== false);
+        : link.fake ? fakeCapture(name || 'fake') : await capture(micId, camId, prefs.cleanup !== false, !saveData);
+      if (saveData) for (const t of c.stream.getVideoTracks()) { c.stream.removeTrack(t); t.stop(); }
       if (cancelled) return c.stream.getTracks().forEach((t) => t.stop());
       mine = c.stream;
       setStream(c.stream);
@@ -87,7 +92,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
       if (!handedOver.current) mine?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [micId, camId, link.fake]);
+  }, [micId, camId, link.fake, saveData]);
 
   useEffect(() => {
     if (video.current) video.current.srcObject = stream;
@@ -113,6 +118,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
       micId, camId, speakerId, micOn, camOn,
     });
     onJoin({
+      saveData,
       name: name.trim(),
       avatar,
       password: password || undefined,
@@ -144,15 +150,15 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
         </div>
         <div className="join-cols">
           {!watch && <div className="join-preview">
-            <div className="preview">
+            {!saveData && <div className="preview">
               <video ref={video} autoPlay playsInline muted style={{ visibility: hasCam && camOn ? 'visible' : 'hidden' }} />
               {(!hasCam || !camOn) && <Avatar name={name} image={avatar} />}
               <span className="nameplate">{name || 'You'}</span>
-            </div>
+            </div>}
             <div className="row">
-              <button type="button" className={camOn && hasCam ? '' : 'off'} disabled={!hasCam} onClick={() => setCamOn(!camOn)}>
+              {!saveData && <button type="button" className={camOn && hasCam ? '' : 'off'} disabled={!hasCam} onClick={() => setCamOn(!camOn)}>
                 {hasCam ? (camOn ? 'Camera on' : 'Camera off') : 'No camera'}
-              </button>
+              </button>}
               <button type="button" className={micOn && hasMic ? '' : 'off'} disabled={!hasMic} onClick={() => setMicOn(!micOn)}>
                 {hasMic ? (micOn ? 'Mic on' : 'Mic off') : 'No microphone'}
               </button>
@@ -181,7 +187,10 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
               </label>
             )}
-            {!watch && <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />}
+            {player && <label className="data-choice"><span><input type="checkbox" data-act="join-data" checked={saveData}
+              onChange={e => { setStream(null); setCamOn(false); setSaveData(e.target.checked); savePrefs({ saveData: e.target.checked }); }} /> Save data</span>
+              <span className="dim small">Voice, chat and board. No cameras. Screen and music on request.</span></label>}
+            {!watch && !saveData && <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />}
             {!watch && <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />}
             {canPickSpeakers && devices.speakers.length > 0 && (
               <DeviceSelect label="Speakers" list={devices.speakers} value={speakerId} onChange={setSpeakerId} />

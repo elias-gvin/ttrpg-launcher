@@ -881,3 +881,16 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .spectator-list summary { cursor: pointer; color: var(--accent); }
 .spectator-list .popover { padding: 12px 16px; max-height: 50vh; overflow: auto; overflow-wrap: anywhere; min-width: 165px; }
 .spectator-list .popover > div { margin-top: 6px; }
+.data-choice input { width: auto; accent-color: var(--accent); margin: 0 6px 0 0; }
+.data-button, .data-sources button { padding: 6px 9px; font-size: 13px; white-space: nowrap; }
+.data-button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.data-sources { display: flex; justify-content: center; gap: 8px; padding: 4px; }
+.voice-summary { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: auto; background: var(--panel); border-radius: 12px; }
+.voice-meter { font-size: clamp(14px, 4vw, 22px); font-weight: 600; overflow-wrap: anywhere; }
+.voice-summary button { font-size: 13px; }
+.table.phone .panel-mic { position: fixed; right: 54px; top: 6px; z-index: 31; padding: 8px; width: 40px; height: 40px; }
+.table.phone .middle:has(.panel-mic) aside.chat .chat-head { padding-right: 100px; }
+.voice-summary:has(.voice-chat) { width: min(94%, 420px); padding: 18px; gap: 6px; }
+.voice-chat { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: left; width: 100%; }
+.voice-chat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-chat strong { text-align: center; color: var(--accent); }

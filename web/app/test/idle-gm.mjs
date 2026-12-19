@@ -159,10 +159,14 @@ try {
 
   await phone.bringToFront();
   await phone.waitForSelector(idle + ' [data-gm-away]', { visible: true });
+  await phone.waitForSelector('[data-act=save-data][aria-pressed=true]', { visible: true });
+  await phone.waitForSelector('[data-voice-summary]', { visible: true });
+  assert.equal(await phone.$('[data-kind=cam]'), null);
   await phone.waitForSelector('[data-act=files-toggle]', { visible: true });
   await phone.click('[data-act=chat-toggle]');
   await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
   await phone.type('[data-chat-input]', 'Keep my draft');
+  await phone.waitForSelector('[data-act=panel-mic]', { visible: true });
   await phone.tap('[data-act=panel-close]');
   await phone.waitForSelector('[data-chat-input]', { hidden: true });
   await phone.tap('[data-act=files-toggle]');

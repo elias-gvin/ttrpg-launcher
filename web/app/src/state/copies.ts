@@ -8,6 +8,7 @@ interface IO {
   send(to: string, msg: CopyMsg): boolean;
   online(id: string): boolean;
   ready(): boolean;
+  saveData?(): boolean;
   save(name: string, blob: Blob): Promise<void>;
   changed(): void;
 }
@@ -16,6 +17,8 @@ const CHUNK = PART_CHARS / 4 * 3; // whole base64 groups
 const RETRY_MS = 8_000;
 const EXPIRE_MS = 120_000;
 interface Incoming {
+  approved?: boolean;
+  paused?: boolean;
   id: string;
   name: string;
   bytes: number;
@@ -34,6 +37,19 @@ export class Copies {
   private stopped = false;
   private refresh = 0;
   private incoming = new Map<string, Incoming>();
+  get paused() {
+    return [...this.incoming].filter(([, job]) => job.paused).map(([from, job]) => ({
+      from, id: job.id, name: job.name, bytes: job.bytes,
+    }));
+  }
+  approve(from: string, id: string) {
+    const job = this.incoming.get(from);
+    if (!job?.paused || job.id !== id || !this.io.online(from)) return;
+    job.approved = true;
+    job.paused = false;
+    this.send(from, id, { op: 'get', i: job.parts.length });
+    this.io.changed();
+  }
   private offered = new Map<string, number>();
   private sending = new Set<string>();
 
@@ -170,6 +186,12 @@ export class Copies {
       }
       if (this.stopped || !this.io.online(from) || !this.io.ready()) return;
       if (job.parts.length * CHUNK < job.bytes) {
+        if (this.io.saveData?.() && !job.approved) {
+          job.paused = true;
+          this.io.changed();
+          return;
+        }
+        job.paused = false;
         this.send(from, id, { op: 'get', i: job.parts.length });
         return;
       }

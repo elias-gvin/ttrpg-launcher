@@ -100,7 +100,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
       gmId: link.gm, key: link.key, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret,
-      guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
+      saveData: joined.saveData, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,6 +110,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
   const room = session.room;
   const watch = link.role === 'watch';
   const [micOn, setMicOn] = useState(joined.micOn);
+  const [switchingData, setSwitchingData] = useState(false);
+  const [showPeople, setShowPeople] = useState(false);
   const [camOn, setCamOn] = useState(joined.camOn);
   const [error, setError] = useState<string>();
   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
@@ -287,6 +289,31 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
     room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam, away: isAway });
   };
 
+  const changeData = async () => {
+    const next = !session.saveData;
+    setSwitchingData(true);
+    setOpen(null);
+    if (next) {
+      beforeAway.current.cam = false;
+      applyMedia({ mic: micOn, cam: false }, away, false);
+    }
+    savePrefs({ saveData: next, camOn: false });
+    try { await session.dataMode(next); }
+    catch { setError('Could not update all media connections. Rejoin to apply Save data.'); }
+    finally { setSwitchingData(false); }
+  };
+
+  const enableCamera = async () => {
+    if (session.saveData || away || switchingData) return;
+    try {
+      const track = await openTrack('video', loadPrefs().camId);
+      if (session.saveData) { track.stop(); return; }
+      await room.replaceTrack(undefined, track);
+      setCamOn(true);
+      room.setMedia({ mic: micOn && hasMic, cam: true });
+    } catch { setError('Could not start the camera. Check camera access.'); }
+  };
+
   const toggle = (kind: 'mic' | 'cam') => {
     const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
     if (next.mic) setGmMuted(false);
@@ -355,11 +382,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
 
   const switchDevice = async (kind: 'mic' | 'cam', deviceId: string) => {
     setOpen(null);
+    if (kind === 'cam' && session.saveData) return;
     try {
       if (kind === 'mic') {
         await useMic(deviceId, cleanup);
       } else {
         const track = await openTrack('video', deviceId);
+        if (session.saveData) { track.stop(); return; }
         track.enabled = camOn;
         await room.replaceTrack(stream.getVideoTracks()[0], track);
       }
@@ -526,6 +555,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
   useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
   const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
+    : session.copies?.paused.length ? 'A file is waiting for download'
     : seenCopies < session.filesRevision ? 'New file received' : '');
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 
@@ -609,6 +639,40 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
     hint = session.gmPresent ? 'Waiting for the GM to let you in…' : null;
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
+  const compact = phone && session.saveData && !showPeople;
+  const recent = compact && !session.boardOn && !share ? session.chatView().slice(-4).filter(it =>
+    !it.boundary && !it.to && !it.spectators && !it.error && (it.text || it.roll)) : [];
+  const speakers = [ ...(!watch && voices.speaking.has(id) ? ['You'] : []),
+    ...peers.filter(p => voices.speaking.has(p.id)).map(p => p.name) ].join(', ');
+  const tiles = [
+          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} avatarLarge={session.selfAvatarLarge} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
+          ...peers.map((p) => (
+            <Tile
+              key={p.id}
+              id={p.id}
+              name={p.name}
+              avatar={p.avatar}
+              avatarLarge={session.bigPictureOf(p.id)}
+              onWantLarge={session.saveData ? undefined : () => session.wantBigPicture(p.id)}
+              featured={(layout === 'speaker' && p.id === bigId) || (peers.length === 1 && !share && !session.boardOn)}
+              onBig={session.saveData ? undefined : (big) => session.drawnBig(p.id, big)}
+              stream={p.stream}
+              mic={p.mic}
+              away={p.away}
+              muted={away}
+              big={session.bigAvatars}
+              cam={!session.saveData && p.cam}
+              link={p.link}
+              speaking={voices.speaking.has(p.id)}
+              volume={volumes[p.id] ?? 1}
+              onVolume={(v) => setVolume(p.id, v)}
+              speakerId={speakerId}
+              onRemove={session.isGm ? () => session.remove(p.id) : undefined}
+              onMute={session.isGm ? () => session.mute(p.id) : undefined}
+              onRing={session.isGm && p.away ? () => session.ring(p.id) : undefined}
+            />
+          )),
+        ];
   return (
     <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-session={checking ? 'checking' : active ? 'active' : idle ? 'idle' : undefined} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
@@ -617,13 +681,21 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
           <summary className="small" aria-label={`Show ${watchers} spectators`}>👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></summary>
           <div className="popover down"><b>Spectators</b>{session.spectators().map(p => <div key={p.id}>{p.name}</div>)}</div>
         </details>}
-        {active && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
+        {active && (!session.saveData || session.allowMusic) && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
         <span className="grow" />
+        {!!link.gm && !gm && <button className="data-button" data-act="save-data" aria-pressed={session.saveData}
+          disabled={switchingData} onClick={() => void changeData()} title="Keep voices, chat and board. Pause cameras, music, screen and automatic file sync.">
+          {session.saveData ? '✓ Save data' : 'Save data'}
+        </button>}
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
         {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>}
       </header>
 
+      {session.saveData && active && (session.screenOn || session.musicOn) && <div className="data-sources">
+        {session.screenOn && <button data-act="data-screen" onClick={() => session.requestSource('screen')}>{session.allowScreen ? 'Pause screen' : 'View screen'}</button>}
+        {session.musicOn && <button data-act="data-music" onClick={() => session.requestSource('music')}>{session.allowMusic ? 'Pause music' : 'Listen to music'}</button>}
+      </div>}
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
@@ -721,6 +793,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
           </div>
         </div>
       )}
+      {phone && session.saveData && showPeople && <button className="quiet" onClick={() => setShowPeople(false)}>Back to voice view</button>}
       <Stage
         share={share}
         shareName={session.gmName}
@@ -732,38 +805,23 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
         big={bigId}
         hint={hint}
         board={active && session.boardOn ? <BoardSlot session={session} /> : undefined}
-        tiles={[
-          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} avatarLarge={session.selfAvatarLarge} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
-          ...peers.map((p) => (
-            <Tile
-              key={p.id}
-              id={p.id}
-              name={p.name}
-              avatar={p.avatar}
-              avatarLarge={session.bigPictureOf(p.id)}
-              onWantLarge={() => session.wantBigPicture(p.id)}
-              featured={(layout === 'speaker' && p.id === bigId) || (peers.length === 1 && !share && !session.boardOn)}
-              onBig={(big) => session.drawnBig(p.id, big)}
-              stream={p.stream}
-              mic={p.mic}
-              away={p.away}
-              muted={away}
-              big={session.bigAvatars}
-              cam={p.cam}
-              link={p.link}
-              speaking={voices.speaking.has(p.id)}
-              volume={volumes[p.id] ?? 1}
-              onVolume={(v) => setVolume(p.id, v)}
-              speakerId={speakerId}
-              onRemove={session.isGm ? () => session.remove(p.id) : undefined}
-              onMute={session.isGm ? () => session.mute(p.id) : undefined}
-              onRing={session.isGm && p.away ? () => session.ring(p.id) : undefined}
-            />
-          )),
-        ]}
+        tiles={compact ? [<div key="voice" className="voice-summary" data-voice-summary>
+          <div className="voice-meter">{speakers || 'Voice only'}</div>
+          <button className="quiet" onClick={() => setShowPeople(true)}>Show people ({tiles.length})</button>
+          {!session.boardOn && !share && <button className="voice-chat" onClick={() => togglePanel('chat')}>
+            {recent.map(it => <span key={it.id}><b>{it.name}</b> {it.text ?? ('🎲 ' + (it.roll?.total ?? 'Hidden roll'))}</span>)}
+            <strong>Open chat and rolls →</strong>
+          </button>}
+          <div hidden>{tiles}</div>
+        </div>] : tiles}
       />
       </div>
       {/* On a phone a panel covers the table (N13); this closes it again. */}
+      {phonePanel && !watch && hasMic && !away && (
+        <button className="panel-mic" data-act="panel-mic" aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'} onClick={() => toggle('mic')}>
+          {micOn ? <MicIcon /> : <MicOffIcon />}
+        </button>
+      )}
       {phonePanel && (
         <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table (Esc)" onClick={() => togglePanel(phonePanel)}>✕</button>
       )}
@@ -808,7 +866,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
             kind="mic"
           />
         )}
-        {!watch && (
+        {!watch && !session.saveData && !hasCam && !gm && <button className="ico" data-act="enable-camera" aria-label="Start camera" disabled={away || switchingData} onClick={() => void enableCamera()}><CameraOffIcon /></button>}
+        {!watch && !session.saveData && (hasCam || !!gm) && (
           <DeviceButton
             icon={camOn && hasCam ? <CameraIcon /> : <CameraOffIcon />}
             name={!hasCam ? 'No camera found' : away ? 'Camera is off while you are away' : camOn ? 'Camera is on. Click to turn it off' : 'Camera is off. Click to turn it on'}

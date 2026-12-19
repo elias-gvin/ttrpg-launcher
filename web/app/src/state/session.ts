@@ -81,6 +81,7 @@ export const FILE_TIMEOUT_MS = 20_000;
 export interface MediaState { state: 'loading' | 'ready' | 'failed' | 'gone'; url?: string }
 
 export interface SessionOptions {
+  saveData?: boolean;
   room: string;
   password?: string;
   id: string;
@@ -161,7 +162,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, waitForSession: !!(opts.guest || opts.watch) });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
@@ -214,6 +215,7 @@ export class Session {
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
         online: id => !!this.copyConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
+        saveData: () => this.saveData,
         send: (id, msg) => {
           const uuid = this.copyConnection(id);
           return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid);
@@ -610,12 +612,33 @@ export class Session {
     this.room.send(make<BoardGetMsg>(this.opts.id, { t: 'bget' }), uuid);
   }
 
+  get saveData() { return !!this.opts.saveData; }
+  allowScreen = false;
+  allowMusic = false;
+  async dataMode(on: boolean) {
+    if (this.isGm) return;
+    this.opts.saveData = on;
+    this.allowScreen = this.allowMusic = false;
+    this.syncScreen();
+    this.emit();
+    await this.room.setSaveData(on);
+  }
+
+  requestSource(source: 'screen' | 'music') {
+    if (source === 'screen') this.allowScreen = !this.allowScreen;
+    else this.allowMusic = !this.allowMusic;
+    this.syncScreen();
+    this.emit();
+  }
+
   /** A player's page: fetch the GM's screen and music (N12) while the roster says there are. */
   private syncScreen(): void {
     const gmId = this.opts.gmId;
     if (this.opts.gm || !gmId) return;
-    this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
-    this.room.watchMusic(this.phase === 'in' && this.musicOn && this.gmPresent ? gmId : null);
+    if (!this.screenOn) this.allowScreen = false;
+    if (!this.musicOn) this.allowMusic = false;
+    this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent && (!this.saveData || this.allowScreen) ? gmId : null);
+    this.room.watchMusic(this.phase === 'in' && this.musicOn && this.gmPresent && (!this.saveData || this.allowMusic) ? gmId : null);
   }
 
   // --- files and notes (N11) ---

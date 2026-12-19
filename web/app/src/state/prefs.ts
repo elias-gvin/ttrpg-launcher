@@ -46,6 +46,7 @@ export interface Prefs {
   musicLevel?: number;
   /** 📁 Files over the middle of the table ("wide") or in the side panel. Absent: wide. Not on a phone. */
   filesSize?: 'wide' | 'side';
+  saveData?: boolean;
 }
 
 const KEY = 'table.prefs.v1';

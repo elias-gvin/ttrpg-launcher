@@ -50,6 +50,20 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 afterEach(() => vi.restoreAllMocks());
 
 describe('direct copies', () => {
+  it('lets a recipient approve a single download before requesting any bytes in Save data', async () => {
+    const { alice, bob, io, packets, save } = pair();
+    Object.assign(io, { saveData: () => true });
+    await alice.enqueue('travel.md', new Blob(['one']), ['p_b']);
+    await settle();
+    expect(packets.map(m => m.op)).toEqual(['offer']);
+    const [offer] = bob.paused;
+    expect(offer.bytes).toBe(3);
+    bob.approve(offer.from, offer.id);
+    await settle();
+    expect(save).toHaveBeenCalledOnce();
+    expect(alice.pending).toHaveLength(0);
+  });
+
   it('only resumes at the missing chunk after congestion', async () => {
     const { alice, link, save, packets } = pair();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100);

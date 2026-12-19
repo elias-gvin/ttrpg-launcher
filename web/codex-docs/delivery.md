@@ -21,3 +21,9 @@ Steps 1–2 passed the unit suite (399 checks), production build and the archive
 Leave the spectator name blank for a generated label. Open the eye count at the top to inspect names. Recording links stay out of this list. Spectators use a text-only composer with **Spectators only** and **Spectators and GM**. The GM can select **Spectators**. Players cannot address that group. The GM browser relays the messages and keeps this session’s commentary in memory for reconnecting spectators. A GM reload can lose this history.
 
 Spectator commentary is excluded from the permanent seat feeds. A separate setting under Game log allows the GM to retain all spectator commentary locally, including remarks hidden in the GM’s live chat. This defaults off and is disclosed at the composer. It requires session logging.
+
+## 4. Phone and Save data
+
+Save data starts on for touch phones up to 700 px wide on first join, and follows the saved choice afterwards. Rotation alone changes only layout. Players can change the setting before or during a call. It omits camera capture at entry, renegotiates audio-only subscriptions, stops camera publication and makes music and screen streams opt-in. The board remains available, including its scene assets. Disabling the mode never starts the local camera by itself. A compact phone view shows voices, a people toggle and recent public chat. Mute stays accessible in panels. Explicit copies show their size before download.
+
+Verified initial audio-only and renegotiated SDK requests, a late video track, explicit copy approval and a 390×844 simulated phone joining without a GM. Actual data savings and audio interruptions on changing network mode need device measurements.

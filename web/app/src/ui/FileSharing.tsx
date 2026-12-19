@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { errorText, type FileEntry } from '../state/files';
+import { sizeText } from '../state/chat';
 import { FileProblem, type Session } from '../state/session';
 import type { PersonalFiles } from '../state/personalFiles';
 import type { StorageChange } from '../state/storageCopy';
@@ -125,6 +126,10 @@ export function Outbox({ session }: { session: Session }) {
   return (
     <>
       {(error || copies.error) && <div className="files-alarm" role="alert">{error || copies.error}</div>}
+      {copies.paused.map(c => <div key={c.id} className="file-options">
+        {people.find(p => p.id === c.from)?.name ?? 'A player'} sent {c.name} · {sizeText(c.bytes)}
+        <button onClick={() => copies.approve(c.from, c.id)}>Download this copy</button>
+      </div>)}
       {!!copies.pending.length && (
         <details className="file-options" data-copy-outbox>
           <summary>Outbox · {copies.pending.length} pending</summary>

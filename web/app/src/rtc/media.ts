@@ -61,7 +61,7 @@ async function open(constraints: MediaStreamConstraints, id?: string): Promise<M
  * Opens microphone and camera separately, so that a missing or blocked camera does not
  * take the microphone down with it (and the other way round).
  */
-export async function capture(micId?: string, camId?: string, cleanup = true): Promise<Capture> {
+export async function capture(micId?: string, camId?: string, cleanup = true, video = true): Promise<Capture> {
   const stream = new MediaStream();
   const problems: string[] = [];
   try {
@@ -70,6 +70,7 @@ export async function capture(micId?: string, camId?: string, cleanup = true): P
   } catch (err) {
     problems.push(explain(err, 'microphone'));
   }
+  if (!video) return { stream, problem: problems.join(' ') || undefined };
   try {
     const v = await open({ video: videoConstraints(camId) }, camId);
     v.getVideoTracks().forEach((t) => stream.addTrack(t));

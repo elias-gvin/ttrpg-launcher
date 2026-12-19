@@ -58,6 +58,7 @@ export interface RoomOptions {
   waitForSession?: boolean;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
+  saveData?: boolean;
 }
 
 const PING_EVERY_MS = 2000;
@@ -599,7 +600,38 @@ export class Room {
     }
   }
 
+  /** Re-negotiate real subscriptions. Hiding a tile would keep downloading video. */
+  async setSaveData(on: boolean) {
+    if (!!this.opts.saveData === on) return;
+    this.opts.saveData = on;
+    const sdk = this.sdk;
+    if (!sdk) return;
+    const jobs: Promise<void>[] = [];
+    if (on) {
+      for (const track of (this.guestStream ?? this.local)?.getTracks() ?? []) {
+        if (track.kind !== 'video') continue;
+        jobs.push(sdk.removeTrack(track));
+        track.stop();
+      }
+      for (const stream of [this.guestStream, this.local]) {
+        for (const track of stream?.getTracks() ?? []) if (track.kind === 'video') {
+          track.stop();
+          stream!.removeTrack(track);
+        }
+      }
+    }
+    if (this.admitted) for (const peer of [...this.peers.values()]) {
+      sdk.stopViewing(peer.id);
+      for (const track of peer.stream.getTracks()) track.stop();
+      peer.stream = new MediaStream();
+      jobs.push(this.subscribe(sdk, peer.id));
+    }
+    this.onChange();
+    await Promise.all(jobs);
+  }
+
   private wants(kind: 'audio' | 'video', id: string): boolean {
+    if (kind === 'video' && this.opts.saveData) return false;
     const w = this.opts.want?.[kind] ?? 'all';
     return w === 'all' || (w !== 'none' && w.includes(id));
   }
@@ -657,6 +689,7 @@ export class Room {
         return;
       }
       if (!d.streamID || !this.isPerson(d.streamID)) return;
+      if (d.track.kind === 'video' && this.opts.saveData) { d.track.stop(); return; }
       const p = this.peer(d.streamID);
       p.uuid = d.uuid;
       p.lastHeard = Date.now();

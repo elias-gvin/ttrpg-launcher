@@ -22,6 +22,7 @@ vi.mock('@vdoninja/sdk', () => ({
     async disconnect() {}
     async joinRoom() {}
     async publish(stream: MediaStream) { mock.published = stream; }
+    async removeTrack(track: MediaStreamTrack) { mock.published?.removeTrack(track); }
     async replaceTrack(old: MediaStreamTrack, next: MediaStreamTrack) {
       mock.published!.removeTrack(old);
       old.stop();
@@ -59,6 +60,23 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('waiting room media', () => {
+  it('negotiates audio without camera video and drops the camera when Save data is enabled', async () => {
+    const room = new Room({ ...opts, saveData: true });
+    await room.join(stream(), { mic: true, cam: false });
+    event('videoaddedtoroom', { streamID: 'gm', uuid });
+    room.setAdmitted(true);
+    expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: false });
+    await room.setSaveData(false);
+    expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: true });
+    await room.setSaveData(true);
+    expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: false });
+    expect(enabled()).toEqual([true]);
+    const late = new Track('video');
+    event('track', { streamID: 'gm', uuid, track: late });
+    expect(late.stop).toHaveBeenCalled();
+    await room.leave();
+  });
+
   it('keeps the publisher data channel for admission and isolates guest preview and device changes', async () => {
     const room = new Room(opts);
     const preview = stream();
