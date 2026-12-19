@@ -142,6 +142,35 @@ const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
 
 describe('chat through the GM', () => {
+  it('keeps archive copies separate from live audiences and hides blind totals until reveal', async () => {
+    const { gm, a, b, w, ann } = await table();
+    const save = vi.spyOn(b.archive!, 'save');
+    expect(w.archive).toBeUndefined();
+    gm.say({ kind: 'text', text: 'only Ann live' }, ann.id);
+    expect(texts(b)).toEqual([]);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ audience: 'direct', type: 'chat' }));
+    a.say({ kind: 'roll', expr: '1d6', blind: true });
+    await settle();
+    const row = save.mock.calls.at(-1)![0];
+    if (row.type !== 'chat') throw new Error('Expected roll');
+    expect(row.item.roll?.total).toBeUndefined();
+    gm.reveal(row.item.id);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ type: 'reveal', id: row.item.id }));
+    await gm.end();
+    expect(save.mock.calls.at(-1)![0].type).toBe('end');
+    save.mockClear();
+    gm.say({ kind: 'text', text: 'idle' });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('never sends archive events with logging off', async () => {
+    const { gm, a } = await table({ saveLog: false });
+    const save = vi.spyOn(a.archive!, 'save');
+    gm.say({ kind: 'text', text: 'no archive' });
+    await gm.end();
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('enables GM visibility in new games and preserves the old opt-out', () => {
     expect(newGame('New').showPrivate).toBe(true);
   });
@@ -265,7 +294,12 @@ describe('chat through the GM', () => {
     const guest = game.guestLinks.find(g => g.role === 'player')!;
     const late = new Session({ room: game.room, password: game.password, id: 'later', name: 'Late', gmId: game.gmId, key: guest.key, guest: guest.id });
     await (late.room as unknown as { join(): Promise<void> }).join();
-    const buffered = vi.spyOn(t.gm.room, 'buffered').mockReturnValueOnce(0).mockReturnValue(500_000);
+    // Archive traffic for existing seats uses different channels from this guest.
+    let first = true;
+    const buffered = vi.spyOn(t.gm.room, 'buffered').mockImplementation(uuid => {
+      if (uuid === t.gm.room.peers.get('later')?.uuid && first) { first = false; return 0; }
+      return 500_000;
+    });
     vi.useFakeTimers();
     try {
       tick(late);

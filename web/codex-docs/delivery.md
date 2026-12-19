@@ -1,0 +1,11 @@
+# Implementation handoff · web-app-v1
+
+The GM requested seven independent commits after the storage change at `36ccdb9`. The order from the last planning conversation is player archives, speech and scene events, spectators, mobile and Save data, optional file replication, an OBS recording rehearsal, then distributed recording. The UI stays in English. Automatic editing remains outside scope.
+
+## 1. Session archives on permanent seats
+
+With logging enabled, each permanent seat stores received events in this browser’s IndexedDB, scoped to the game and seat. **Chat → Export logs** downloads its available sessions as JSON Lines, including direct messages hidden from live chat. This archive is separate from the seat’s chosen files folder. Clearing site data removes it. Guest, spectator and OBS connections get no archive feed.
+
+A schema 1 line has a session start in milliseconds (`period`), `eventId`, `actor`, ISO `at`, `offsetMs` relative to the session start, `audience` and the event payload. Deduplicate by period and event ID. The GM keeps original blind totals. Seat archives get a placeholder and a later `reveal` with the result. Attachments are referenced, their bytes stay with the GM.
+
+The GM sends the current session’s feed to admitted seats and replays available records on a new connection. While disconnected, a seat with a known logging policy saves the chat it sees. Other participants may have gaps, especially for direct messages and near the end of a session. An exported archive is never fed back into a player’s live chat. Logging off and idle conversation create no log entries.

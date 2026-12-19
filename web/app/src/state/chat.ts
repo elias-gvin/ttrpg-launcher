@@ -287,7 +287,7 @@ export type LogEvent =
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
   | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
   | { type: 'chat'; item: ChatItem; recovered?: true }
-  | { type: 'reveal'; id: string };
+  | { type: 'reveal'; id: string; result?: ChatItem };
 
 /** Reads the chat back out of a log, so a reload of the GM's page keeps the history. */
 export function chatFromLog(text: string): ChatItem[] {

@@ -269,6 +269,15 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
     setText(text.startsWith('/') ? '' : '/');
     input.current?.focus();
   };
+  const [exportError, setExportError] = useState('');
+  async function exportLogs() {
+    try {
+      const file = await session.archive!.export();
+      if (!file.size) return setExportError('No saved sessions on this device yet.');
+      download(file, 'table-sessions.jsonl');
+      setExportError('');
+    } catch { setExportError('Cannot read the logs on this device. Check browser storage.'); }
+  }
   const toName = people.find((p) => p.id === to)?.name;
 
   return (
@@ -278,10 +287,14 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
       <div className="chat-head">
         <b>Chat</b>
         {session.startedAt === null ? <span className="dim small" data-chat-log="idle">Between sessions · no log</span>
-          : !session.canAskGm ? <span className="dim small" data-chat-log="away">GM offline · log paused</span> : session.logSaved
-          ? <span className="dim small" data-chat-log="saved" title="The GM's page saves the chat and the rolls of a session in its log, including direct messages.">GM log on · includes direct messages</span>
-          : <span className="dim small" data-chat-log="off" title="Nothing of this session is saved: a reload loses the chat.">not saved: the GM turned the log off</span>}
+          : session.logSaved
+          ? <span className="dim small" data-chat-log="saved">Session log on</span>
+          : <span className="dim small" data-chat-log="off">Session log off</span>}
+        {session.archive && <button className="quiet small" data-act="logs-export" title="All sessions saved for this seat in this browser" onClick={() => void exportLogs()}>Export logs</button>}
       </div>
+      {session.logSaved && <div className="chat-notice small">The GM and permanent players can save direct messages in session logs.{!session.canAskGm && ' GM offline. Logs may have gaps.'}</div>}
+      {!!session.archive?.missing && <div className="warn small" role="alert">Local log incomplete. {session.archive.missing} unsaved events. <button onClick={() => session.archive?.retry()}>Retry</button></div>}
+      {exportError && <div className="chat-notice small" role="status">{exportError}</div>}
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}
       {session.showPrivate && session.canAskGm && (
         <div className="chat-notice small" data-chat-gm-reads>

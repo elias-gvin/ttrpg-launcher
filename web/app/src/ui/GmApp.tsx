@@ -6,6 +6,7 @@ import { gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
 import type { StorageChange } from '../state/storageCopy';
+import { readArchive, type RecordLine } from '../state/archive';
 import { GameSettings } from './GameSettings';
 import { StorageDialog } from './StorageDialog';
 import { JoinScreen, type JoinResult } from './JoinScreen';
@@ -18,7 +19,7 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; saveLog?: boolean; board?: boolean; music?: 'device' | 'tab'; sharing?: boolean };
+type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; archive?: RecordLine[]; saveLog?: boolean; board?: boolean; music?: 'device' | 'tab'; sharing?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17), and since 2026-12-19
 // neither does closing it: the running session is remembered in the browser (gmLive.ts),
@@ -79,12 +80,13 @@ export function GmApp() {
     // The chat so far comes back from the session's log. A session without a log
     // (N3) starts again with an empty chat on this page: there is nothing to read.
     const saveLog = was.saveLog !== false;
-    const history = saveLog && was.startedAt !== null ? chatFromLog(await s.readLog(was.gameId, logName(was.startedAt, !was.preciseLog))) : [];
+    const text = saveLog && was.startedAt !== null ? await s.readLog(was.gameId, logName(was.startedAt, !was.preciseLog)) : '';
+    const history = chatFromLog(text);
     // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
     // Music from an input starts again by itself; a share and music from a tab cannot, the GM is told (2026-12-19).
     setLive(was.startedAt === null ? { gameId: was.gameId, joined: null } : {
       gameId: was.gameId, joined: null, startedAt: was.startedAt, lastSeen: was.aliveAt ?? was.startedAt,
-      history, saveLog, legacyLog: !was.preciseLog, board: was.board === true, music: was.music, sharing: was.sharing === true,
+      history, archive: readArchive(text), saveLog, legacyLog: !was.preciseLog, board: was.board === true, music: was.music, sharing: was.sharing === true,
     });
     setCurrentId(was.gameId);
     setView(view);
@@ -170,8 +172,9 @@ export function GmApp() {
         players: game.players.map((p) => (p.id === playerId ? { ...p, name, ...(logged ? { lastSeen: new Date().toISOString() } : {}) } : p)),
       });
     },
-    log: (startedAt, event) => {
-      if (live && store) store.log(live.gameId, logName(startedAt, !!live.legacyLog && live.startedAt === startedAt), event);
+    archive: live?.archive,
+    log: (startedAt, _event, line) => {
+      if (live && store) store.log(live.gameId, logName(startedAt, !!live.legacyLog && live.startedAt === startedAt), line);
     },
     saveMedia: async (file, blob) => {
       // Throws when nothing was written: the session then keeps the bytes in memory

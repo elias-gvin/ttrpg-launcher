@@ -102,6 +102,8 @@ export interface PresenceMsg extends Base, TableState { t: 'presence'; name: str
 export interface TableChatMsg extends Base { t: 'tableChat'; period: number; items: ChatItem[]; history?: true; receipt?: number }
 /** Acknowledges one already filtered batch on this connection, never a request to roll. */
 export interface ChatAckMsg extends Base { t: 'chatAck'; period: number; receipt: number }
+import { validRecord, type RecordLine } from '../state/archive';
+export interface ArchiveMsg extends Base { t: 'archive'; line: RecordLine }
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
  * over the connection of the GM page that let them in. An older page ignores it as unknown.
@@ -191,7 +193,7 @@ export type CopyBody =
   | { op: 'ack' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type Msg = AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -216,6 +218,9 @@ export function parse(data: unknown): Parsed {
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'archive':
+      if (!validRecord(d.line) || JSON.stringify(d.line).length > 32_000) return bad;
+      return { ok: true, msg: d as unknown as ArchiveMsg };
     case 'chatAck':
       if (!positive(d.period) || !positive(d.receipt)) return bad;
       return { ok: true, msg: d as unknown as ChatAckMsg };

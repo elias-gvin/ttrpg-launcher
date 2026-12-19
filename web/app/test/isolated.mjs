@@ -281,6 +281,11 @@ try {
   assert.ok(await page.evaluate(() => ann.say({ kind: 'text', text: 'See you next time' })));
   await page.waitForFunction(() => bob.chat[0]?.text === 'See you next time');
   assert.equal(await page.evaluate(() => events.at(-1).type), 'end');
+  const archive = await page.evaluate(async () => (await (await ann.archive.export()).text()).trim().split('\n').map(s => JSON.parse(s)));
+  assert.ok(archive.some(e => e.period === started && e.type === 'start'));
+  assert.ok(archive.some(e => e.type === 'end'));
+  assert.equal(archive.filter(e => e.item?.roll).length, 1);
+  assert.ok(!archive.some(e => e.item?.text === 'Meet before play' || e.item?.text === 'See you next time'));
   await page.evaluate(() => window.closeRTC());
   console.log('GM joins idle, starts, leaves and returns. Exactly one public roll recovered. End keeps idle chat open.');
 

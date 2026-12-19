@@ -871,7 +871,7 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
           Save full game log
           <span className="faint">
             {on
-              ? ' · the chat (direct messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved: a reload of your page loses the chat and its pictures, and blind rolls from before it can no longer be revealed.'
+              ? ' · The GM and permanent players can save session events, rolls and direct messages. The GM also saves chat attachments. Changes apply next session.'
               : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it and its pictures, and blind rolls from before it can no longer be revealed.'}
           </span>
           {running !== undefined && (

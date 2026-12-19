@@ -6,6 +6,8 @@
 
 ## Current handoff
 
+[Seven implementation tasks and verification notes](delivery.md)
+
 The GM wants implementation and technical verification first. The GM will play afterwards using the [Russian checklist](playtest.ru.md). The earlier proposal to play a real game before continuing development is superseded. No game is required to proceed. Preserve the existing board concept.
 
 | Question | Read first |

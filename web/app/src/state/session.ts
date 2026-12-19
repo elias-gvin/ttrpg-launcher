@@ -7,6 +7,7 @@
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
+import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
 import type { ChatAckMsg } from '../protocol/messages';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
@@ -46,7 +47,8 @@ export interface GmSide {
   /** A player was let in: remember the name they use and when. */
   seen(playerId: string, name: string, logged: boolean): void;
   /** Something happened that belongs in the session log. */
-  log(startedAt: number, event: LogEvent): void;
+  log(startedAt: number, event: LogEvent, line: RecordLine): void;
+  archive?: RecordLine[];
   /** Keep a chat picture as a file with the game. */
   saveMedia?(file: string, blob: Blob): Promise<void>;
   /** Read a chat picture back; null when it is not there. */
@@ -167,6 +169,7 @@ export class Session {
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
     if (opts.gm) {
+      if (opts.startedAt) this.feed.reset((opts.gm.archive ?? []).filter(l => l.period === opts.startedAt).map(l => forSeat(l, opts.id)));
       // An older GM tab cannot undo an explicit End recorded in this browser.
       const resuming = opts.startedAt !== undefined && opts.startedAt > this.clock.closed;
       if (resuming && opts.lastSeen !== undefined && Date.now() - opts.lastSeen >= EMPTY_MS) {
@@ -191,6 +194,7 @@ export class Session {
       else this.log({ type: 'start', game: opts.gm.game().name });
     }
     if (!opts.gm && opts.gmId && !opts.watch && !opts.guest) {
+      this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
       this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.fileQueues.get(opts.id)?.tail);
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
         this.checking = true;
@@ -325,7 +329,9 @@ export class Session {
    */
   showPrivate = false;
   /** Not on the GM's page: the roster said this session writes no log (N3). */
-  private noLog = false;
+  private noLog = true;
+  private archivePeriod?: number;
+  readonly archive?: SeatArchive;
   /** Whether the GM's page saves this session's chat, so the chat can say so truthfully. */
   get logSaved(): boolean { return this.startedAt !== null && (this.opts.gm ? this.saveLog : !this.noLog); }
 
@@ -1042,6 +1048,7 @@ export class Session {
       }
       if (!sent && people.length && !item.error && !item.roll) return false;
       this.chat = upsert(this.chat, [item]);
+      this.log({ type: 'chat', item });
       this.emit();
       return true;
     };
@@ -1091,7 +1098,7 @@ export class Session {
       if (this.isGm) {
         this.log({ type: 'chat', item, recovered: true });
         this.deliver(item);
-      }
+      } else this.log({ type: 'chat', item, recovered: true });
       updates.push(item);
     }
     this.chat = upsert(this.chat, updates);
@@ -1383,7 +1390,7 @@ export class Session {
     if (!gm || !item?.roll?.blind || item.roll.revealed) return;
     const next = { ...item, roll: { ...item.roll, revealed: true } };
     this.chat = upsert(this.chat, [next]);
-    this.log({ type: 'reveal', id });
+    this.log({ type: 'reveal', id, result: next });
     this.deliver(next);
     this.emit();
   }
@@ -1685,6 +1692,8 @@ export class Session {
 
   /** Keep visible scrollback on this page. Only the new period can be replayed. */
   private divider(boundary: 'start' | 'end', at: number): void {
+    this.feed.reset();
+    this.archivePeriod = undefined;
     this.earlier = [...this.chatView(), { id: `boundary:${boundary}:${at}`, boundary, at, name: '', from: '' }];
     this.chat = [];
     this.awaitingEcho.clear();
@@ -1766,11 +1775,9 @@ export class Session {
     const stopScreen = this.screenOn || !!this.room.localScreen;
     const stopMusic = this.musicOn || !!this.room.localMusic;
     const end = make<EndMsg>(this.opts.id, { t: 'end', at, startedAt: this.startedAt });
-    for (const id of this.roster.keys()) {
-      const uuid = this.room.peers.get(id)?.uuid;
-      if (uuid) this.room.send(end, uuid);
-    }
+    const targets = [...this.roster.keys()].map(id => this.room.peers.get(id)?.uuid);
     this.finishPlay(at);
+    for (const uuid of targets) if (uuid) this.room.send(end, uuid);
     this.sendRoster();
     await Promise.all([stopScreen && this.room.stopScreen(), stopMusic && this.room.stopMusic()]);
   }
@@ -1831,10 +1838,22 @@ export class Session {
   private readonly keys = new Map<string, string>();
   private readonly guests = new Map<string, string>();
 
+  private readonly feed = new ArchiveFeed((id, uuid, line) => {
+    if (!this.opts.gm || this.admittedConnections.get(id) !== uuid || this.guests.has(id)
+      || this.room.peers.get(id)?.uuid !== uuid || !this.opts.gm.game().players.some(p => p.id === id)
+      || (this.room.buffered(uuid) ?? 0) > 128_000) return false;
+    return this.room.trySend(make(this.opts.id, { t: 'archive', line }), uuid);
+  });
+
   private log(event: LogEvent): void {
     // With "Save full game log" off, nothing at all is written (N3): "off" must mean off,
     // or the folder would still hold private messages.
-    if (this.opts.gm && this.startedAt !== null && this.saveLog) this.opts.gm.log(this.startedAt, event);
+    if (this.startedAt === null || !this.logSaved) return;
+    const line = recordLine(this.startedAt, 'role' in event ? event.id : this.opts.id, event);
+    if (this.opts.gm) {
+      this.opts.gm.log(this.startedAt, event, line);
+      this.feed.append(forSeat(line, this.opts.id));
+    } else if (this.archivePeriod === this.startedAt) this.archive?.save(line);
   }
 
   private emit(): void {
@@ -1881,6 +1900,7 @@ export class Session {
     for (const seat of seats) {
       if (!seat.uuid || (uuid && uuid !== seat.uuid)) continue;
       this.room.send(directory, seat.uuid);
+      if (this.logSaved) this.feed.follow(seat.id, seat.uuid);
       const sent = this.sentRules.get(seat.uuid);
       if (rules && (!sent || sent.rules !== rules || Date.now() - sent.at > 30_000)) {
         for (let i = 0; i < rules.length; i += 24) {
@@ -2147,6 +2167,7 @@ export class Session {
       this.recCall = msg.recCall === true;
       this.showPrivate = !!msg.showPrivate;
       this.noLog = !!msg.noLog;
+      this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
       this.applyCaps();
@@ -2157,6 +2178,11 @@ export class Session {
       this.syncScreen();
       this.askBoard();
       this.emit();
+    } else if (msg.t === 'archive') {
+      if (this.phase === 'in' && this.archive && this.rosterUuid === uuid &&
+          msg.line.period === this.startedAt && this.archivePeriod === this.startedAt && this.logSaved) {
+        this.archive.save(forSeat(msg.line, msg.from));
+      }
     } else if (msg.t === 'seats') {
       if (!this.personal || this.phase !== 'in' || uuid !== this.rosterUuid) return;
       this.directory = msg.seats;
