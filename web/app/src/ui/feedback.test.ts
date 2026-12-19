@@ -14,6 +14,12 @@ describe('"Report a problem" (N8)', () => {
     expect(r.body).toContain('Time: 2026-12-18T01:02:03.000Z');
   });
 
+  it('what the person typed goes under "What happened:", before the details', () => {
+    const t = report('GM', 'UA', new Date('2026-12-18T01:02:03Z'), '  The board froze.\nTwice.  ');
+    expect(t.body.startsWith('What happened:\nThe board froze.\nTwice.\n\n---\n')).toBe(true);
+    expect(t.body).toContain('Role: GM');
+  });
+
   it('the mail link is encoded so that a mail program reads it back exactly', () => {
     const link = mailto('gm+table@example.org', r);
     expect(link.startsWith('mailto:gm%2Btable@example.org?subject=')).toBe(true);

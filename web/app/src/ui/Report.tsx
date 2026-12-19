@@ -1,59 +1,118 @@
-// The "Report a problem" line at the bottom of Settings and of Game settings (N8).
+// "Report a problem" (N8): a line at the bottom of Settings and under the list of Game
+// settings. Pressing it opens one form in the middle of the screen, the same for the GM and
+// the players (GM, 2026-12-18 12:36: "user should get a proper opened form in the middle of
+// the screen"). The form says what goes with the report and where it goes: with an address
+// set, Send opens the person's mail program with the letter; without one, nothing is sent
+// from here and the main button copies the report instead.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FEEDBACK_EMAIL, mailto, report } from './feedback';
 
+/** What was typed, kept while the page is open, so closing the form by a slip loses nothing. */
+let typedSoFar = '';
+
 export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?: string }) {
-  // The letter as it was when the box was opened; the panel re-renders often (the level bar).
-  const [text, setText] = useState<string | null>(null);
-  // 'yes' after a copy that worked; 'no' where the browser would not copy (no clipboard
-  // access, or it refused): the text is then selected for the person to copy by hand.
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
-  // Made when it is used, so the time in it is the time of the report.
-  const letter = () => report(role, navigator.userAgent);
-  if (to) {
-    return (
-      <div className="report faint small" data-report>
-        Something not working?{' '}
-        <a href={mailto(to, letter())} data-act="report-problem" onClick={(e) => { e.currentTarget.href = mailto(to, letter()); }}>✉ Report a problem</a>
-      </div>
-    );
-  }
-  const toggle = () => {
-    if (text !== null) return setText(null);
-    const r = letter();
-    setText(`Subject: ${r.subject}\n\n${r.body}`);
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    // Back where the person was (the button stays in the page while the form is open).
+    opener.current?.focus();
   };
   return (
     <div className="report faint small" data-report>
       Something not working?{' '}
-      <button className="quiet" data-act="report-problem" aria-expanded={text !== null} onClick={toggle}>✉ Report a problem</button>
-      {text !== null && (
-        <div className="report-box" data-report-box>
-          <div>No address for reports is set yet. Copy this, add what happened, and send it to whoever looks after this app.</div>
-          <textarea ref={box} readOnly rows={7} value={text} onFocus={(e) => e.currentTarget.select()} />
-          <button
-            className="small-btn"
-            data-act="report-copy"
-            onClick={() => {
-              const byHand = () => {
-                box.current?.focus();
-                box.current?.select();
-                setCopied('no');
-              };
-              if (!navigator.clipboard?.writeText) return byHand();
-              navigator.clipboard.writeText(text).then(() => {
-                setCopied('yes');
-                setTimeout(() => setCopied(null), 1500);
-              }, byHand);
-            }}
-          >
-            {copied === 'yes' ? 'Copied ✓' : '⧉ Copy'}
-          </button>
-          {copied === 'no' && <span data-report-copy-by-hand>Select and copy with Ctrl+C</span>}
+      <button ref={opener} className="quiet" data-act="report-problem" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>✉ Report a problem</button>
+      {open && createPortal(<ReportForm role={role} to={to} onClose={close} />, document.body)}
+    </div>
+  );
+}
+
+function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: () => void }) {
+  const [what, setWhat] = useState(typedSoFar);
+  // 'yes' after a copy that worked; 'no' where the browser would not copy: the whole report is then shown selected.
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const [sent, setSent] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const whole = useRef<HTMLTextAreaElement>(null);
+  const form = useRef<HTMLDivElement>(null);
+  // Made when it is used, so the time in it is the time of the report.
+  const letter = () => report(role, navigator.userAgent, new Date(), what);
+  const asText = () => { const r = letter(); return `Subject: ${r.subject}\n\n${r.body}`; };
+  const [shownLetter, setShownLetter] = useState('');
+
+  useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => { if (copied === 'no') { whole.current?.focus(); whole.current?.select(); } }, [copied]);
+  const done = copied === 'yes' || sent;
+  const leave = () => {
+    // A report that went out (copied or sent) is finished; one only closed is kept for next time.
+    typedSoFar = done ? '' : what;
+    onClose();
+  };
+
+  const copy = () => {
+    const text = asText();
+    const byHand = () => { setShownLetter(text); setCopied('no'); };
+    if (!navigator.clipboard?.writeText) return byHand();
+    navigator.clipboard.writeText(text).then(() => setCopied('yes'), byHand);
+  };
+  const send = () => {
+    window.location.href = mailto(to, letter());
+    setSent(true);
+  };
+
+  return (
+    <div className="overlay" data-report-overlay onMouseDown={(e) => { if (e.target === e.currentTarget) leave(); }}>
+      <div
+        ref={form}
+        className="card dialog report-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-title"
+        data-report-box
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); return; }
+          // Tab stays inside the form while it is open.
+          if (e.key !== 'Tab' || !form.current) return;
+          const all = [...form.current.querySelectorAll<HTMLElement>('textarea, button:not([disabled])')];
+          const first = all[0];
+          const last = all[all.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }}
+      >
+        <h1 id="report-title">Report a problem</h1>
+        <label className="stack" htmlFor="report-what">What happened? What did you expect instead?</label>
+        <textarea
+          id="report-what"
+          ref={box}
+          data-report-text
+          rows={9}
+          value={what}
+          placeholder="For example: I pressed Share screen, the players saw a black picture for a minute."
+          onChange={(e) => { setWhat(e.target.value); setCopied(null); setSent(false); }}
+        />
+        <div className="small dim" data-report-where>
+          Goes with it: the app version, your browser, the time and your role: {role}.{' '}
+          {to
+            ? <>Send opens your mail program with the letter to <b>{to}</b> filled in; you see it there before it goes.</>
+            : <><b>No address for reports is set yet, so nothing is sent from here.</b> Copy report puts the whole report on the clipboard: paste it into a message to whoever looks after this app.</>}
         </div>
-      )}
+        {copied === 'yes' && <div className="small set-enforced" data-report-done>Copied ✓ Paste it into a message to whoever looks after this app.</div>}
+        {sent && <div className="small set-enforced" data-report-done>Your mail program should open with the letter. If nothing opened, use Copy report instead.</div>}
+        {copied === 'no' && (
+          <div className="report-byhand">
+            <span className="small" data-report-copy-by-hand>The browser would not copy. Select and copy with Ctrl+C:</span>
+            <textarea ref={whole} readOnly rows={6} value={shownLetter} data-report-letter onFocus={(e) => e.currentTarget.select()} />
+          </div>
+        )}
+        <div className="row end">
+          <button type="button" data-act="report-cancel" onClick={leave}>{done ? 'Close' : 'Cancel'}</button>
+          <button type="button" className={to ? '' : 'primary'} data-act="report-copy" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : '⧉ Copy report'}</button>
+          {to && <button type="button" className="primary" data-act="report-send" onClick={send}>✉ Send</button>}
+        </div>
+      </div>
     </div>
   );
 }

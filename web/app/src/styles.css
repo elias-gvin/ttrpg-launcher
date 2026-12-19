@@ -436,8 +436,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* "Report a problem" (N8): one quiet line at the bottom of Settings and Game settings. */
 .report { padding: 6px 2px; }
 .report button.quiet { padding: 0 2px; font-size: inherit; }
-.report-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); }
-.report-box textarea { width: 100%; resize: vertical; font: 12px/1.4 ui-monospace, monospace; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+/* The report form in the middle (GM, 2026-12-18 12:36). Above everything at the table, files and pictures included. */
+.overlay[data-report-overlay] { z-index: 60; }
+.report-dialog { width: min(640px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; gap: 12px; padding: 28px; align-items: stretch; box-shadow: 0 20px 60px var(--shadow); }
+.report-dialog h1 { margin: 0; }
+.report-dialog .stack { color: var(--text); }
+.report-dialog textarea { width: 100%; resize: vertical; min-height: 140px; font: inherit; line-height: 1.45; background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; }
+.report-dialog textarea[data-report-letter] { min-height: 0; font: 12px/1.4 ui-monospace, monospace; }
+.report-byhand { display: flex; flex-direction: column; gap: 6px; }
+.report-dialog .row.end { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 480px) { .overlay[data-report-overlay] { padding: 10px; align-items: flex-start; } .report-dialog { padding: 20px 16px; } }
 
 /* ☕ Away (N5): the table dimmed under a card; the chat beside it stays as it is. */
 .stage { position: relative; }

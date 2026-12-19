@@ -230,25 +230,63 @@ try {
     await until('timers', async () => /\d:\d\d:\d\d/.test(await text(gm, '.timer')) && /\d:\d\d:\d\d/.test(await text(ann, '.timer')), 10000);
   });
 
-  await check('"Report a problem" at the bottom of Game settings and of a player\'s Settings: a mail link, or the text to copy while no address is set (N8)', async () => {
+  await check('"Report a problem" opens one form in the middle for the GM and a player: says where it goes, keeps the text on Escape or a click outside, copies the whole report (N8)', async () => {
     const reportOf = async (page, scope, role) => {
+      const form = 'body > .overlay[data-report-overlay] [role=dialog][data-report-box]';
+      const open = async () => {
+        await click(page, `${scope} [data-report] [data-act=report-problem]`);
+        await until('the form', () => has(page, `${form} textarea[data-report-text]`), 5000);
+      };
+      const shut = () => until('the form closes', async () => !(await has(page, form)), 5000);
+      const typed = () => page.evaluate((f) => document.querySelector(`${f} textarea[data-report-text]`).value, form);
       await until('the report line', () => has(page, `${scope} [data-report] [data-act=report-problem]`), 5000);
-      const href = await attr(page, `${scope} [data-report] a[data-act=report-problem]`, 'href');
-      if (href) {
-        const body = decodeURIComponent(href.slice(href.indexOf('body=') + 5));
-        if (!href.startsWith('mailto:') || !body.includes('Role: ' + role) || !body.includes('What happened:')) throw new Error('mail link: ' + href);
-        return;
+      // Copying is caught here, so the check sees what would go to the clipboard.
+      await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+      await open();
+      await until('the cursor is in the text box', () => page.evaluate(() => document.activeElement?.hasAttribute('data-report-text')), 3000);
+      const off = await page.evaluate((f) => { const r = document.querySelector(f).getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) + Math.abs(r.top + r.height / 2 - innerHeight / 2); }, form);
+      if (off > 60) throw new Error('the form is not in the middle (' + Math.round(off) + ' px off)');
+      const where = await text(page, `${form} [data-report-where]`);
+      if (await has(page, `${form} [data-act=report-send]`)) {
+        if (!/mail program/.test(where)) throw new Error('with an address the form does not say it opens the mail program: ' + where);
+      } else {
+        if (!/no address/i.test(where) || !/nothing is sent/i.test(where)) throw new Error('without an address the form does not say plainly that nothing is sent: ' + where);
+        if (!(await text(page, `${form} [data-act=report-copy]`)).includes('Copy report')) throw new Error('the main button does not say Copy report');
       }
-      await click(page, `${scope} [data-report] [data-act=report-problem]`);
-      await until('the box to copy', () => has(page, `${scope} [data-report-box] textarea`), 5000);
-      const box = await text(page, `${scope} [data-report-box]`);
-      const letter = await page.evaluate((s) => document.querySelector(s).value, `${scope} [data-report-box] textarea`);
-      if (!/no address/i.test(box)) throw new Error('the box does not say that no address is set');
-      if (!letter.includes('Role: ' + role) || !letter.includes('What happened:') || !/App: \d/.test(letter) || !letter.includes('Browser: ')) throw new Error('letter: ' + letter);
-      if (!(await has(page, `${scope} [data-act=report-copy]`))) throw new Error('no Copy button');
+      await page.evaluate((f) => {
+        const el = document.querySelector(`${f} textarea[data-report-text]`);
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'The dice froze.');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, form);
+      await until('typed', async () => (await typed()) === 'The dice froze.', 3000);
+      // Escape closes, the cursor goes back to the button, the text waits.
+      await page.evaluate((f) => document.querySelector(`${f} textarea[data-report-text]`).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), form);
+      await shut();
+      await until('the cursor is back on the button', () => page.evaluate(() => document.activeElement?.dataset.act === 'report-problem'), 3000);
+      await open();
+      if ((await typed()) !== 'The dice froze.') throw new Error('the text was lost after Escape');
+      // A click on the dimmed background closes too.
+      await page.evaluate(() => { const o = document.querySelector('body > .overlay[data-report-overlay]'); o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+      await shut();
+      await open();
+      if ((await typed()) !== 'The dice froze.') throw new Error('the text was lost after a click outside');
+      await click(page, `${form} [data-act=report-copy]`);
+      await until('copied', () => page.evaluate(() => window.__copied !== null), 3000);
+      const letter = await page.evaluate(() => window.__copied);
+      if (!letter.includes('What happened:\nThe dice froze.') || !letter.includes('Role: ' + role) || !/App: \d/.test(letter) || !letter.includes('Browser: ')) throw new Error('letter: ' + letter);
+      if (!(await has(page, `${form} [data-report-done]`))) throw new Error('the form does not say it was copied');
+      await click(page, `${form} [data-act=report-cancel]`);
+      await shut();
+      // A report that went out is finished: the next one starts empty.
+      await open();
+      if ((await typed()) !== '') throw new Error('the copied report is still in the box');
+      await click(page, `${form} [data-act=report-cancel]`);
+      await shut();
     };
     await showSettings();
-    await reportOf(gm, '.settings-page', 'GM (Game settings)');
+    // The list with the line is shown from 900 px wide.
+    await gm.setViewport({ width: 1400, height: 900 });
+    try { await reportOf(gm, '.settings-page', 'GM (Game settings)'); } finally { await gm.setViewport({ width: 800, height: 600 }); }
     await click(gm, '[data-act=go-table]');
     await until('GM table again', () => has(gm, '.table[data-status=connected]'), 10000);
     if ((await attr(ann, '[data-act=settings-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=settings-toggle]');

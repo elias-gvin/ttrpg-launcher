@@ -16,15 +16,14 @@ export interface Report {
   body: string;
 }
 
-/** The letter: app version, browser, role, and room to say what happened. */
-export function report(role: string, userAgent: string, now = new Date()): Report {
+/** The letter: what happened as the person typed it (or room for it), app version, browser, role. */
+export function report(role: string, userAgent: string, now = new Date(), what = ''): Report {
+  const typed = what.trim();
   return {
     subject: `Table: a problem (app ${APP_VERSION})`,
     body: [
       'What happened:',
-      '',
-      '',
-      '',
+      ...(typed ? [typed, ''] : ['', '', '']),
       '---',
       `App: ${APP_VERSION} (protocol ${PROTOCOL})`,
       `Role: ${role}`,

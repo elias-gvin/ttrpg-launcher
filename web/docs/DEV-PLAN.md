@@ -979,6 +979,23 @@ Claude's choices, open to change:
 - Only name and picture ask for Save. The other settings (devices, layout, theme, switches) stay instant, by the rule "what the others see of YOU needs Save, the rest is instant".
 - A draft that comes to equal what is saved (for example the same name typed back) stops being a draft.
 
+
+#### Report a problem opens as a form in the middle (as built, 2026-12-19 night)
+
+From the GM's note above, "Report form in the middle" ("user should get a proper opened form in the middle of the screen", 2026-12-18 12:36, with the screenshot of the narrow box under the left list). Reason: a report is a task of its own; squeezed into the side list it is hard to read and to write in.
+
+Built, one component (src/ui/Report.tsx) for the GM and the players:
+- The line "Something not working? ✉ Report a problem" stays where it was (under the left list in Game settings, at the bottom of Settings at the table). Pressing it opens one dialog in the middle of the screen over a dimmed background: the title, a roomy text box "What happened?", a line saying what goes with it (app version, browser, role, time) and where it goes, and the buttons.
+- Where it goes, said plainly. No address for reports is set yet (FEEDBACK_EMAIL in ui/feedback.ts is still empty), so today nothing is sent from the app: the dialog says so, and its main button is "Copy report", which puts the whole report (the typed text and the details) on the clipboard to paste into a message. Where the browser refuses the clipboard, the whole report is shown selected, with "Select and copy with Ctrl+C", as before. Once an address is set, the main button is "Send": it opens the person's mail program with the letter filled in, and "Copy report" stays beside it.
+- Cancel, Escape and a click on the dimmed background close it. The typed text is kept when it is opened again in the same visit (not over a reload); it is cleared once the report was copied or sent and the dialog is closed.
+- The cursor goes into the text box on opening and back to the "Report a problem" button on closing; Tab stays inside the dialog while it is open.
+- On a phone the dialog takes the width of the screen.
+
+Claude's choices, open to change:
+- The main button says "Copy report", not "Send", while no address is set, because nothing is sent (nothing to guess). The GM still has to give the address.
+- The typed text now goes into the letter under "What happened:" (before, the person typed into their mail program).
+- In Game settings on a screen narrower than 900 px the left list, and with it the line, is hidden, as before.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
