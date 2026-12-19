@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Diagnostics, type Sample } from '../rtc/diagnostics';
 import { features } from '../config';
 import { videoRequest } from '../rtc/quality';
 import { loadPrefs, savePrefs, type Prefs } from '../state/prefs';
@@ -35,7 +36,48 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
       </label>
       <small>Starts with your next local recording. Higher rates need more space and transfer time.</small>
     </>}
+    {session && <Network session={session} />}
     {session?.saveData && <small>Save data is on.</small>}
+  </details>;
+}
+
+function Network({ session }: { session:Session }) {
+  const [open, expand] = useState(false);
+  const [samples, show] = useState<Sample[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const stats = new Diagnostics();
+    const room = session.room;
+    async function read() {
+      const peers = [...room.peers.values()];
+      const groups = await Promise.all(room.connections().map(c => {
+        const p = peers.find(p => p.uuid === c.uuid);
+        const recorder = p && session.roster.get(p.id)?.rec;
+        const label = recorder ? (session.isGm ? 'OBS ' + p.id : 'Recording') : p?.name || 'Table';
+        return stats.read(c, label).catch(() => []);
+      }));
+      if (!active) return;
+      show(groups.flat());
+      timer = setTimeout(read, 2000);
+    }
+    void read();
+    return () => { active = false; clearTimeout(timer); };
+  }, [open, session]);
+  const budget = session.room.budget;
+  return <details onToggle={e => expand(e.currentTarget.open)}>
+    <summary>Connection details</summary>
+    {budget && <p>Upload budget · {budget.current} / {budget.limit} kbps · {session.room.priority}
+      {budget.reduced && ' · Background transfers slowed'}</p>}
+    <small>Measured media rates every two seconds. Caps are targets. Lost packets are cumulative. A dash means unavailable.</small>
+    {!samples.length && <p>Waiting for active media…</p>}
+    {samples.map((s,i) => <p key={i} style={{overflowWrap:'anywhere'}}>
+      <b>{s.out ? 'To' : 'From'} {s.peer} · {s.source}</b><br/>
+      {s.kbps ?? '–'} kbps {s.cap && ' · cap ' + s.cap + ' kbps'}
+      {s.width && <><br/>{s.width}×{s.height} · {s.fps ?? '–'} fps</>}
+      <br/>{s.route} · RTT {s.rtt ?? '–'} ms · lost {s.lost ?? '–'}
+    </p>)}
   </details>;
 }
 

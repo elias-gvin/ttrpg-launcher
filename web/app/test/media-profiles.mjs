@@ -53,6 +53,18 @@ try {
     return {normal,preferred,changed};
   });
   assert.deepEqual(rates, {normal:[500,1250],preferred:[954,795],changed:[1000,250]});
+  const stats = await page.evaluate(async () => {
+    const { Diagnostics } = await import('/src/rtc/diagnostics.ts');
+    const probe = new Diagnostics();
+    const read = () => Promise.all(window.demoRoom.connections().map(c => probe.read(c, 'Test')));
+    await read();
+    await new Promise(resolve => setTimeout(resolve,1500));
+    return (await read()).flat();
+  });
+  assert.equal(stats.length,4);
+  assert.ok(stats.every(s => s.kbps > 0 && s.width > 0 && s.route === 'Direct'), JSON.stringify(stats));
+  assert.deepEqual(stats.filter(s => s.out).map(s => s.cap),[1000,250]);
+  console.log('Measured two streams at both ends', stats.map(s => s.kbps));
   console.log('Verified actual sender limits (kbps)', rates);
 } finally {
   await browser?.close();

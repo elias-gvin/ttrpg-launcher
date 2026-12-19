@@ -260,7 +260,11 @@ export class Room {
       for (const [uuid, conn] of sdk?.connections ?? []) {
         for (const side of ['publisher','viewer'] as const) {
           const pc = (conn[side] as Publisher | undefined)?.pc;
-          if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') list.push({pc,uuid,source,out:side === 'publisher'});
+          if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') list.push({
+            pc, uuid, out: side === 'publisher',
+            source: side === 'viewer' && uuid === this.screenUuid ? 'screen'
+              : side === 'viewer' && uuid === this.musicUuid ? 'music' : source,
+          });
         }
       }
     }
