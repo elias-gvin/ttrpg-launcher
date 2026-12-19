@@ -3,6 +3,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../config',async importReal => {
+  const mod = await importReal<typeof import('../config')>();
+  return {...mod,features:{...mod.features,boardAnnotations:true}};
+});
+
 vi.mock('../rtc/media', () => ({
   captureScreen: async () => ({ getVideoTracks: () => [{ addEventListener: () => undefined }] }),
 }));
@@ -1417,6 +1422,37 @@ describe('the board (N10)', () => {
     await t.a.openBoard();
     await settle();
     expect(t.b.boardOn).toBe(false);
+  });
+
+  it('accepts concurrent seat annotations, rejects edits by spectators and resets on closing', async () => {
+    const t = await table();
+    await t.gm.openBoard();
+    await settle();
+    t.a.wantBoard(true);
+    t.b.wantBoard(true);
+    await wait();
+    t.gm.allowMarks(true);
+    await settle();
+    const pin = {add:{label:'here',points:[[10,20] as [number,number]],arrow:false}};
+    t.a.annotate(pin);
+    t.b.annotate(pin);
+    await settle();
+    expect(t.gm.layer.marks).toHaveLength(2);
+    t.w.wantBoard(true);
+    await wait();
+    expect(t.w.layer).toEqual(t.gm.layer);
+    expect(t.w.canAnnotate).toBe(false);
+    t.w.annotate(pin);
+    t.a.annotate({remove:t.b.layer.marks.find(m=>m.owner===t.b.author)!.id});
+    await settle();
+    expect(t.gm.layer.marks).toHaveLength(2);
+    expect(t.gm.boardHost.els).toEqual([]);
+    t.gm.allowMarks(true);
+    await settle();
+    expect(t.a.layer.marks).toHaveLength(0);
+    await t.gm.showNothing();
+    await settle();
+    expect(t.b.layer.scene).toBe('');
   });
 
   it('a page that shows the board gets it whole, then the GM changes; a page that does not show it gets nothing', async () => {

@@ -4,6 +4,8 @@
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
+import { applyEdit, emptyLayer, type Edit } from './marks';
+import type { MarksMsg, EditMsg } from '../protocol/messages';
 import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
@@ -288,6 +290,7 @@ export class Session {
             this.peerHistory.delete(this.rosterUuid);
             this.delivery.forget(this.opts.gmId!);
           }
+          this.layer = emptyLayer();
           this.rosterUuid = undefined;
           this.syncPermanentPeers();
         }
@@ -581,6 +584,33 @@ export class Session {
 
   /** True while the GM shows the board (on a player's page: as the GM's roster says). */
   boardOn = false;
+  layer = emptyLayer();
+  get author() { return this.opts.id; }
+  get canAnnotate() {
+    return features.boardAnnotations && this.boardOn && this.startedAt !== null && this.phase === 'in'
+      && (this.isGm || (!!this.personal && this.gmPresent && !!this.layer.scene));
+  }
+  allowMarks(on: boolean) {
+    if (!this.isGm || !this.canAnnotate) return;
+    this.layer = {scene:on ? crypto.randomUUID().replaceAll('-','') : '', marks:[]};
+    this.publishMarks();
+  }
+  private publishMarks() {
+    const msg = make<MarksMsg>(this.opts.id, {t:'marks',layer:this.layer});
+    for (const uuid of this.boardHost.viewers()) this.room.send(msg,uuid);
+    this.emit();
+  }
+  private acceptMark(id:string, edit:Edit) {
+    const next = applyEdit(this.layer, edit, id, id === this.opts.id);
+    if (next === this.layer) return;
+    this.layer = next;
+    this.publishMarks();
+  }
+  annotate(edit: Edit) {
+    if (!this.canAnnotate || !this.layer.scene) return;
+    if (this.isGm) this.acceptMark(this.opts.id, edit);
+    else if (this.rosterUuid) this.room.send(make<EditMsg>(this.opts.id, {t:'mark',scene:this.layer.scene,edit}), this.rosterUuid);
+  }
   /** GM: the board as the GM's Excalidraw reports it, and the pages it is sent to. */
   readonly boardHost = new BoardHost({
     piece: (uuid, p) => this.room.send(make<BoardMsg>(this.opts.id, { t: 'board', ...p }), uuid),
@@ -619,6 +649,7 @@ export class Session {
   private closeBoard(tell: boolean): void {
     if (!this.opts.gm || !this.boardOn) return;
     this.boardOn = false;
+    this.layer = emptyLayer();
     this.boardHost.reset();
     this.log({ type: 'board', on: false });
     if (tell) {
@@ -1040,6 +1071,7 @@ export class Session {
   /** Only the current request can be completed. A remount must never replay it. */
   finishBoardLoad(seq: number, success = true): boolean {
     if (this.boardLoad?.seq !== seq) return false;
+    if (success && this.layer.scene) this.allowMarks(false);
     if (success) this.log({ type: 'scene', name: this.boardLoad.name });
     this.boardLoad = null;
     return true;
@@ -1889,6 +1921,7 @@ export class Session {
     if (this.boardOn) this.log({ type: 'board', on: false });
     this.screenOn = this.musicOn = this.boardOn = this.gmWarning = false;
     this.musicSource = this.boardLoad = null;
+    this.layer = emptyLayer();
     this.boardHost.reset();
     this.boardClient.reset();
     if (this.opts.gm) this.log({ type: 'end', game: this.opts.gm.game().name });
@@ -2242,9 +2275,18 @@ export class Session {
       if (msg.t === 'part') return this.takePart(msg);
       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
       if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
+      if (msg.t === 'mark') {
+        if (this.canAnnotate && msg.scene === this.layer.scene && this.seatConnection(msg.from) === uuid
+          && this.boardHost.viewers().includes(uuid)) this.acceptMark(msg.from,msg.edit);
+        return;
+      }
       if (msg.t === 'bget') {
         // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
-        if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) this.boardHost.subscribe(msg.from, uuid);
+        if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) {
+          this.boardHost.subscribe(msg.from, uuid);
+          if (features.boardAnnotations && this.layer.scene)
+            this.room.send(make<MarksMsg>(this.opts.id, {t:'marks',layer:this.layer}),uuid);
+        }
         return;
       }
       if (msg.t !== 'hello') return;
@@ -2337,6 +2379,7 @@ export class Session {
       this.musicOn = !!msg.music;
       const board = !!msg.board;
       if (this.boardOn && !board) this.boardClient.reset();
+      if (!board || !this.boardOn) this.layer = emptyLayer();
       this.boardOn = board;
       this.enforcedTheme = msg.theme;
       this.customTheme = msg.custom;
@@ -2372,6 +2415,10 @@ export class Session {
       if (uuid !== this.rosterUuid) return;
       if (msg.t === 'fres') this.takeFileRes(msg);
       else this.takeFilePiece(msg);
+    } else if (msg.t === 'marks') {
+      if (!features.boardAnnotations || this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+      this.layer = msg.layer;
+      this.emit();
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.
       if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;

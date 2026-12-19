@@ -44,7 +44,9 @@ try {
     const page = await browser.newPage();
     page.on('pageerror', e => errors.push(e.message));
     await page.setRequestInterception(true);
-    page.on('request', r => /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
+    page.on('request', r => r.url() === base + 'config.js'
+      ? r.respond({contentType:'text/javascript',body:'window.tableConfig={features:{boardAnnotations:true}};'})
+      : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
     return page;
   };
   const page = await localPage();
@@ -160,6 +162,13 @@ try {
   await page.keyboard.press("'");
   await page.keyboard.up('Control');
   await wait('[data-board=gm][data-grid=true]');
+  await (await wait('.marks-tools summary')).click();
+  await (await wait('[data-allow-marks]')).click();
+  await (await wait('.marks-tools button')).click();
+  await page.click('.marks-layer', {offset:{x:110,y:140}});
+  await page.waitForFunction(() => document.querySelector('.marks-tools')?.textContent.includes('Undo my last mark'));
+  await page.click('[data-allow-marks]');
+  await page.click('.marks-tools summary');
   const shortcut = async key => {
     await page.click('[data-board=gm] canvas.interactive');
     await page.keyboard.down('Control');

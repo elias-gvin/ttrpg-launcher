@@ -74,6 +74,8 @@ function useBoardCapture(c: Capture, enabled: boolean) {
       ctx.fillStyle = '#15161a';
       ctx.fillRect(0, 0, 1280, 720);
       ctx.drawImage(surface, (1280 - w) / 2, (720 - h) / 2, w, h);
+      const ink = document.querySelector<HTMLCanvasElement>('[data-board="gm"] .marks-layer:not([hidden])');
+      if (ink?.width && ink.height) ctx.drawImage(ink, (1280-w)/2, (720-h)/2, w, h);
       if (!stream && output.captureStream) {
         stream = output.captureStream(5);
         c.setBoard(stream);

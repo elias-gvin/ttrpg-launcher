@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { validLayer, validEdit, type Edit, type Layer } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
@@ -205,7 +206,9 @@ export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
 export type SyncMsg = Base & { t: 'sync' } & SyncBody;
 export type CaptureMsg = Base & { t: 'capture' } & CaptureBody;
-export type Msg = CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export interface MarksMsg extends Base { t:'marks'; layer:Layer }
+export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
+export type Msg = MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -230,6 +233,11 @@ export function parse(data: unknown): Parsed {
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'marks':
+      return validLayer(d.layer as Layer) ? {ok:true, msg:d as unknown as MarksMsg} : bad;
+    case 'mark':
+      return typeof d.scene === 'string' && d.scene.length <= 80 && validEdit(d.edit as Edit)
+        ? {ok:true, msg:d as unknown as EditMsg} : bad;
     case 'capture':
       return validCapture(d as unknown as CaptureBody) ? { ok: true, msg: d as unknown as CaptureMsg } : bad;
     case 'sync':

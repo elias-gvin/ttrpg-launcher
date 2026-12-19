@@ -13,6 +13,8 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { Marks } from './Marks';
+import { features } from '../config';
 import { BoardFiles, type BoardAction } from './BoardFiles';
 import type { Session } from '../state/session';
 
@@ -68,6 +70,7 @@ export default function Board({ session, follow }: { session: Session; follow?: 
 /** The GM's board: the editor. */
 function GmBoard({ session }: { session: Session }) {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const viewport = useRef<(app:AppState) => void>(() => {});
   const [gate] = useState(sceneGate);
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
@@ -186,6 +189,7 @@ function GmBoard({ session }: { session: Session }) {
   const report = (els: readonly OrderedExcalidrawElement[], app: AppState, files: BinaryFiles) => {
     if (!ready.current) return;
     last.current = { els, app, files };
+    viewport.current(app);
     mark(box.current, els, app);
     const v = viewOf(scrollOf(app), app.width, app.height);
     if (v) session.boardHost.setView(v);
@@ -260,6 +264,7 @@ function GmBoard({ session }: { session: Session }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
+      {features.boardAnnotations && <Marks viewport={viewport} session={session} />}
       {dialog && <BoardFiles session={session} mode={dialog} close={() => choose(undefined)} snapshot={() => {
         const a = api.current;
         if (!a || !ready.current) throw new Error('Wait for the board to load.');
@@ -279,6 +284,7 @@ function GmBoard({ session }: { session: Session }) {
 function ViewBoard({ session, always }: { session: Session; always: boolean }) {
   const client = session.boardClient;
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const viewport = useRef<(app:AppState) => void>(() => {});
   const [gate] = useState(sceneGate);
   const [following, setFollowing] = useState(true);
   const followRef = useRef(true);
@@ -348,6 +354,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
   }, [session]);
 
   const onChange = (els: readonly OrderedExcalidrawElement[], app: AppState) => {
+    viewport.current(app);
     mark(box.current, els, app);
     const last = applied.current;
     const a = api.current;
@@ -392,6 +399,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
+      {features.boardAnnotations && <Marks viewport={viewport} session={session} />}
     </div>
     {/* Outside the board, so its click does not count as the person moving the view. */}
     {!following && !always && client.view && (

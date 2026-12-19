@@ -422,6 +422,10 @@ export class BoardHost {
   }
 
   /** How many pages watch the board now (tests, and the GM's note). */
+  viewers() {
+    return [...this.subs].filter(([id,s]) => this.io.uuidOf(id) === s.uuid).map(([,s]) => s.uuid);
+  }
+
   get watching(): number { return this.subs.size; }
 
   /** Sends the changes now (also used by tests instead of waiting). */
