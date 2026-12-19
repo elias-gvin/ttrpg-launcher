@@ -112,6 +112,7 @@ interface Adding {
 }
 
 interface FilesProps {
+  onSettings?: () => void;
   session: Session;
   size: FilesSize;
   /** Switch between the wide and the side size; absent on a phone, which has the side panel only. */
@@ -120,23 +121,50 @@ interface FilesProps {
   onClose?: () => void;
 }
 
+function storageChanged(session: Session) {
+  session.sync?.reset();
+  shownOf.delete(session);
+  seenFiles.delete(session);
+  session.filesMadeHere.clear();
+  session.lastCopy = '';
+}
+
+export function PlayerFileSettings({ session }: { session: Session }) {
+  const storage = session.personal;
+  const [change, setChange] = useState(false);
+  const [error, fail] = useState('');
+  if (!storage) return null;
+  const blocked = unsavedOf(session).notes.size > 0;
+  return <section className="set" data-set="files">
+    <strong>Files &amp; Storage</strong>
+    <div>{storage.location}</div>
+    {storage.inBrowser && <small>Only in this browser profile on this device. Clearing site data removes these files.</small>}
+    {storage.host && !storage.inBrowser && 'showOpenFilePicker' in window &&
+      <button onClick={() => void storage.browse().catch(() => fail('Could not open this folder. Check access.'))}>Open folder</button>}
+    {error && <span role="alert">{error}</span>}
+    {change || !storage.host ? <LocationChoice storage={storage} done={ok => {
+      if (ok) storageChanged(session);
+      setChange(false);
+    }} /> : <button data-act="files-change" disabled={blocked} onClick={() => setChange(true)}>Change storage…</button>}
+    {blocked && <small>Save your changes before switching storage.</small>}
+    <small>Send a copy works even with peer sync off.</small>
+    <SyncOptions session={session} />
+  </section>;
+}
+
 export function Files(props: FilesProps) {
   const { session } = props;
   const [, bump] = useState(0);
   const [generation, reset] = useState(0);
   useEffect(() => session.subscribe(() => bump(x => x + 1)), [session]);
   const changed = () => {
-    session.sync?.reset();
-    shownOf.delete(session);
-    seenFiles.delete(session);
-    session.filesMadeHere.clear();
-    session.lastCopy = '';
+    storageChanged(session);
     reset(x => x + 1);
   };
   return <FilesPanel key={generation} {...props} changed={changed} />;
 }
 
-function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { changed: () => void }) {
+function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: FilesProps & { changed: () => void }) {
   const [, bump] = useState(0);
   const unsaved = unsavedOf(session);
   useEffect(() => unsaved.subscribe(() => bump((x) => x + 1)), [unsaved]);
@@ -401,7 +429,10 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
     <div className="files-col">
       <div className="files-own" data-files-own>
         <b>✎ Your files</b>
-        <span>{isGm ? 'To switch workspaces, leave the table and use Game settings → Change folder…' : session.personal?.location}</span>
+        {session.personal && <span>{session.personal.location}</span>}
+        {session.sync && (session.sync.flags.mine || session.sync.flags.host) &&
+          <small role="status">{session.sync.paused ? 'Sync paused' : session.sync.status}</small>}
+        {session.sync?.error && <span role="alert" className="bad-text">{session.sync.error}</span>}
         {session.personal && <div className="file-location">
           <ImportFiles session={session} refresh={refresh} />
         </div>}
@@ -421,7 +452,6 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
         </form>
       )}
       <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
-        <SyncOptions session={session} />
         <Outbox session={session} />
         {session.lastCopy && files?.some(f => f.name === session.lastCopy) &&
           <div role="status" className="file-options">Received “{session.lastCopy}”</div>}
@@ -502,7 +532,8 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
         <b>📁 Files</b>
         {isGm && <span className="faint small files-where">in this game's folder</span>}
         <span className="grow" />
-        {session.personal && reachable && !changing && (
+        {onSettings && <button className="quiet" data-act="file-settings" disabled={isGm ? busy : !!storageBlocked} title={isGm ? undefined : storageBlocked} onClick={onSettings}>File settings</button>}
+        {!onSettings && session.personal && reachable && !changing && (
           <button className="files-change" data-act="files-change" disabled={!!storageBlocked}
             title={storageBlocked || 'Choose where to keep files'} onClick={() => setChanging(true)}>Change storage…</button>
         )}

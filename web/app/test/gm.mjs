@@ -186,19 +186,8 @@ try {
 
   await check('a shortcut to a folded part opens it on the first click, folds it on the second, and follows the folds on the sheet', async () => {
     const expanded = (nav) => attr(gm, `.gs-nav [data-nav=${nav}]`, 'aria-expanded');
-    const lists = () => gm.evaluate(() => document.querySelectorAll('[data-files-of]').length);
-    if ((await expanded('files')) !== 'false' || (await lists()) !== 0) throw new Error('files are open at the start');
     await click(gm, '.gs-nav [data-nav=files]');
-    await until('only GM files open', async () => (await lists()) === 1 && (await expanded('files')) === 'true', 3000);
-    if (!(await text(gm, '.gs-nav [data-nav=files]')).startsWith('▾')) throw new Error('no open arrow');
-    await click(gm, '.gs-nav [data-nav=files]');
-    await until('files folded by the second click', async () => (await lists()) === 0 && (await expanded('files')) === 'false', 3000);
-    if (!(await text(gm, '.gs-nav [data-nav=files]')).startsWith('▸')) throw new Error('no closed arrow');
-    if (await has(gm, '[data-player] [data-act=files], [data-files-of]:not([data-files-of=gm])')) throw new Error('GM settings expose another seat’s files');
-    await click(gm, '[data-gm-row] [data-act=files]');
-    await until('opened by hand: the shortcut shows it open', async () => (await expanded('files')) === 'true', 3000);
-    await click(gm, '.gs-nav [data-nav=files]');
-    await until('the shortcut folds what was opened by hand', async () => (await lists()) === 0, 3000);
+    if (!await has(gm, '[data-anchor=files] [data-sync]') || await has(gm, '[data-gm-row] [data-act=files]')) throw new Error('file settings must be separate');
     const streams = () => attr(gm, '[data-act=streams]', 'aria-expanded');
     await click(gm, '.gs-nav [data-nav=streams]');
     await until('streams open', async () => (await streams()) === 'true' && (await expanded('streams')) === 'true', 3000);

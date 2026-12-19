@@ -61,6 +61,8 @@ try {
   await page.goto(base + '#store=test&fake=1');
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
+  await wait('[data-anchor=files] [data-sync]');
+  assert.equal(await page.$('[data-gm-row] [data-act=files]'), null);
   await add('[aria-label="New player’s name"]', 'Ann');
   await wait('[data-act=workspace-change]:enabled');
   await page.evaluate(() => {
@@ -105,6 +107,11 @@ try {
   await act('table-start');
   await wait(active);
   await wait('[data-act=music-menu]');
+  await act('files-toggle');
+  await act('file-settings');
+  await wait('[data-anchor=files][data-flash]');
+  await act('go-table');
+  await act('files-toggle');
   await wait('[data-act=show-menu]');
   const started = (await record()).startedAt;
   assert.ok(started);
@@ -212,15 +219,17 @@ try {
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.match(await phone.$eval('[data-storage]', el => el.innerText), /Folder selection is unavailable/);
   await phone.tap('[data-act=files-browser]');
-  await phone.waitForSelector('[data-act=files-change]:enabled', { visible: true });
+  await phone.waitForSelector('[data-act=file-new-note]:enabled', { visible: true });
   await phone.tap('[data-act=file-new-note]');
   await phone.type('[data-files-newname]', 'Phone');
   await phone.tap('[data-act=file-create]');
   await phone.waitForSelector('[data-act=file-back]', { visible: true });
-  await phone.waitForSelector('[data-act=files-change]:disabled', { visible: true });
+  await phone.waitForSelector('[data-act=file-settings]:disabled', { visible: true });
   assert.match(await phone.$eval('.files-head', el => el.innerText), /Close the file/);
   await phone.tap('[data-act=file-back]');
-  await phone.waitForSelector('[data-act=files-change]:enabled', { visible: true });
+  await phone.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
+  await phone.tap('[data-act=file-settings]');
+  await phone.waitForSelector('[data-set=files] [data-act=files-change]', {visible:true});
   await phone.tap('[data-act=files-change]');
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

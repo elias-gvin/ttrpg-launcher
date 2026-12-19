@@ -33,6 +33,7 @@ export function GmApp() {
   const [games, setGames] = useState<Game[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(() => localStorage.getItem('table.gm.game'));
+  const jumpToFiles = useRef(false);
   const [view, setView] = useState<'settings' | 'table'>('settings');
   const [live, setLive] = useState<Live | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -345,6 +346,11 @@ export function GmApp() {
               joined={live.joined}
               gm={gmSide}
               topSlot={switcher}
+              onFileSettings={() => {
+                jumpToFiles.current = true;
+                setCurrentId(liveGame.id);
+                setView('settings');
+              }}
               onSession={setSession}
               start={live.start}
               lastSeen={live.lastSeen}
@@ -379,6 +385,7 @@ export function GmApp() {
       )}
       {(view === 'settings' || !live) && (
         <GameSettings
+          jumpToFiles={jumpToFiles}
           store={opened.store}
           games={games}
           current={current}

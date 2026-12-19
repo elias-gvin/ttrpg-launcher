@@ -7,9 +7,10 @@
 // picture, microphone, camera, sound, layout and theme use the same components as the
 // settings panel at the table (ui/Pickers.tsx), so the two look and behave alike.
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { SyncOptions } from './FileSharing';
+import { useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
-import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, limitFor, limitsLine, MAX_FILES, type FileEntry } from '../state/files';
+import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
@@ -33,6 +34,7 @@ interface Props {
   store: Store;
   games: Game[];
   current: Game | null;
+  jumpToFiles?: { current: boolean };
   issuing: boolean;
   /** The game whose table is open right now, if any. */
   liveGameId: string | null;
@@ -51,14 +53,14 @@ interface Props {
 const base = () => location.origin + location.pathname;
 
 /** What a shortcut unfolds on the way. */
-type Unfold = 'files' | 'streams';
+type Unfold = 'streams';
 
 /**
  * The list on the left: sections, and under some of them shortcuts to a place inside.
- * Several entries may lead into one section ("Files" leads to People with the files open).
  */
 const NAV: { id: string; label: string; sub?: { id: string; label: string; unfold?: Unfold }[] }[] = [
-  { id: 'people', label: 'People', sub: [{ id: 'people', label: 'My files', unfold: 'files' }, { id: 'guests', label: 'Guest and spectator links' }] },
+  { id: 'people', label: 'People', sub: [{ id: 'guests', label: 'Guest and spectator links' }] },
+  { id: 'files', label: 'Files & Storage' },
   { id: 'you', label: 'You' },
   { id: 'devices', label: 'Mic, camera and sound' },
   { id: 'look', label: 'Layout and appearance', sub: [{ id: 'theme', label: 'Theme' }] },
@@ -73,9 +75,7 @@ export function GameSettings(p: Props) {
   const [picker, setPicker] = useState(false);
   const [creating, setCreating] = useState(games.length === 0);
   const [removing, setRemoving] = useState(false);
-  const [filesOpen, setFilesOpen] = useState(false);
   const [streamsOpen, setStreamsOpen] = useState(false);
-  useEffect(() => setFilesOpen(false), [game?.id]);
   const [here, pin] = useHere(!!game && !creating);
   const readOnly = store.readOnly;
   const liveHere = !!game && p.liveGameId === game.id;
@@ -99,13 +99,11 @@ export function GameSettings(p: Props) {
     setCreating(false);
   };
 
-  const isOpen = (u: Unfold) => u === 'files' ? filesOpen : streamsOpen;
   // A jump must be seen (the worry with one long page): scroll there, and outline the place for a moment.
   // A shortcut to a folded part opens it on the first click and folds it on the second (GM, 2026-12-18 14:45);
   // it scrolls there both times, so the change is seen.
   const go = (key: string, anchor: string, unfold?: Unfold) => {
     pin(key);
-    if (unfold === 'files') setFilesOpen(!filesOpen);
     if (unfold === 'streams') setStreamsOpen(!streamsOpen);
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>(`[data-anchor="${anchor}"]`);
@@ -115,6 +113,13 @@ export function GameSettings(p: Props) {
       setTimeout(() => el.removeAttribute('data-flash'), 1600);
     });
   };
+
+  useEffect(() => {
+    if (p.jumpToFiles?.current) {
+      p.jumpToFiles.current = false;
+      go('files', 'files');
+    }
+  }, [p.jumpToFiles]);
 
   const sheet = !!game && !creating;
   const folderBlocked = !folderAccessSupported ? 'This browser cannot choose folders.'
@@ -177,11 +182,11 @@ export function GameSettings(p: Props) {
                         className="gs-nav-sub"
                         data-nav={key}
                         aria-current={here === key ? 'location' : undefined}
-                        aria-expanded={x.unfold ? isOpen(x.unfold) : undefined}
-                        title={x.unfold ? (isOpen(x.unfold) ? 'Open: click to fold' : 'Folded: click to go there and open') : undefined}
+                        aria-expanded={x.unfold ? streamsOpen : undefined}
+                        title={x.unfold ? (streamsOpen ? 'Open: click to fold' : 'Folded: click to go there and open') : undefined}
                         onClick={() => go(key, x.id, x.unfold)}
                       >
-                        {x.unfold && <span className="arrow" aria-hidden>{isOpen(x.unfold) ? '▾' : '▸'}</span>}
+                        {x.unfold && <span className="arrow" aria-hidden>{streamsOpen ? '▾' : '▸'}</span>}
                         {x.label}
                       </button>
                     );
@@ -214,10 +219,14 @@ export function GameSettings(p: Props) {
 
           {sheet && (
             <>
-              <Card id="people" title="People" sub="Who is in this game and how they get in. Manage your own files under your GM row.">
-                <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} open={filesOpen} onOpen={setFilesOpen} onSave={p.onSave} />
+              <Card id="people" title="People" sub="Who is in this game and how they get in.">
+                <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
                 <Guests key={game.id} game={game} readOnly={readOnly} onSave={p.onSave} />
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
+              </Card>
+
+              <Card id="files" title="Files & Storage" sub="Your files belong to this game. Send a copy works even with peer sync off.">
+                <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} session={liveHere ? p.session : null} />
               </Card>
 
               <Card id="you" title="You" sub="Your name and picture in this game. The same block a player has in their settings.">
@@ -468,83 +477,12 @@ function status(p: Player, session: Session | null): { text: string; live: boole
 // The same units as the limits (1 MB = 1,000,000 bytes), so a file of 3.1 MB is never shown against a limit of "3.0 MB".
 const kb = sizeText;
 
-/** How many files the GM’s unfolded list shows before "… N more". */
-const FILES_SHOWN = 6;
-/** The files changed last, which are the ones most likely looked for. */
-const newest = (files: FileEntry[]) => [...files].sort((a, b) => b.at - a.at).slice(0, FILES_SHOWN);
-
 /** The text of a file's extension, without the dot. */
 const extOf = (name: string) => /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1] ?? '';
 
-/** Only the GM’s own folder is available here, even for games with legacy player folders. */
-function FileFold(p: { gameId: string; files: FileEntry[] | null | undefined; readOnly: boolean; note?: string; onAdd: (files: File[]) => void; onOpen: () => void }) {
-  const [over, setOver] = useState(false);
-  const [all, setAll] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const path = `games/${p.gameId}/files/${GM_FILES}/`;
-  return (
-    <div
-      className={'gs-fold' + (over ? ' over' : '')}
-      data-files-of={GM_FILES}
-      onDragOver={(e) => { if (p.readOnly) return; e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => { if (p.readOnly) return; e.preventDefault(); setOver(false); p.onAdd([...e.dataTransfer.files]); }}
-    >
-      {p.files === undefined ? <span className="faint small">Reading the folder…</span>
-        : p.files === null ? <span className="bad small">Could not read your files. Check folder access.</span>
-        : p.files.length === 0 ? <span className="faint small">No files yet.</span>
-          : (
-            <div className="gs-files">
-              {/* A long list would push everything else away (GM, 2026-12-18): the newest few, then "… N more". */}
-              {(all ? p.files : newest(p.files)).map((f) => <span key={f.name} className="gs-file" title={new Date(f.at).toLocaleString()}>{f.name} <span className="faint">{kb(f.bytes)}</span></span>)}
-              {p.files.length > FILES_SHOWN && (
-                <button type="button" className="quiet gs-more" data-act="files-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `… ${p.files.length - FILES_SHOWN} more`}</button>
-              )}
-            </div>
-          )}
-      {!p.readOnly && (
-        <div className="gs-drop">
-          <span className="faint small grow" data-files-limits title={`Kinds: ${extsFor(true).map((x) => '.' + x).join(', ')}`}>Drop files here · {limitsLine(true).split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="nowrap">{part}</span></Fragment>)}</span>
-          <input ref={input} type="file" multiple hidden data-files-input accept={extsFor(true).map((x) => '.' + x).join(',')} onChange={(e) => { p.onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
-          <button type="button" className="set-step" data-act="add-files" onClick={() => input.current?.click()}>Add files…</button>
-          <button type="button" className="set-step" data-act="open-folder" title="Opens the system's file dialog at this folder. Files you pick there from another place are added here." onClick={p.onOpen}>Open folder</button>
-        </div>
-      )}
-      {p.note && <div className="small set-enforced" data-files-note>{p.note}</div>}
-      <div className="faint small gs-path">
-        Folder: <span className="mono">{path}</span> inside the workspace folder
-        <CopyButton text={path} path />
-        <span>· Open and edit files in the Files panel at the table.</span>
-      </div>
-    </div>
-  );
-}
-
-function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; open: boolean; onOpen: (open: boolean) => void; onSave: SaveGame }) {
+function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Session | null }) {
   const { game } = p;
-  const [menu, setMenu] = useState<string | null>(null);
-  const [adding, setAdding] = useState('');
-  const [files, setFiles] = useState<FileEntry[] | null>();
-  const { open } = p;
-  const [refresh, setRefresh] = useState(0);
-  const set = (players: Player[]) => p.onSave({ ...game, players });
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [menu]);
-
-  useEffect(() => {
-    let stale = false;
-    void p.store.listFiles(game.id, GM_FILES).then(rows => {
-      if (!stale) setFiles(rows.sort((a, b) => a.name.localeCompare(b.name)));
-    }).catch(() => {
-      if (!stale) setFiles(null);
-    });
-    return () => { stale = true; };
-  }, [p.store, game.id, open, refresh]);
-
+  const path = `games/${game.id}/files/${GM_FILES}/`;
   const [note, setNote] = useState<string>();
   const addFiles = async (list: File[]) => {
     let taken: string[];
@@ -574,7 +512,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
       }
     }
     setNote([added ? `Added ${added} ${added === 1 ? 'file' : 'files'}.` : '', ...said.map((x) => x + '.')].filter(Boolean).join(' '));
-    setRefresh((n) => n + 1);
+
   };
 
   /** The system's file dialog at the GM’s folder. Files picked from elsewhere are added; files already in the folder are left as they are. */
@@ -584,11 +522,34 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
       const here = new Map((await p.store.listFiles(game.id, GM_FILES)).map((f) => [f.name, f]));
       const fresh = picked.filter((f) => { const same = here.get(f.name); return !(same && same.bytes === f.size && same.at === f.lastModified); });
       if (fresh.length) await addFiles(fresh);
-      else setRefresh((n) => n + 1);
+
     } catch (e) {
       setNote(`Could not open the folder: ${(e as Error)?.message || String(e)}`);
     }
   };
+
+  return <>
+    <div className="gs-path">
+      <code>{path}</code><CopyButton text={path} path />
+      {!p.readOnly && 'showOpenFilePicker' in window && <button className="set-step" data-act="open-folder" onClick={openFolder}>Open folder</button>}
+    </div>
+    <p className="small dim">Use Files at the table to edit and share. Picking files from elsewhere in the folder dialog adds a copy here.</p>
+    {note && <p role="status">{note}</p>}
+    <SyncOptions session={p.session} scope={JSON.stringify([game.room, game.gmId])} />
+  </>;
+}
+
+function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; onSave: SaveGame }) {
+  const { game } = p;
+  const [menu, setMenu] = useState<string | null>(null);
+  const [adding, setAdding] = useState('');
+  const set = (players: Player[]) => p.onSave({ ...game, players });
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [menu]);
 
   return (
     <section data-section="players">
@@ -599,12 +560,8 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
             <span className="name-fixed">{game.gmName || p.store.gmName}</span>
             <span className="status small">you, the GM</span>
             <span className="grow" />
-            <button className="quiet gs-files-btn" data-act="files" aria-expanded={open} onClick={() => p.onOpen(!open)}>
-              {open ? '▾' : '▸'} My files · {files === null ? 'unavailable' : files?.length ?? '…'}
-            </button>
             <span className="faint small no-link">no link needed</span>
           </div>
-          {open && <FileFold gameId={game.id} files={files} readOnly={p.readOnly} note={note} onAdd={addFiles} onOpen={openFolder} />}
         </div>
         {game.players.map((pl) => {
           const st = status(pl, p.session);

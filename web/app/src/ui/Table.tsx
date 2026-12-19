@@ -9,7 +9,7 @@ import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { BoardSlot } from './BoardSlot';
 import { Chat, ChatDeliveryNotice } from './Chat';
-import { Files, unsavedOf, type FilesSize } from './Files';
+import { Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
 import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChatIcon, ChevronIcon, FilesIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, SettingsIcon, ShareIcon, StopShareIcon } from './icons';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
@@ -33,6 +33,7 @@ interface Props {
   gm?: GmSide;
   /** The GM's page puts its Table / Game settings switch here. */
   topSlot?: ReactNode;
+  onFileSettings?: () => void;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;
   start?: boolean;
@@ -96,7 +97,7 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
@@ -829,10 +830,11 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
       )}
       <Chat open={chatOpen} session={session} me={id} watch={watch} />
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
-      {filesOpen && createPortal(<Files session={session} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
+      {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings'))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {panel === 'settings' && (
         <Settings
+          files={session.personal ? <PlayerFileSettings session={session} /> : null}
           watch={watch}
           isGm={session.isGm}
           name={session.selfName}

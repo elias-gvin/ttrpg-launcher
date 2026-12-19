@@ -41,6 +41,15 @@ const QUOTA = 100_000_000;
 type Peer = { files: Version[]; at: number; pending?: Version; since?: number };
 interface Flags { mine: boolean; host: boolean; last?: number }
 
+export function syncPreferences(scope: string, mobile: boolean) {
+  const key = 'table.sync.' + scope;
+  let stored: Partial<Flags> = {};
+  try { stored = JSON.parse(localStorage.getItem(key) || '{}') ?? {}; } catch { /* default off */ }
+  const flags: Flags = { mine: stored.mine === true, host: !mobile && stored.host === true, last: stored.last };
+  return { flags, key };
+}
+
+
 /** A peer can list and recover only the data stored under its own authenticated seat.
  * The app never writes into an owner's collection without an explicit Restore action. */
 export class Replicas {
@@ -64,10 +73,9 @@ export class Replicas {
   bytes = 0;
 
   constructor(private scope: string, readonly mobile: boolean, private io: IO) {
-    this.settings = 'table.sync.' + scope;
-    let flags: Partial<Flags> = {};
-    try { flags = JSON.parse(localStorage.getItem(this.settings) || '{}') ?? {}; } catch { /* default off */ }
-    this.flags = { mine: flags.mine === true, host: !mobile && flags.host === true, last: flags.last };
+    const prefs = syncPreferences(scope, mobile);
+    this.settings = prefs.key;
+    this.flags = prefs.flags;
     this.bases = new LocalData('replica-bases', scope);
     this.transfers = new Transfers((id, body) => this.active && io.send(id, body));
   }

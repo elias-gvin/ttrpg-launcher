@@ -39,6 +39,12 @@ export class PersonalFiles {
   private readonly key: string[];
   private current?: { dir: Directory; mode: Choice['mode'] };
   private pending: Parent | null = null;
+  async browse() {
+    if (!this.current || this.inBrowser) return;
+    const picker = (window as Window & { showOpenFilePicker?: (o: unknown) => Promise<unknown> }).showOpenFilePicker;
+    try { await picker?.({ startIn: this.current.dir }); }
+    catch (e) { if ((e as DOMException).name !== 'AbortError') throw e; }
+  }
   get needsPermission(): boolean { return this.pending !== null; }
   get inBrowser(): boolean { return this.current?.mode === 'browser'; }
 
