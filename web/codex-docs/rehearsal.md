@@ -62,13 +62,13 @@ With file sync off, give Alice a new invitation while Charlie retains an older r
 - Enable storage on Bob’s desktop. Confirm Alice’s latest revision, then disconnect Alice’s phone and the GM. Try recovery from Bob on Alice’s laptop. Verify that Bob’s Files view and exports exclude Alice’s replica.
 - Disconnect Bob. Check that the last confirmation remains distinguishable from newer pending changes. Reconnect and verify retries cause no duplicate files.
 
-## Editing rehearsal
+## Recording and log timing
 
 With logging enabled, compare the GM and permanent player logs against the guest and spectator views. Verify that only the first two roles can retain the full archive. Check that a hidden DM never appears in unauthorized chat after a reload.
 
 Have Alice and Bob speak in turn and then overlap. Check both intervals against their audio tracks, including when the layout keeps one speaker enlarged. Repeat with logging off and verify no persistent speech events are written.
 
-Start two recordings at different times. Trigger a common cue, roll blind, reveal later, restart one recording and repeat the cue. Using only the files and log, locate the reveal in each applicable segment. Check alignment near the end, mark gaps and verify the public edit contains no hidden result before its reveal or private messages.
+Start two recordings at different times. Trigger a common cue, roll blind, reveal later, restart one recording and repeat the cue. Using only the files and log, locate the reveal in each applicable segment. Check alignment near the end, mark gaps and verify the public recording contains no hidden result before its reveal or private messages.
 
 ## Record what happened
 

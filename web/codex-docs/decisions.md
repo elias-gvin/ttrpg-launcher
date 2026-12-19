@@ -8,7 +8,7 @@
 
 **GM clarification.** The point of the table is to run and record a game without repeatedly switching tools or coordinating them by hand. Alongside the call, the minimum includes chat, dice, music, a way to show visual material and reliable video recording through OBS. The GM wants a board. Either a board or screen sharing can cover the minimum visual requirement. Whether screen sharing also earns a permanent place remains open.
 
-The ability to watch a recording later is critical. Separate outputs and automated editing are further goals. Other wishes and earlier design choices do not all have to ship before the first useful game. This priority order does not imply removing existing features.
+The ability to watch a recording later is critical. Preserve separate OBS outputs and the machine-readable event log for use in external tools. Other wishes and earlier design choices do not all have to ship before the first useful game.
 
 **Modularity.** The GM described modularity and extensibility as coding preferences. They do not by themselves require user-facing module switches or a plugin API. Codex recommends isolating features where independent testing or failure handling benefits the game.
 
@@ -20,13 +20,29 @@ For music, sharing audio from a browser tab is a candidate for the standard setu
 
 **Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](../app/README.md#L48) already implement the link workflow. Confirm which recording paths matter before expanding scope.
 
-## Future idea for distributed recording and automatic editing
+## Mobile player view
+
+**GM request.** Provide a simplified player view on phones, including straightforward synchronization choices that account for bandwidth, screen space and available storage. The GM keeps the desktop workflow. The existing personal link, seat, permissions and session rules carry over. Sync starts off. A phone opting in syncs its own seat’s files by default.
+
+**GM preference.** Prioritize the table, chat and audio. There is no need to display everyone all the time. Playing without participant video should be a useful option. A permanent ban on video has not been decided.
+
+**GM clarification.** One switch for saving mobile data should turn off unnecessary traffic. The earlier wording about power saving was a typo. Keep personal file sync a separate opt-in.
+
+**Codex proposal for playtesting.** Give the shared board or screen the main area. Show who is speaking and a participant count. A tap reveals who is present, including spectators, so a player can check the audience without keeping a grid open. External OBS links stay outside the count. Without a visual, show the current conversation and rolls. Start in voice mode without requesting a camera. Show the difference between receiving other cameras and publishing your own.
+
+Keep mute within reach while switching between the table, chat with dice and personal files. Keep the message draft and recipient, open note and board position when switching. Hide device selectors behind a secondary action on the join screen. Keep the session state and any failed save visible.
+
+The layout follows available space. Rotating a phone or resizing a desktop window must never change download permissions or turn on sync. Treat bandwidth and storage as separate constraints. See [the proposed controls](decentralization.md#phone-controls) and [checks on physical phones](playtest.ru.md#телефон-игрока).
+
+## Recording scope
+
+**GM clarification.** Automatic video editing is outside the project, including long-term plans. Reconsider only on an explicit change of direction. The table supplies recordable sources and useful timestamps. External software handles any cutting, mixing for publication or assembly of a finished video.
 
 **GM interest.** Keep OBS as the first recording priority. Explore a browser-only workflow inspired by VDO.Ninja’s remote recording. Capturing each person at the source can preserve footage lost in transit and spread the recording workload across devices.
 
 1. The GM requests recording. Participating browsers record their own camera and microphone locally. Consider saving short, independently playable segments to limit losses after a crash.
 2. Collect the original tracks on the editor’s machine through an optional direct peer transfer. Reuse file transfer where practical. Keep large recordings out of general campaign replication.
-3. Align tracks with the session timeline. An external editor could use speech intervals, including overlaps, and scene changes to cut a first draft automatically. Record the board or shared screen and music separately to supply the actual visuals and sound.
+3. Keep timestamps and source IDs with the tracks. Preserve the board or shared screen and music as separate sources where requested.
 
 Before implementation, decide how participants approve and stop local capture, how to handle limited disk space and interrupted transfers, and how to align clocks and mark missing footage. The existing decision about OBS indicators covers external recording only.
 

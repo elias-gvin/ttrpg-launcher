@@ -27,7 +27,9 @@ The GM wants implementation and technical verification first. The GM will play a
 
 **What has to work for a real game?** [The GM’s minimum](decisions.md#minimum-for-the-gms-games) includes conversation, chat, dice, music, showing visuals and recording the game through OBS. The goal is to make these work together with minimal intervention during play.
 
-**Future recording idea.** [Record on each participant’s device](decisions.md#future-idea-for-distributed-recording-and-automatic-editing), collect the original tracks over P2P and use the session log to automate a first edit.
+**[Playing on a phone](decisions.md#mobile-player-view).** The GM wants a simpler player interface, a data saver switch and sync choices that respect screen size, traffic and local space. The current responsive layout is a starting point. Hosting a game from a phone is outside this scope.
+
+**[Recording scope](decisions.md#recording-scope).** Support OBS and portable session logs. Capturing original tracks on each device and collecting them via P2P is a future possibility. Automatic video editing is outside the project, including its long-term roadmap.
 
 **How much of the evening can continue if the GM’s computer disappears?** Our working direction is for players to keep their own work, communicate with connected peers and recover the same table when the GM returns. The GM still controls the campaign.
 
@@ -80,10 +82,14 @@ For future entries, record the date, speaker, choice, reason, tradeoff and any d
 
 ## Table and session implementation
 
-19 December 2026 · after `bdcefe6` · T04–T09. See [running the table](../app/README.md#table-and-session) and [the Russian checklist](playtest.ru.md).
+19 December 2026 · `b67a40d` · T04–T09. See [running the table](../app/README.md#table-and-session) and [the Russian checklist](playtest.ru.md).
 
 - The connection belongs to the game. The session controls time, logging, temporary audiences and presentation. Disconnection, removing a seat and End have separate effects. The GM can still start immediately.
 - Re-copy personal invitations to allow an independent first visit. The GM workspace stores signing keys and versioned public seat rules. Peers prove possession of their own invitation and exchange verified rules even with file sync off. The highest known signed revision wins. A partition can hide a later removal until contact resumes.
 - Regulars exchange text, direct messages, public rolls and file copies without the GM. A peer can supply eligible current-session history. The GM can recover public messages and public rolls. A direct message exchanged while the GM is absent stays with its participants. Full peer archives, spectator writing and independent attachment hosting remain separate work.
 - Two minutes without any regular or GM ends play. The provisional GM timeout warns at 25 minutes and ends play at 30. A stale GM heartbeat gets an eight-second check for a witness. This bounds the wait after reopening a tab but a slow reconnection can miss the window.
 - Vitest covers multiple participants, stale and renewed access, session history, hidden rolls before and after Reveal, and both timeouts. Chromium exercises real UI with simulated room membership and a separate loopback WebRTC pair with fresh invitations. Live signalling, external OBS and multiple physical devices still need a rehearsal.
+
+## Phone check at b67a40d
+
+19 December 2026 · U17–U18, F08. Chromium with a simulated room and camera at 320×568, 360×740 and 844×390. The small layout allowed a d20 roll and opened the board viewer. At 360×740 the join button required scrolling. **Reproduced draft loss** by typing into [Chat](../app/src/ui/Chat.tsx), opening Files and returning to Chat. [Table](../app/src/ui/Table.tsx) unmounts the chat panel. Retest the draft and recipient together. Actual phones, a populated map and data savings remain unverified.

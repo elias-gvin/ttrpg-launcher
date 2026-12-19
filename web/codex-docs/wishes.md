@@ -45,7 +45,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q33](../docs/OPEN-QUESTIONS.md#L45) | Keep | Separate release, protocol and storage versions. Explain incompatibility before admission. Avoid forced reload. |
 | [Q34](../docs/OPEN-QUESTIONS.md#L46) | Open | Six people plus OBS is a useful load scenario. Simulated peers help, real upload and playback still need measurement. |
 | [Q35](../docs/OPEN-QUESTIONS.md#L47) | Keep | Back up ordinary game folders independently. Keep credentials out of exports and shared replicas. |
-| [Q36](../docs/OPEN-QUESTIONS.md#L48) | Keep | Phone and tablet participation for players. GM mobile hosting remains open. |
+| [Q36](../docs/OPEN-QUESTIONS.md#L48) | Keep | Phone and tablet participation for players. The current phone scope is player participation. See U17 and F08. |
 | [Q37](../docs/OPEN-QUESTIONS.md#L49) | Replaced | The earliest milestone list has evolved. Use the GM minimum and post-implementation checklist below. |
 | [Q38](../docs/OPEN-QUESTIONS.md#L57) | Out | Claude’s internal-player-only simplification would drop the GM’s existing streaming sources. |
 | [Q39](../docs/OPEN-QUESTIONS.md#L58) | Keep | Avoid session copies. Duplicate a game file deliberately for a variant. |
@@ -130,6 +130,8 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | U14 | Open | Important GM preference for consistent VDO.Ninja-style link options across **all** links, including independent recording qualities. Decide which settings travel with a link and which remain live game policy before changing URLs. | [Explicit request](../docs/DEV-PLAN.md#L650) |
 | U15 | Keep | Verify real bitrate, resolution, microphone response and layouts. A stored setting is insufficient evidence. Include Best versus Same as the call. | [Measurements](../docs/DEV-PLAN.md#L679) |
 | U16 | Out | A master slider for all voices and individual player quality overrides were cut to avoid duplicate controls. Revisit only with a real mixing or bandwidth issue. | [Cuts](../docs/V1-SCOPE.md#L22) |
+| U17 | Keep | Simplified phone view for players. Prioritize the table, chat and audio. Allow play without a permanent participant grid or camera video. Account for screen space, bandwidth and storage. Keep GM hosting on desktop. | [Mobile player view](decisions.md#mobile-player-view) |
+| U18 | Keep | One **Save data** switch on the phone to cut optional traffic. The GM clarified the intended setting was data usage. Keep file sync independently opt-in. The exact streams and defaults are proposals. | [Phone controls](decentralization.md#phone-controls) |
 
 ## Later decisions with Codex
 
@@ -152,10 +154,11 @@ These rows preserve the later conversation, including changes to older wishes. L
 | T13 | Keep | Full logs for GM and permanent seats can contain DMs hidden in live chat. Explain this. Guests and spectators retain only their visible information. OBS receives no chat or archive. Unrevealed results stay GM-only. | [Archive](decisions.md#session-archive) |
 | T14 | Keep | Log speech intervals by default when logging, including overlap, plus joins, rolls, reveal time, scene loads and media transitions. No individual board strokes. External analysis, replay and editing need timing. | [Events](decisions.md#session-archive) |
 | T15 | Keep | External OBS links stay out of spectator counts. No external recorder indicator requested. GM handles communication. | [Audiences](decisions.md#audiences-and-history) |
-| T16 | Later | Record camera and mic on each device, preserve segments, collect originals via optional P2P, align with logs and cut automatically. Keep local capture consent and space management open. | [Recording](decisions.md#future-idea-for-distributed-recording-and-automatic-editing) |
+| T16 | Later | Record camera and mic on each device, preserve timestamped segments and collect originals via optional P2P. Keep local capture consent and space management open. | [Recording](decisions.md#recording-scope) |
 | T17 | Later | GM recovery from replicas and live handoff between GM machines. Today transfer the GM workspace independently. Clarify cross-device handoff before development. | [Recovery](decisions.md#gm-access-on-another-computer--option-a) |
 | T18 | Replaced | Mandatory offline launch, PWA milestone, combined home screen and saved invite manager → link-only entry. Revisit offline use later. Local persistence still matters. | [Entry](decisions.md#link-only-entry--revised-scope) |
 | T19 | Keep | Implement and run technical checks first. GM will play afterwards using a prepared checklist. A real game is no prerequisite for implementation. | [Current handoff](README.md) |
+| T20 | Out | Automatic video editing is excluded even from long-term plans. Keep the outputs and portable event data useful to external tools. This corrects the earlier scope of T16. | [Recording scope](decisions.md#recording-scope) |
 
 ## Personal files and synchronization
 
@@ -168,7 +171,7 @@ These rows preserve the later conversation, including changes to older wishes. L
 | F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. | [Delivery](decentralization.md#send-a-copy) |
 | F06 | Later | Automatically updated shared rules, lore and sheets would help. Independent copies first. No coediting or GM edits to someone else’s original. | [Files](decisions.md#files) |
 | F07 | Keep | Optional peer sync for seats and GM. Independently opt into syncing own files and storing others’ replicas. Default both off. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
-| F08 | Keep | Phone sync defaults to own files only after opt-in to conserve traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Devices](decentralization.md#switching-devices) |
+| F08 | Keep | Simple phone sync settings. Start off, default to the player's own files after opt-in, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
 | F09 | Keep | Exclude credentials, settings, log archives, snapshots and unrelated metadata. Isolate other people’s replicas from normal browsing, export, search and LLM agents. Protection method open under the trust model. | [Boundaries](decentralization.md#storage-trust-and-agents) |
 | F10 | Open | Snapshot depth, replica quotas, encryption, expiration, mobile volunteering and handling divergent edits. Keep unavailable distinct from empty. | [Questions](decisions.md#remaining-questions) |
 

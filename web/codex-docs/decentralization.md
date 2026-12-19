@@ -57,6 +57,23 @@ The GM may opt into syncing personal files too. Never replicate the entire works
 
 **No volunteers.** If everybody selects My files only and nobody can hold another copy, preserve local work and show “No backup peers available. Your files are saved on this device only.” Never turn on GM storage implicitly. If a previously confirmed replica is offline, report the last confirmation and pending changes separately. Losing contact does not prove that the earlier copy disappeared.
 
+### Phone controls
+
+**Proposed interface for a permanent player.** Open a personal link and play without a folder or sync prompt. Use two controls on this device. Both choices survive rotation. A small screen alone says nothing about the network or remaining space.
+
+| Control | Effect |
+| --- | --- |
+| Save data | Keep voices, text, dice and access to the board. Stop sending and requesting camera video. Offer screen sharing, music and large scene assets on demand. Pause automatic file sync while retaining the queue. |
+| Sync my files | Off initially. When enabled, only this seat’s documents participate. In data saver, show the pending size and offer a one-time sync. Otherwise transfer automatically when connected and space allows. |
+
+Offer **Save data** before joining so the phone can skip the initial video streams. Turning it off leaves the local camera off until the player starts it and preserves the player's sync preference. Local edits, roster updates and session rules continue in both modes. Keep the choice of initial default open until tested.
+
+Show the local collection size separately from any estimate of available browser space. Keep copies sent explicitly through **Send a copy** independent of sync. In data saver show the size before receiving the bytes. A manual transfer never enables ongoing synchronization.
+
+If space is insufficient, pause incoming transfers, identify the pending file and offer retry. Preserve local originals and unsent edits. Distinguish a failed local save from pending sync. If no eligible peer is reachable, show that the latest changes are local. Never claim a backup until a second device acknowledges the write. A phone does not volunteer storage through these two controls.
+
+**Implementation boundary.** Today's browser already has a narrow layout, personal files and queued copies. Automatic replication, the phone controls above and their transfer policy remain proposals. Verify savings with actual inbound and outbound traffic. Merely hiding a video tile leaves its stream running.
+
 ### Switching devices
 
 - Alice’s phone syncs only her files. Bob’s desktop volunteers storage. Once Bob confirms a revision, Alice can recover it on a new laptop through Bob if reachable and authorized, even with the GM and phone offline.
@@ -103,13 +120,13 @@ The current implementation filters both history and live rolls through the same 
 
 With logging off, the proposal keeps transient live history and avoids a persistent chat archive. Persistent player documents are independent of that setting. The exact lifetime of local recovery data needs a decision.
 
-## Editing from recorded streams · proposed
+## Timing for external tools · proposed
 
 Keep JSON Lines with a documented schema version. Give events stable session, event and actor IDs, time relative to session start, a wall-clock reference and an explicit audience. Link a reveal to the original roll. Preserve the original event time separately from the time a delayed event reached the archive. Flag uncertain timing and missing intervals.
 
 By default, log each speaker’s activity boundaries independently of who occupies the large tile. If Alice starts talking while Bob is still speaking, keep both intervals open until each stops.
 
-Map each OBS output to its source and each recording segment to the session timeline. A stream connection does not tell the table when recording began. Establish alignment through an observable cue or recorder timestamps. Check alignment again after interruptions and near the end. An external editor should be able to reconstruct the public sequence without exposing hidden results before their reveal, direct messages or GM-only material.
+Identify each OBS source. A connection time does not establish when recording began. In a rehearsal, compare an observable cue or recorder timestamps with the event log after interruptions and near the end. Keep hidden results, direct messages and GM preparation out of public outputs. [Video editing stays external](decisions.md#recording-scope).
 
 ## Visuals and sound
 

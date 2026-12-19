@@ -2,7 +2,7 @@
 
 [Guide](README.md) · [Product terms](glossary.md) · [Review evidence](review-0aabb43.md)
 
-Starting point at `0aabb43`, updated through the local files pass after `e00e38d`. See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The stack is independent of which wishes are active.
+Starting point at `0aabb43`, updated through the table and session pass at `b67a40d`. See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The stack is independent of which wishes are active.
 
 ## What runs today
 
@@ -31,7 +31,8 @@ Starting point at `0aabb43`, updated through the local files pass after `e00e38d
 | Access | GM-issued rules survive absence. Accept first-time invitations and respect known replacements. | Recovery after restoring an older workspace and second-device takeover protocol. |
 | Files | Local by default, ordinary folder or browser storage, transferable copies, optional separate replication. | External edit races, receipt durability across device changes, retention tuning and the replication engine. |
 | History | Reconcile eligible events, preserve audience and reveal time, support full session history with archive off. | Ordering, acknowledgements, deduplication and recovery when the last transient copy disappears. |
-| Recording | Keep working OBS links. Later consider browser capture. | Per-link quality vs live policy, music isolation, clock alignment and transfer of source recordings. |
+| Phone participation | [Player layout](../app/src/ui/Table.tsx) and [stage](../app/src/ui/layout.ts) respond to the viewport. Keep [transfer settings](decentralization.md#phone-controls) independent of rotation. | Test real touch input, video subscriptions, received bytes, low space and interrupted transfers on iOS and Android. |
+| Recording | Keep OBS links and event timestamps. Later consider browser capture. [Automatic editing is out of scope](decisions.md#recording-scope). | Per-link quality vs live policy, music isolation, clock alignment and transfer of source recordings. |
 | Compatibility | Version app, wire protocol and storage independently. Guard newer formats and explain incompatible peers. | Supported version ranges and migration tests. |
 
 ## Alternatives and engineering preferences
