@@ -14,6 +14,24 @@ export const QUALITIES: { id: Quality; label: string }[] = [
 ];
 export const isQuality = (v: unknown): v is Quality => v === 'auto' || v === 'low' || v === 'balanced' || v === 'high';
 
+/** Hints from a receiving page. Only an admitted recording page can request Best. */
+export type VideoRequest = Exclude<Quality, 'auto'> | 'call' | 'best';
+export function videoRequest(value: unknown): VideoRequest | undefined {
+  return value === 'call' || value === 'best' || (isQuality(value) && value !== 'auto') ? value : undefined;
+}
+
+export function receivesBest(recording: boolean, defaultBest: boolean, request?: VideoRequest) {
+  return recording && (request === 'best' || (request !== 'call' && defaultBest));
+}
+
+/** A receiving page can reduce a limit. The publisher always has the last word. */
+export function limitCap(cap: Cap, kind: 'camera' | 'screen', request?: VideoRequest): Cap {
+  if (!isQuality(request)) return cap;
+  const ceiling = capFor(kind, request, 1, false);
+  const kbps = Math.min(cap.kbps, ceiling.kbps);
+  return { kbps, fps: Math.min(cap.fps, ceiling.fps), ...(cap.keepSize && kbps >= KEEP_SIZE_FROM_KBPS ? {keepSize:true} : {}) };
+}
+
 export interface Cap {
   kbps: number;
   /**

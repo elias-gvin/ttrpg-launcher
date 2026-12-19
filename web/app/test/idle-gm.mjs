@@ -74,6 +74,17 @@ try {
   assert.equal(await page.$('[data-report-box] img'), null);
   await act('report-cancel');
   await add('[aria-label="New player’s name"]', 'Ann');
+  const row = '[data-player=Ann]';
+  await wait(row + ' [data-link]');
+  const original = await page.$eval(row + ' [data-link]', b => b.dataset.link);
+  await (await wait(row + ' [data-act=link-options]')).click();
+  await page.select(row + ' dialog select', 'low');
+  const custom = await page.$eval(row + ' [data-custom-link]', b => b.dataset.customLink);
+  const fields = value => new URLSearchParams(new URL(value).hash.slice(1));
+  assert.equal(fields(custom).get('receive'), 'low');
+  assert.equal(fields(custom).get('k'), fields(original).get('k'));
+  assert.equal(fields(original).has('receive'), false);
+  await page.keyboard.press('Escape');
   await wait('[data-act=workspace-change]:enabled');
   await page.evaluate(() => {
     window.showDirectoryPicker = async () => { throw new Error('Test folder unavailable'); };

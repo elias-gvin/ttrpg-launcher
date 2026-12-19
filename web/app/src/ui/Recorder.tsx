@@ -86,7 +86,7 @@ function RecorderTable(p: {
       room: link.room, password: link.password, id, name: 'Recording',
       gmId: link.gm, key: link.key, guest: link.guest, watch: true,
       // Only what the choices show or play: every sender pays for what is fetched (N2).
-      want: recWant(rec),
+      want: recWant(rec), receive: link.receive,
     }),
     // One session for the life of this round.
     // eslint-disable-next-line react-hooks/exhaustive-deps

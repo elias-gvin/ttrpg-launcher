@@ -2,6 +2,7 @@
 // do not send to the web host, so the room password never reaches the host's logs
 // (PRD §5.4).
 
+import { videoRequest, type VideoRequest } from '../rtc/quality';
 import { validRule, type SeatRule } from '../state/access';
 
 /** What a recording page shows (N2). */
@@ -83,6 +84,8 @@ export interface JoinLink {
   role?: 'watch';
   /** A recording page for OBS: no join screen, no buttons, joins by itself (N2). */
   rec?: RecChoices;
+  receive?: VideoRequest;
+  saveData?: true;
   /** Development aids: fake camera, and join without the join screen. */
   fake?: boolean;
   auto?: boolean;
@@ -135,6 +138,9 @@ export function parseLink(hash: string): JoinLink | null {
     link.proof = proof;
     link.seatSecret = secret;
   }
+  const receive = videoRequest(p.get('receive'));
+  if (receive && (link.rec || (receive !== 'best' && receive !== 'call'))) link.receive = receive;
+  if (!link.rec && p.get('data') === '1') link.saveData = true;
   if (p.get('fake') === '1') link.fake = true;
   if (p.get('auto') === '1') link.auto = true;
   return link;
@@ -166,6 +172,8 @@ export function buildLink(base: string, link: JoinLink): string {
     p.set('sig', link.proof.signature);
     p.set('secret', link.seatSecret);
   }
+  if (link.receive) p.set('receive', link.receive);
+  if (link.saveData && !link.rec) p.set('data', '1');
   if (link.fake) p.set('fake', '1');
   if (link.auto) p.set('auto', '1');
   return base.replace(/#.*$/, '') + '#' + p.toString();

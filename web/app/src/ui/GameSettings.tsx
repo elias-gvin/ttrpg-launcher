@@ -13,9 +13,9 @@ import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingL
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
-import { randomId, type RecChoices, type RecShow } from '../protocol/link';
+import { buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
-import { BIG_TILE_PX, bigTileFull, QUALITIES, type Quality } from '../rtc/quality';
+import { BIG_TILE_PX, bigTileFull, QUALITIES, type Quality, type VideoRequest } from '../rtc/quality';
 import type { Session } from '../state/session';
 import { folderAccessSupported, type Store } from '../state/store';
 import { BASES, READY_TINTS, tintOf } from './colors';
@@ -437,7 +437,35 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere:
   );
 }
 
-function CopyButton({ text, path = false }: { text: string; path?: boolean }) {
+function LinkOptions({ text }: { text: string }) {
+  const box = useRef<HTMLDialogElement>(null);
+  const [receive, request] = useState<VideoRequest>();
+  const [data, save] = useState(false);
+  const link = parseLink(new URL(text).hash);
+  if (!link || link.rec?.show === 'sound' || link.rec?.show === 'music') return null;
+  const custom = buildLink(text, { ...link, receive, saveData: data && !link.rec ? true : undefined });
+  return <>
+    <button className="quiet small" data-act="link-options" onClick={() => box.current?.showModal()}>Options…</button>
+    <dialog className="board-files" ref={box} onClick={e => e.stopPropagation()}>
+      <div className="stack">
+        <h2>{link.rec ? 'Recording link' : 'Invitation settings'}</h2>
+        <small>These choices only affect this copy when opened. Existing links and live sources stay unchanged.</small>
+        <label>Receive video
+          <select value={receive ?? ''} onChange={e => request(e.target.value as VideoRequest || undefined)}>
+            <option value="">Follow game settings</option>
+            {link.rec && <><option value="best">Best</option><option value="call">Same as the call</option></>}
+            {QUALITIES.filter(q => q.id !== 'auto').map(q => <option key={q.id} value={q.id}>Up to {q.label}</option>)}
+          </select>
+        </label>
+        {!link.rec && <label><input type="checkbox" checked={data} onChange={e => save(e.target.checked)} /> Start with Save data</label>}
+        <small>Senders and network conditions can reduce quality. Keep this link private.</small>
+        <div className="row end"><button onClick={() => box.current?.close()}>Close</button><CopyButton text={custom} custom /></div>
+      </div>
+    </dialog>
+  </>;
+}
+
+function CopyButton({ text, path = false, custom = false }: { text: string; path?: boolean; custom?: boolean }) {
   const [result, setResult] = useState<{ text: string; ok: boolean }>();
   useEffect(() => {
     if (!result?.ok) return;
@@ -455,9 +483,10 @@ function CopyButton({ text, path = false }: { text: string; path?: boolean }) {
   };
   return (
     <>
-      <button type="button" className="quiet" data-link={path ? undefined : text} onClick={copy}>
+      <button type="button" className="quiet" data-link={path || custom ? undefined : text} data-custom-link={custom ? text : undefined} onClick={copy}>
         {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : '⧉ Copy link'}
       </button>
+      {!path && !custom && <LinkOptions text={text} />}
       {result?.text === text && !result.ok && (
         <label className="manual-copy small" role="alert">
           Copy failed. Select and copy manually.
@@ -724,12 +753,12 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
         <div className="gs-front-main">
           <b>Record everything</b>
           <span className="faint small">The table as players see it: faces, what is shown, all sound in one. Paste into OBS as a Browser Source.</span>
-          <span className="faint small">{game.recQuality === 'call' ? 'All recording links follow call limits. Changes affect live sources immediately, including separate streams.' : 'All recording links use higher video limits. Changes affect live sources immediately, including separate streams.'}</span>
+          <span className="faint small">{game.recQuality === 'call' ? 'Default links follow call limits. This updates live sources immediately. Explicit Best and Same as the call links keep their choice.' : 'Default links use higher video limits. This updates live sources immediately. Explicit Best and Same as the call links keep their choice.'}</span>
           {replaced && <span className="small set-enforced">Replaced ✓ every old recording link is off, copy the new ones.</span>}
         </div>
         {/* A switch on the link the GM uses most (GM, 2026-12-18: "I'd probably have some switch anyway. Especially, for the Record everything").
-            It speaks for every recording link: the pages that send cannot tell one recording link from another. */}
-        <div className="seg" role="radiogroup" aria-label="Picture for recording" title="For all recording links. Best: the sharpest picture every camera can send, whatever the call quality. Same as the call: lighter, for when upload is short.">
+            Links with explicit profiles keep their choice. */}
+        <div className="seg" role="radiogroup" aria-label="Picture for recording" title="For links following game settings. Best: the sharpest picture every camera can send, whatever the call quality. Same as the call: lighter, for when upload is short.">
           <button role="radio" aria-checked={game.recQuality !== 'call'} className={game.recQuality !== 'call' ? 'on' : ''} data-rec-quality="best" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: undefined })}>Best</button>
           <button role="radio" aria-checked={game.recQuality === 'call'} className={game.recQuality === 'call' ? 'on' : ''} data-rec-quality="call" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: 'call' })}>Same as the call</button>
         </div>

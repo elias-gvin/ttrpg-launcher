@@ -9,7 +9,7 @@ import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
-import { isQuality, type Quality } from '../rtc/quality';
+import { isQuality, videoRequest, type VideoRequest, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
@@ -187,7 +187,7 @@ export interface PicPartMsg extends Base { t: 'ppart'; key: string; i: number; n
  * so that page keeps its full picture size in the copy for this page only. An older page
  * drops it, and its camera comes as before.
  */
-export interface BigMsg extends Base { t: 'big'; on: boolean }
+export interface BigMsg extends Base { t: 'big'; on: boolean; receive?: VideoRequest }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; period: number; items: ChatItem[]; receipt?: number }
 
@@ -440,7 +440,7 @@ export function parse(data: unknown): Parsed {
     }
     case 'big':
       if (typeof d.on !== 'boolean') return { ok: false, reason: 'malformed' };
-      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'big', on: d.on } as BigMsg };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'big', on: d.on, ...(videoRequest(d.receive) ? {receive: d.receive} : {}) } as BigMsg };
     case 'pget':
       if (!validKey(d.key)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'pget', key: d.key } as PicGetMsg };

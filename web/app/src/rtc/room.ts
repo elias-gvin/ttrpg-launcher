@@ -9,7 +9,7 @@ import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
-import { capFor, shouldTell, type Quality } from './quality';
+import { capFor, limitCap, receivesBest, type VideoRequest, shouldTell, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -58,6 +58,7 @@ export interface RoomOptions {
   waitForSession?: boolean;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
+  receive?: VideoRequest;
   saveData?: boolean;
 }
 
@@ -107,6 +108,8 @@ export class Room {
   /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
   private recorders: ReadonlySet<string> = new Set();
   /** Sender side (2026-12-19): people whose page draws this page's camera big. */
+  private allRecorders: ReadonlySet<string> = new Set();
+  private requests = new Map<string, VideoRequest>();
   private bigFor = new Set<string>();
   /** Viewer side: how this page draws each person's camera, and since when (see drawnBig). */
   private drawn = new Map<string, { big: boolean; since: number }>();
@@ -228,7 +231,8 @@ export class Room {
    * The quality the GM set, and which pages record. Applied now and again every two
    * seconds, so connections that open later get their cap too.
    */
-  setCaps(quality: Quality, recorders: ReadonlySet<string>): void {
+  setCaps(quality: Quality, recorders: ReadonlySet<string>, all = recorders): void {
+    this.allRecorders = all;
     this.quality = quality;
     this.recorders = recorders;
     this.applyCaps();
@@ -243,9 +247,12 @@ export class Room {
    */
   private applyCaps(): void {
     const recUuids = new Set<string>();
-    for (const id of this.recorders) {
-      const uuid = this.peers.get(id)?.uuid;
-      if (uuid) recUuids.add(uuid);
+    const requests = new Map<string, VideoRequest>();
+    for (const [id, { uuid }] of this.peers) {
+      if (!uuid) continue;
+      const request = this.requests.get(id);
+      if (request) requests.set(uuid, request);
+      if (receivesBest(this.allRecorders.has(id), this.recorders.has(id), request)) recUuids.add(uuid);
     }
     const bigUuids = new Set<string>();
     for (const id of this.bigFor) {
@@ -253,8 +260,8 @@ export class Room {
       if (uuid) bigUuids.add(uuid);
     }
     try {
-      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids, bigUuids);
-      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids, new Set());
+      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids, bigUuids, requests);
+      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids, new Set(), requests);
     } catch {
       // The SDK's insides changed shape: the call goes on uncapped rather than stopping the pings.
     }
@@ -282,9 +289,12 @@ export class Room {
       const heard = t && t.uuid === p.uuid ? t.big : false;
       // "big" is said again every half minute, in case a page missed it.
       const again = heard && d.big && now - (t?.at ?? 0) > 30_000;
-      if (!shouldTell(heard, d.big, d.since, now) && !again) continue;
-      this.send(make<BigMsg>(this.opts.id, { t: 'big', on: d.big }), p.uuid);
-      this.told.set(p.id, { big: d.big, uuid: p.uuid, at: now });
+      const receive = this.opts.receive;
+      const resize = shouldTell(heard, d.big, d.since, now);
+      if (!resize && !again && !(receive && (t?.uuid !== p.uuid || now - t.at > 30_000))) continue;
+      const on = resize ? d.big : heard;
+      this.send(make<BigMsg>(this.opts.id, { t: 'big', on, ...(receive && { receive }) }), p.uuid);
+      this.told.set(p.id, { big: on, uuid: p.uuid, at: now });
     }
   }
 
@@ -547,6 +557,7 @@ export class Room {
     if (!p) return;
     this.peers.delete(id);
     this.bigFor.delete(id);
+    this.requests.delete(id);
     this.told.delete(id);
     try {
       this.sdk?.stopViewing(id);
@@ -582,6 +593,7 @@ export class Room {
       known.uuid = uuid;
       // Their new page has not said how it draws this page's camera.
       this.bigFor.delete(id);
+      this.requests.delete(id);
     } else {
       this.peer(id).uuid = uuid ?? null;
     }
@@ -738,7 +750,10 @@ export class Room {
         const had = this.bigFor.has(p.id);
         if (msg.on) this.bigFor.add(p.id);
         else this.bigFor.delete(p.id);
-        if (had !== msg.on) this.applyCaps();
+        const previous = this.requests.get(p.id);
+        if (msg.receive) this.requests.set(p.id, msg.receive);
+        else this.requests.delete(p.id);
+        if (had !== msg.on || previous !== msg.receive) this.applyCaps();
       } else if (msg.t !== 'ping') {
         this.onMessage(msg, d.uuid);
       }
@@ -831,7 +846,7 @@ interface Publisher { pc?: RTCPeerConnection }
 /** The degradation preference last asked of each sender (see capSenders). */
 const triedPref = new WeakMap<RTCRtpSender, RTCDegradationPreference>();
 
-function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>): void {
+function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>, requests: ReadonlyMap<string, VideoRequest>): void {
   const out: { uuid: string; pc: RTCPeerConnection }[] = [];
   for (const [uuid, conn] of sdk.connections ?? []) {
     const pc = (conn.publisher as Publisher | undefined)?.pc;
@@ -841,7 +856,7 @@ function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUu
   const viewers = out.filter(c => !recUuids.has(c.uuid) &&
     c.pc.getSenders().some(sender => sender.track?.kind === 'video' && sender.track.readyState !== 'ended')).length;
   for (const { uuid, pc } of out) {
-    const cap = capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid));
+    const cap = limitCap(capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid)), kind, requests.get(uuid));
     // For a camera only: the screen's sharpness comes from its content hint ("detail").
     const pref: RTCDegradationPreference | undefined = kind === 'camera' ? (cap.keepSize ? 'maintain-resolution' : 'balanced') : undefined;
     for (const sender of pc.getSenders()) {

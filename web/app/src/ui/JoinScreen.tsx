@@ -36,8 +36,8 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
   const player = !!link.gm && !nameFirst && !action;
-  const [saveData, setSaveData] = useState(() => player && (prefs.saveData ??
-    matchMedia('(pointer: coarse) and (max-width: 700px)').matches));
+  const [saveData, setSaveData] = useState(() => player && (link.saveData || (prefs.saveData ??
+    matchMedia('(pointer: coarse) and (max-width: 700px)').matches)));
   // A shared link (guest or spectator) is used by different people, so nothing is
   // remembered for it beyond this tab: every guest starts with a blank name and picture
   // (GM, 2026-12-17). The tab keeps them, so a reload does not ask again.

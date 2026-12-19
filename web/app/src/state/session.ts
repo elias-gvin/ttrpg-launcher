@@ -14,7 +14,7 @@ import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
-import type { Quality } from '../rtc/quality';
+import type { Quality, VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import { MAX_TEXT, base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
@@ -119,6 +119,7 @@ export interface SessionOptions {
   fake?: boolean;
   /** What to fetch from the room (recording pages); absent: everything. */
   want?: RoomWant;
+  receive?: VideoRequest;
 }
 
 export type Phase =
@@ -166,7 +167,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch) });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
@@ -398,8 +399,8 @@ export class Session {
   private applyCaps(): void {
     const recorders = new Set<string>();
     // With "same as the call" a recording page is a viewer like any other: counted, and capped like one.
-    if (!this.recCall) for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
-    this.room.setCaps(this.quality, recorders);
+    for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
+    this.room.setCaps(this.quality, this.recCall ? new Set() : recorders, recorders);
   }
 
   // --- screen share ---

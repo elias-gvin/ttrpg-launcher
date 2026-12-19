@@ -102,7 +102,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
       gmId: link.gm, key: link.key, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret,
-      saveData: joined.saveData, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
+      saveData: joined.saveData, receive: link.receive, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
