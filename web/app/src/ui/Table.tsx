@@ -852,7 +852,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
 
       <footer className="bottombar" inert={!!phonePanel}>
         <span className="side">
-          {watch && <span className="spectator" title="You came in through a spectator link: you see and hear the table; nobody sees or hears you">👁<span className="wide-only"> Spectator · you see and hear the table; nobody sees or hears you</span></span>}
+          {watch && <span className="spectator" title="Everyone can see your name. You can text other spectators and the GM.">👁<span className="wide-only"> Spectator · name visible, mic and camera off</span></span>}
         </span>
         {!watch && (
           <DeviceButton

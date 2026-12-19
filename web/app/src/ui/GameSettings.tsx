@@ -553,6 +553,8 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
 
   return (
     <section data-section="players">
+      <div className="set-title">Permanent seats</div>
+      <p className="small dim">Each player gets one personal link. Keep it across sessions and use it to meet between games.</p>
       <div className="list">
         <div className="line-wrap">
           <div className="line" data-gm-row>
@@ -594,7 +596,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                           ↻ Replace personal link
                         </button>
                         <button className="item danger" data-act="remove-player" onClick={() => { void set(game.players.filter((x) => x.id !== pl.id)); setMenu(null); }}>
-                          Remove {pl.name} from the game
+                          Remove the seat for {pl.name}
                         </button>
                         <div className="small dim">Offline players learn about either change when they reconnect.</div>
                       </div>
@@ -605,7 +607,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
             </div>
           );
         })}
-        {game.players.length === 0 && <div className="faint small">No players yet.</div>}
+        {game.players.length === 0 && <div className="faint small">No player seats yet.</div>}
       </div>
       {!p.readOnly && (
         <form className="form add" onSubmit={(e) => { e.preventDefault(); if (adding.trim()) { void set([...game.players, newPlayer(adding)]); setAdding(''); } }}>
@@ -633,7 +635,8 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   ];
   return (
     <section data-section="guests" data-anchor="guests">
-      <div className="set-title">Anyone with the link</div>
+      <div className="set-title">Guest and spectator links</div>
+      <p className="small dim">Anyone with one of these links can join during a session.</p>
       <div className="list">
         {rows.map((row) => {
           const g = game.guestLinks.find((x) => x.id === row.id);
@@ -870,7 +873,7 @@ function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: SaveGame })
         />
         <span>
           Show direct messages in my chat
-          <span className="faint"> · messages between players appear in your chat, marked “Direct: Ann → Bob”. Everyone's chat then says “The GM sees direct messages in live chat”. Only messages sent while this is on are shown.</span>
+          <span className="faint"> · Players see a notice while this is on. New messages between players appear in your chat marked “Direct”.</span>
         </span>
       </label>
     </section>
