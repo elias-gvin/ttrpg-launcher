@@ -487,9 +487,24 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .theme-custom { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; flex-basis: 100%; justify-content: flex-end; }
 
 /* Files and notes (N11): the 📁 panel, in the same slot and width as the chat and settings. */
-.files-people { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-.files-person { padding: 3px 10px; font-size: 13px; border-radius: 999px; background: none; }
-.files-person.on { border-color: var(--accent); color: var(--accent); }
+.file-options { overflow-wrap: anywhere; padding: 8px; line-height: 1.45; font-size: 13px; flex: none; }
+div.file-options { display: flex; flex-direction: column; gap: 8px; }
+.file-options > summary, .file-options label { cursor: pointer; }
+.file-options label { display: flex; align-items: center; gap: 8px; padding: 3px; }
+.file-options [data-copy-recipient] input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.files-row [data-act=file-send-copy] { font-size: 13px; color: var(--accent); opacity: 1; }
+.files-row [data-act=file-send-copy]:disabled { opacity: .45; }
+.file-options button.primary { padding: 7px 16px; }
+.file-options[data-storage] { width: min(430px, 100%); margin: auto; padding: 18px; overflow-y: auto; flex: 0 1 auto; gap: 12px; }
+.file-options[data-storage] b { font-size: 18px; }
+.file-options[data-storage] button { white-space: normal; }
+.file-location { display: flex; flex-wrap: wrap; gap: 3px; }
+.file-location .file-options { width: 100%; max-height: 180px; overflow-y: auto; }
+.file-location button, .files-list details button { padding: 3px 6px; font-size: 12px; white-space: normal; }
+.files-own { overflow-wrap: anywhere; overflow-y: auto; max-height: 40%; flex: none; }
+.files-list .file-options { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; }
+.files-list .file-options[role=status] { color: var(--good); }
+.files-list .file-options > summary { color: var(--accent); }
 .files-tools { display: flex; align-items: center; gap: 6px; padding: 6px 10px; flex: none; }
 .files-limits { flex: none; padding: 0 10px 6px; margin-top: -2px; line-height: 1.35; }
 .files-tools button { padding: 3px 8px; font-size: 13px; }
@@ -762,11 +777,9 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .files-wide .files-body { flex-direction: row; }
 .files-col { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .files-wide .files-col { flex: 0 0 320px; width: 320px; min-width: 0; max-width: 45%; border-right: 1px solid var(--line); }
-.files-own, .files-ro { display: flex; flex-direction: column; gap: 2px; margin: 8px 10px 2px; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; }
+.files-own { display: flex; flex-direction: column; gap: 2px; margin: 8px 10px 2px; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; }
 .files-own { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .files-own b { color: var(--accent); }
-.files-ro { background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-text); }
-.files-ro .dim { color: inherit; opacity: .85; }
 .files-more { padding: 8px 6px 2px; font-size: 12px; }
 .files-group { padding: 10px 6px 3px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .files-open { align-items: center; }
@@ -792,7 +805,6 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .files-bar.busy i, .save-bar.busy i { animation: none; width: 100%; opacity: .5; } }
 .files-dropzone { flex: none; margin: 6px 10px 10px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 8px; text-align: center; color: var(--faint); }
 .files-open-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.files-open-view.readonly { background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--info-line) 14%, transparent) 14px 28px), color-mix(in srgb, var(--info-bg) 55%, var(--panel)); }
 .files-none { align-items: center; justify-content: center; }
 .files-open-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
 .files-open-head .files-fname { font-weight: 600; }
@@ -805,6 +817,8 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .files-badge.own { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); }
 .files-badge.ro { background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-text); }
 .files-edit-tools { gap: 6px; }
+.file-versions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 28%; overflow-y: auto; }
+.file-versions button { padding: 3px 6px; font-size: 13px; }
 .files-tools button.files-step { padding: 2px 10px; font-size: 15px; border-radius: 6px; background: var(--panel); }
 .save-sign { flex: none; display: inline-flex; flex-direction: column; min-width: 150px; padding: 3px 8px 4px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; color: var(--dim); }
 .save-sign .save-bar { height: 3px; margin-top: 3px; }

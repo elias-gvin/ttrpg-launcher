@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AVATAR_PX, wantsLarge } from '../ui/avatar';
 import { PART_CHARS } from './chat';
 import { BigPictures, FETCH_TIMEOUT_MS, forgetMade, keepLarge, KEEP, LARGE_MAX_CHARS, largeFor, pictureKey, RESEND_AFTER_MS, RETRY_AFTER_MS, validKey, validLarge } from './bigPicture';
-import { make, parse, type MediaMsg, type PicGetMsg, type PicPartMsg } from '../protocol/messages';
+import { make, parse, PROTOCOL, type MediaMsg, type PicGetMsg, type PicPartMsg } from '../protocol/messages';
 
 const small = (n: number) => `data:image/jpeg;base64,${'A'.repeat(100)}${n}`;
 const large = (n: number, len = 40_000) => `data:image/jpeg;base64,${String(n).padStart(4, '0')}${'B'.repeat(len)}`;
@@ -196,8 +196,8 @@ describe('on the wire', () => {
     expect(badKey.ok && badKey.msg.t === 'media' && badKey.msg.pic).toBeUndefined();
 
     expect(parse(make<PicGetMsg>('a', { t: 'pget', key: 'abc' })).ok).toBe(true);
-    expect(parse({ app: 'table', v: 7, from: 'a', t: 'big', on: true })).toEqual({ ok: true, msg: { app: 'table', v: 7, from: 'a', t: 'big', on: true } });
-    expect(parse({ app: 'table', v: 7, from: 'a', t: 'big', on: 'yes' }).ok).toBe(false);
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'a', t: 'big', on: true })).toEqual({ ok: true, msg: { app: 'table', v: PROTOCOL, from: 'a', t: 'big', on: true } });
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'a', t: 'big', on: 'yes' }).ok).toBe(false);
     expect(parse({ ...make<PicGetMsg>('a', { t: 'pget', key: 'abc' }), extra: 1 })).toEqual({ ok: true, msg: make<PicGetMsg>('a', { t: 'pget', key: 'abc' }) });
     expect(parse(make<PicGetMsg>('a', { t: 'pget', key: '../x' })).ok).toBe(false);
     expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 0, n: 2, data: 'xx' })).ok).toBe(true);

@@ -94,7 +94,7 @@ import * as roomModule from '../rtc/room';
 import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { newGame, newPlayer, type Game } from './game';
 import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
-import { memoryDisk } from './files';
+import { memoryDisk, FilesHost } from './files';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
@@ -1330,6 +1330,8 @@ describe('files and notes (N11)', () => {
     game = { ...game, players: [ann, bob] };
     log = [];
     const disk = memoryDisk();
+    let at = 0;
+    const local = memoryDisk(() => ++at);
     if (slow) {
       // A disk that takes a moment for each step, as a real folder does: requests served side by side would interleave.
       const pause = () => new Promise((r) => setTimeout(r, 2));
@@ -1343,6 +1345,8 @@ describe('files and notes (N11)', () => {
     const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
     const a = page(ann.id, ann.key, 'Ann');
     const b = page(bob.id, bob.key, 'Bob');
+    a.personal!.host = new FilesHost(local);
+    b.personal!.host = new FilesHost(local);
     const watchLink = game.guestLinks.find((g) => g.role === 'watch')!;
     const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
     const w = page('w1', watchLink.key, 'Wendy', { guest: watchLink.id, watch: true });
@@ -1351,7 +1355,7 @@ describe('files and notes (N11)', () => {
     for (const s of all) await (s.room as unknown as { join(): Promise<void> }).join();
     tick(...all); tick(...all);
     await settle();
-    return { gm, a, b, w, g, ann, bob, disk };
+    return { gm, a, b, w, g, ann, bob, disk, local };
   }
   /** Sends a file request straight from a page's room, as a page of somebody's own making would, and returns the answer. */
   async function raw(s: Session, req: object): Promise<unknown> {
@@ -1382,11 +1386,12 @@ describe('files and notes (N11)', () => {
   };
   const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof FileProblem ? e.code : String(e)));
 
-  it('a player keeps notes in their own folder on the GM side, and reads them back', async () => {
+  it('a player keeps notes on their device and never writes through the GM', async () => {
     const t = await filesTable();
     expect(t.a.hasFiles).toBe(true);
     const e = await t.a.fileWrite('Sheet.md', new Blob(['# Ann\nHP 12']));
-    expect(t.disk.files.has(`${t.ann.id}/Sheet.md`)).toBe(true);
+    expect(t.local.files.has(`${t.ann.id}/Sheet.md`)).toBe(true);
+    expect(t.disk.files.size).toBe(0);
     expect((await t.a.fileList()).map((f) => f.name)).toEqual(['Sheet.md']);
     const r = await t.a.fileRead('Sheet.md');
     expect(await r.blob.text()).toBe('# Ann\nHP 12');
@@ -1398,15 +1403,20 @@ describe('files and notes (N11)', () => {
     await t.a.fileRename('Sheet.md', 'Ann.md');
     await t.a.fileDelete('Ann.md');
     expect(await t.a.fileList()).toEqual([]);
-    expect(t.disk.removed).toEqual([`${t.ann.id}/Ann.md`]);
+    expect(t.local.removed).toEqual([`${t.ann.id}/Ann.md`]);
   });
 
-  it('a picture travels in pieces both ways', async () => {
+  it('a previous picture is imported in pieces and the original is preserved', async () => {
     const t = await filesTable();
     const bytes = new Uint8Array(70_000);
     bytes.set([0x89, 0x50, 0x4e, 0x47]);
     for (let i = 4; i < bytes.length; i++) bytes[i] = i % 251;
-    await t.a.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }));
+    await t.disk.write(t.ann.id, 'map.png', new Blob([bytes], { type: 'image/png' }));
+    expect(await t.b.legacyList()).toEqual([]);
+    expect(await t.a.fileList()).toEqual([]);
+    expect((await t.a.legacyList()).map(f => f.name)).toEqual(['map.png']);
+    await t.a.importLegacy('map.png');
+    expect((await t.disk.list(t.ann.id)).length).toBe(1);
     const r = await t.a.fileRead('map.png');
     expect(r.blob.type).toBe('image/png');
     expect(new Uint8Array(await r.blob.arrayBuffer())).toEqual(bytes);
@@ -1431,38 +1441,61 @@ describe('files and notes (N11)', () => {
     expect(await raw(t.a, { op: 'read', name: '../gm/secret.md' })).toMatchObject({ ok: false, error: 'kind' });
     // The GM's own kinds are refused for a player.
     expect(await code(t.a.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
-    expect(await code(t.a.fileList(t.bob.id))).toBe('denied');
+    expect(await code(t.a.fileRead('bob.md'))).toBe('missing');
     expect((await t.a.fileList()).length).toBe(0);
   });
 
-  it('the GM sees players\' lists and reads their files, but changes only their own', async () => {
+  it('only explicit import can read a previous seat folder, and it never overwrites', async () => {
     const t = await filesTable();
+    await t.disk.write(t.ann.id, 'Sheet.md', new Blob(['old']));
     await t.a.fileWrite('Sheet.md', new Blob(['HP 12']));
-    expect(t.gm.filePeople().map((p) => p.name)).toEqual(['Mine', 'Ann', 'Bob']);
-    expect((await t.gm.fileList(t.ann.id)).map((f) => f.name)).toEqual(['Sheet.md']);
-    expect(await (await t.gm.fileRead('Sheet.md', t.ann.id)).blob.text()).toBe('HP 12');
-    // Writing a player's file goes through the folder, not the app.
-    expect(await code((t.gm as unknown as { fileAsk(r: object, p: string, b: Blob): Promise<unknown> }).fileAsk({ op: 'write', name: 'Sheet.md' }, t.ann.id, new Blob(['x'])))).toBe('denied');
-    expect(await code(t.gm.fileList('p_nobody'))).toBe('denied');
+    expect(await t.gm.fileList()).toEqual([]);
+    expect(await code(t.gm.fileRead('Sheet.md'))).toBe('missing');
+    expect(await code(t.gm.legacyList())).toBe('denied');
+    expect((await t.a.importLegacy('Sheet.md')).name).toBe('Sheet 2.md');
+    expect(await (await t.a.fileRead('Sheet.md')).blob.text()).toBe('HP 12');
+    expect(await (await t.a.fileRead('Sheet 2.md')).blob.text()).toBe('old');
+    expect(await (await t.disk.read(t.ann.id, 'Sheet.md'))?.blob.text()).toBe('old');
     // The GM's own: wider kinds.
     await t.gm.fileWrite('Dungeon.excalidraw', new Blob(['{"type":"excalidraw","elements":[]}']));
     expect((await t.gm.fileList()).map((f) => f.name)).toEqual(['Dungeon.excalidraw']);
   });
 
-  it('a note changed on the GM side since it was opened is not written over without asking', async () => {
+  it('a note changed on the local disk since it was opened is not written over without asking', async () => {
     const t = await filesTable();
     const first = await t.a.fileWrite('n.md', new Blob(['one']));
-    await t.disk.write(t.ann.id, 'n.md', new Blob(['edited by the GM']));
+    await t.local.write(t.ann.id, 'n.md', new Blob(['edited externally']));
     expect(await code(t.a.fileWrite('n.md', new Blob(['two']), first.at))).toBe('changed');
     await t.a.fileWrite('n.md', new Blob(['two']), first.at, true);
     expect(await (await t.a.fileRead('n.md')).blob.text()).toBe('two');
   });
 
-  it('a request while the GM page is away fails at once with "away"', async () => {
+  it('the GM disconnects and only legacy import pauses', async () => {
     const t = await filesTable();
     await t.gm.room.leave();
     await settle();
-    expect(await code(t.a.fileList())).toBe('away');
+    expect(await code(t.a.legacyList())).toBe('away');
+    await t.a.fileWrite('lonely.md', new Blob(['hello']));
+    expect(await (await t.a.fileRead('lonely.md')).blob.text()).toBe('hello');
+    expect(t.a.copyRecipients().find(p => p.id === t.bob.id)?.online).toBe(true);
+    expect(t.a.copyRecipients().find(p => p.id === game.gmId)?.online).toBe(false);
+  });
+
+  it('only admitted permanent seats have a directory, bound to the admitted connections', async () => {
+    const t = await filesTable();
+    expect(t.g.copyRecipients()).toEqual([]);
+    expect(t.w.copyRecipients()).toEqual([]);
+    expect(t.a.copyRecipients().map(p => p.id)).toEqual([game.gmId, t.bob.id]);
+    expect(t.gm.copyRecipients().map(p => p.id)).toEqual([t.ann.id, t.bob.id]);
+    expect(await code(t.a.sendCopy('x.md', ['g1']))).toBe('denied');
+    t.a.room.peers.get(t.bob.id)!.uuid = 'replacement';
+    expect(t.a.copyRecipients().find(p => p.id === t.bob.id)?.online).toBe(false);
+    await t.b.room.leave();
+    expect(t.a.copyRecipients()).toContainEqual({ name: 'Bob', id: t.bob.id, online: false });
+    game = { ...game, players: [t.ann] };
+    t.gm.recheck();
+    tick(t.gm); tick(t.gm);
+    expect(t.a.copyRecipients().map(p => p.id)).toEqual([game.gmId]);
   });
 
   it('a player saves a chat picture to their files', async () => {
@@ -1477,7 +1510,7 @@ describe('files and notes (N11)', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann.png');
     expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann 2.png');
-    expect(t.disk.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
+    expect(t.local.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
   });
 
   it('the GM opens a board file on the board', async () => {
@@ -1497,11 +1530,12 @@ describe('files and notes (N11)', () => {
 
   it('requests come in all at once: the 100-file limit holds, and the queue answers "busy" past 20 (review of N11)', async () => {
     const t = await filesTable(true);
-    for (let i = 0; i < 99; i++) await t.disk.write(t.ann.id, `n${i}.md`, new Blob(['x']));
-    const answers = await rawMany(t.a, Array.from({ length: 30 }, (_, i) => ({ op: 'write', name: `new${i}.md`, bytes: 0 })));
-    expect(answers.size).toBe(30);
-    expect(tally(answers)).toEqual({ ok: 1, full: 19, busy: 10 });
-    expect((await t.disk.list(t.ann.id)).length).toBe(100);
+    for (let i = 0; i < 99; i++) await t.local.write(t.ann.id, `n${i}.md`, new Blob(['x']));
+    const answers = await Promise.all(Array.from({ length: 30 }, (_, i) => code(t.a.fileWrite(`new${i}.md`, new Blob([])))));
+    expect(answers.filter(x => x === 'ok')).toHaveLength(1);
+    expect(answers.filter(x => x === 'full')).toHaveLength(29);
+    expect((await t.local.list(t.ann.id)).length).toBe(100);
+    await t.disk.write(t.ann.id, 'n1.md', new Blob(['original']));
     // Reads wait in the same queue, so a page cannot have hundreds of pictures read into memory at once.
     expect(tally(await rawMany(t.a, Array.from({ length: 25 }, () => ({ op: 'read', name: 'n1.md' }))))).toEqual({ ok: 20, busy: 5 });
     // After the rush, the queue is empty again.
@@ -1510,9 +1544,9 @@ describe('files and notes (N11)', () => {
 
   it('two writes over the same version: one goes through, the other hears "changed" (review of N11)', async () => {
     const t = await filesTable(true);
-    const first = await t.disk.write(t.ann.id, 'n.md', new Blob(['one']));
-    const answers = await rawMany(t.a, [0, 1].map(() => ({ op: 'write', name: 'n.md', bytes: 0, base: first.at })));
-    expect(tally(answers)).toEqual({ ok: 1, changed: 1 });
+    const first = await t.a.fileWrite('n.md', new Blob(['one']));
+    const answers = await Promise.all([0, 1].map(() => code(t.a.fileWrite('n.md', new Blob(['two']), first.at))));
+    expect(answers.sort()).toEqual(['changed', 'ok']);
     // The GM's own requests go through the same kind of queue.
     const g = await t.gm.fileWrite('g.md', new Blob(['a']));
     const both = await Promise.all([0, 1].map(() => code(t.gm.fileWrite('g.md', new Blob(['b']), g.at))));
@@ -1528,20 +1562,22 @@ describe('files and notes (N11)', () => {
       code(t.a.fileWrite('n.md', new Blob(['hello']))),
     ]);
     expect([pic, note]).toEqual(['ok', 'ok']);
-    expect(t.disk.files.get(`${t.ann.id}/map.png`)?.blob.size).toBe(bytes.length);
+    expect(t.local.files.get(`${t.ann.id}/map.png`)?.blob.size).toBe(bytes.length);
   });
 
-  it('a write of a kind or size the player may not keep is refused before any bytes come (review of N11)', async () => {
+  it('legacy requests cannot change anything on the GM disk', async () => {
     const t = await filesTable();
-    expect(await raw(t.a, { op: 'write', name: 'x.excalidraw', bytes: 10 })).toMatchObject({ ok: false, error: 'kind' });
-    expect(await raw(t.a, { op: 'write', name: 'big.md', bytes: 300_000 })).toMatchObject({ ok: false, error: 'big' });
+    await t.disk.write(t.ann.id, 'x.md', new Blob(['old']));
+    for (const op of ['write', 'rename', 'delete']) {
+      expect(await raw(t.a, { op, name: 'x.md', to: 'y.md', bytes: 0 })).toMatchObject({ ok: false, error: 'denied' });
+    }
+    expect(await (await t.disk.read(t.ann.id, 'x.md'))?.blob.text()).toBe('old');
     expect(await code(t.a.fileWrite('big.md', new Blob(['x'.repeat(300_000)])))).toBe('big');
-    expect((t.gm as unknown as { fileUploads: Map<string, unknown> }).fileUploads.size).toBe(0);
   });
 
   it('a list over 1000 files is cut, with how many more there are (review of N11)', async () => {
     const t = await filesTable();
-    for (let i = 0; i < 1005; i++) await t.disk.write(t.ann.id, `n${String(i).padStart(4, '0')}.md`, new Blob(['']));
+    for (let i = 0; i < 1005; i++) await t.local.write(t.ann.id, `n${String(i).padStart(4, '0')}.md`, new Blob(['']));
     const l = await t.a.fileListing();
     expect(l.files.length).toBe(1000);
     expect(l.more).toBe(5);

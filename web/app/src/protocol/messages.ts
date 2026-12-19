@@ -11,7 +11,7 @@ import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
-import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
@@ -19,7 +19,8 @@ import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry
 // everyone sees the board, so it is told to reload instead.
 // 7 (N11): files and notes. An older GM page would drop every file request, and the player's
 // files panel would wait in vain with no hint to reload, so pages are told to reload instead.
-export const PROTOCOL = 7;
+// 8: seat files are local. Only legacy imports use the GM's file service.
+export const PROTOCOL = 8;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -133,16 +134,11 @@ export interface BoardMsg extends Base { t: 'board'; id: string; i: number; n: n
 export interface BoardViewMsg extends Base, BoardView { t: 'bview' }
 /** To the GM only (N10): "send me the whole board, and its changes from now on". */
 export interface BoardGetMsg extends Base { t: 'bget' }
-/**
- * Player to GM only (N11): a request about the player's own files. The GM's page knows whose
- * files from the connection it came on, never from anything in the request. `id` is the
- * asker's own number for the request; the answer ("fres") and any pieces carry it.
- * write: `bytes` long, its pieces follow as "fpart"; `base` is when the file was last read or
- * saved by the asker (absent: a new file); `force` writes over a change made meanwhile.
- */
+/** Sent only to permanent seats, including destinations currently offline. */
+export interface SeatsMsg extends Base { t: 'seats'; seats: { id: string; name: string; uuid?: string }[] }
+/** Import a previous file. The connection determines whose folder to read. */
 export interface FileReqMsg extends Base {
-  t: 'freq'; id: string; op: 'list' | 'read' | 'write' | 'rename' | 'delete';
-  name?: string; to?: string; bytes?: number; base?: number; force?: true;
+  t: 'freq'; id: string; op: 'list' | 'read'; name?: string;
 }
 /** GM to one page (N11): the answer to "freq". After a read that went through, `entry.bytes` arrive as "fpart" pieces. */
 export interface FileResMsg extends Base {
@@ -150,7 +146,7 @@ export interface FileResMsg extends Base {
   /** A list cut at MAX_LISTED: how many more files the folder has (optional; older pages ignore it). */
   more?: number;
 }
-/** One piece of a file's bytes, as base64 text (N11): to the GM for a write, from the GM for a read. */
+/** One piece of a file's bytes, as base64 text (N11): from the GM during import. */
 export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
 /**
  * To one person's page (2026-12-19): "send me the large version of your picture", named by
@@ -169,8 +165,17 @@ export interface BigMsg extends Base { t: 'big'; on: boolean }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
-type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
+/** One directed handout. Only the receiver requests the next piece. */
+export type CopyBody =
+  | { op: 'offer'; name: string; bytes: number }
+  | { op: 'get'; i: number }
+  | { op: 'part'; i: number; data: string }
+  | { op: 'wait'; reason: 'setup' | 'save' }
+  | { op: 'ack' };
+export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
+
+export type Msg = CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
   return { app: 'table', v: PROTOCOL, from, ...body } as M;
@@ -283,30 +288,24 @@ export function parse(data: unknown): Parsed {
       // Rebuilt, so nothing else rides along.
       if (!validView(d)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'bview', x: d.x, y: d.y, w: d.w, h: d.h } as BoardViewMsg };
+    case 'seats': {
+      if (!Array.isArray(d.seats) || d.seats.length > 1000) return { ok: false, reason: 'malformed' };
+      const seats: SeatsMsg['seats'] = [];
+      for (const seat of d.seats) {
+        if (typeof seat?.id !== 'string' || !/^p_[a-zA-Z0-9_-]{1,38}$/.test(seat.id)
+          || typeof seat.name !== 'string' || seat.name.length > 256) return { ok: false, reason: 'malformed' };
+        if (seat.uuid !== undefined && (typeof seat.uuid !== 'string' || seat.uuid.length > 128)) return { ok: false, reason: 'malformed' };
+        seats.push({ id: seat.id, name: seat.name, ...(seat.uuid ? { uuid: seat.uuid } : {}) });
+      }
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'seats', seats } };
+    }
     case 'freq': {
-      // Rebuilt from checked fields only, so nothing else rides along.
-      const ops = ['list', 'read', 'write', 'rename', 'delete'];
-      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.op !== 'string' || !ops.includes(d.op)) return { ok: false, reason: 'malformed' };
-      const op = d.op as FileReqMsg['op'];
-      const out: FileReqMsg = { app: 'table', v: d.v, from: d.from, t: 'freq', id: d.id, op };
-      if (op !== 'list') {
+      if (typeof d.id !== 'string' || !d.id.length || d.id.length > 40
+        || (d.op !== 'list' && d.op !== 'read')) return { ok: false, reason: 'malformed' };
+      const out: FileReqMsg = { app: 'table', v: d.v, from: d.from, t: 'freq', id: d.id, op: d.op };
+      if (d.op === 'read') {
         if (!validName(d.name)) return { ok: false, reason: 'malformed' };
         out.name = d.name;
-      }
-      if (op === 'rename') {
-        if (!validName(d.to)) return { ok: false, reason: 'malformed' };
-        out.to = d.to;
-      }
-      if (op === 'write') {
-        const bytes = d.bytes;
-        // No more than the largest file that travels, and no more than its own kind may be (a note: 200 kB).
-        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > sentMax(kindOf(out.name!)!)) return { ok: false, reason: 'malformed' };
-        out.bytes = bytes;
-        if (d.base !== undefined) {
-          if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };
-          out.base = d.base;
-        }
-        if (d.force === true) out.force = true;
       }
       return { ok: true, msg: out };
     }
@@ -331,6 +330,25 @@ export function parse(data: unknown): Parsed {
         out.entry = { name: e.name, bytes: e.bytes, at: e.at };
       }
       return { ok: true, msg: out };
+    }
+    case 'copy': {
+      const bad = { ok: false, reason: 'malformed' } as const;
+      if (typeof d.id !== 'string' || !/^[a-z0-9]{20}$/.test(d.id)) return bad;
+      const base = { app: 'table', v: d.v, from: d.from, t: 'copy', id: d.id } as const;
+      if (d.op === 'wait' && (d.reason === 'setup' || d.reason === 'save')) {
+        return { ok: true, msg: { ...base, op: 'wait', reason: d.reason } };
+      }
+      if (d.op === 'ack') return { ok: true, msg: { ...base, op: 'ack' } };
+      if (d.op === 'offer') {
+        if (typeof d.name !== 'string' || !allowed(d.name, false) || typeof d.bytes !== 'number'
+          || !Number.isInteger(d.bytes) || d.bytes < 0 || d.bytes > sentMax(kindOf(d.name)!)) return bad;
+        return { ok: true, msg: { ...base, op: 'offer', name: d.name, bytes: d.bytes } };
+      }
+      if (typeof d.i !== 'number' || !Number.isInteger(d.i) || d.i < 0 || d.i >= partsFor(MAX_PICTURE_BYTES)) return bad;
+      if (d.op === 'get') return { ok: true, msg: { ...base, op: 'get', i: d.i } };
+      if (d.op !== 'part' || typeof d.data !== 'string' || !d.data.length || d.data.length > PART_CHARS
+        || d.data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(d.data)) return bad;
+      return { ok: true, msg: { ...base, op: 'part', i: d.i, data: d.data } };
     }
     case 'fpart': {
       const n = d.n;

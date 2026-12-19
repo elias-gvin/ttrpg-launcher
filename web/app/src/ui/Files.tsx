@@ -1,18 +1,9 @@
-// The 📁 Files panel (N11, OPEN-QUESTIONS 77): everyone's own list of files, kept on the
-// GM's side in the game's folder. Players: Markdown notes (create, edit, rename, delete),
-// pictures and PDFs (add, view). The GM: the same, plus .excalidraw files ("open on the
-// board") and music (listed only: playing needs the helper app, which comes later); and
-// every player's list, opened read only (the GM changes players' files in the folder, not here).
-//
-// Files at the table (the GM, 2026-12-19; DEV-PLAN "Build order after the review, and the
-// plan for files"): one component in two sizes, WIDE over the middle of the table (the faces
-// in a strip on top, see Stage) or at the SIDE in the right panel. His rule for all of it:
-// nothing to guess. Whose files these are and whether they can be changed is said in words
-// and shown by the look; what cannot be done is not shown at all (no greyed buttons); saving
-// is shown with a sign and a bar, and a failure is louder than a success.
-
+// The GM uses the workspace. Each permanent player has a separate local folder.
+import { ImportFiles, LocationChoice, Outbox, SendCopy } from './FileSharing';
+import type { NoteVersion } from '../state/noteVersions';
+import { download } from './download';
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+import { cleanName, errorText, extsFor, freeName, allowed, sentMax, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
 import { sizeText } from '../state/chat';
 import { caretAfter, TextHistory } from '../state/history';
 import { FileProblem, type Session } from '../state/session';
@@ -33,7 +24,7 @@ const GROUPS: { title: string; kinds: FileKind[] }[] = [
   { title: 'Boards', kinds: ['board'] },
   { title: 'Music', kinds: ['music'] },
 ];
-/** How long a file just added says "✓ on the GM's computer" in the list. */
+/** How long a newly added file shows a save confirmation. */
 const ARRIVED_MS = 6000;
 
 const words = (e: unknown, name?: string) => (e instanceof FileProblem ? errorText(e.code, e.code === 'exists' ? e.entry?.name ?? name : name) : (e as Error)?.message || String(e));
@@ -55,26 +46,15 @@ export function unsavedOf(session: Session): UnsavedNotes {
   return k;
 }
 
-/**
- * A player's own files as first listed in this sitting, and the ones opened since: a file
- * that is in neither, and that this page did not write itself (session.filesMadeHere), was
- * put there by the GM, and is marked "from the GM, new" until it is opened (the GM,
- * 2026-12-19: he drops a file to a player and the player sees it appear). In memory only.
- */
 const seenFiles = new WeakMap<Session, Set<string>>();
 
-/**
- * What the panel showed, per session, so that closing it (switching to the chat and back,
- * or the other size) does not close the open file (2026-12-19: switching from files to chat
- * and back closed the open note), and so that while the GM's page is away the list and an
- * open note can still be shown as last read. In memory only.
- */
-interface Shown { person: string; opened: FileEntry | null; lists: Map<string, { files: FileEntry[]; more: number }>; texts: Map<string, string> }
+/** Keep the open file when switching between chat and files. */
+interface Shown { opened: FileEntry | null; files?: FileEntry[]; more?: number }
 const shownOf = new WeakMap<Session, Shown>();
 function shownFiles(session: Session): Shown {
   let s = shownOf.get(session);
   if (!s) {
-    s = { person: GM_FILES, opened: null, lists: new Map(), texts: new Map() };
+    s = { opened: null };
     shownOf.set(session, s);
   }
   return s;
@@ -122,42 +102,51 @@ async function fitPicture(file: Blob): Promise<Blob> {
 /** The extension a picture made smaller is saved with. */
 const extOfType = (type: string) => (type === 'image/webp' ? 'webp' : type === 'image/jpeg' ? 'jpg' : null);
 
-/** A file on its way into the list: being sent (or saved into the folder), or failed with the reason. */
+/** A file being added to the folder or waiting for retry. */
 interface Adding {
   id: number;
   name: string;
   kind: FileKind;
   blob: Blob;
-  /** Share of the bytes handed to the connection (a player's page); null: not started, or not known (the GM's own page). */
-  done: number | null;
   failed?: string;
 }
 
-export function Files({ session, size, onSize, onClose }: {
+interface FilesProps {
   session: Session;
   size: FilesSize;
   /** Switch between the wide and the side size; absent on a phone, which has the side panel only. */
   onSize?: (s: FilesSize) => void;
   /** Close the files (the wide size has no rail icon beside it to read as "close"). */
   onClose?: () => void;
-}) {
-  // Re-render on the session's changes (whether the GM's page is here).
+}
+
+export function Files(props: FilesProps) {
+  const { session } = props;
   const [, bump] = useState(0);
-  useEffect(() => session.subscribe(() => bump((x) => x + 1)), [session]);
+  const [generation, reset] = useState(0);
+  useEffect(() => session.subscribe(() => bump(x => x + 1)), [session]);
+  const changed = () => {
+    shownOf.delete(session);
+    seenFiles.delete(session);
+    session.filesMadeHere.clear();
+    session.lastCopy = '';
+    reset(x => x + 1);
+  };
+  return <FilesPanel key={generation} {...props} changed={changed} />;
+}
+
+function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { changed: () => void }) {
+  const [, bump] = useState(0);
   const unsaved = unsavedOf(session);
   useEffect(() => unsaved.subscribe(() => bump((x) => x + 1)), [unsaved]);
   const { width, handle } = usePanelWidth('files-resize');
   const wide = size === 'wide';
   const isGm = session.isGm;
-  /** Whose files are shown: on the GM's page "gm" (Mine) or a player's ID; elsewhere always this page's own. */
   const memory = shownFiles(session);
-  const [person, setPerson] = useState(() => memory.person);
-  const own = !isGm || person === GM_FILES;
-  const who = isGm && person !== GM_FILES ? person : undefined;
-  const ownerName = who ? session.filePeople().find((p) => p.id === who)?.name ?? 'This player' : '';
-  const [files, setFiles] = useState<FileEntry[] | null>(() => memory.lists.get(memory.person)?.files ?? null);
-  /** Files in the folder past the most a list carries (review of N11). */
-  const [more, setMore] = useState(() => memory.lists.get(memory.person)?.more ?? 0);
+  const [changing, setChanging] = useState(false);
+  const [sharing, setSharing] = useState<string>();
+  const [files, setFiles] = useState<FileEntry[] | null>(() => memory.files ?? null);
+  const [more, setMore] = useState(() => memory.more ?? 0);
   const [note, setNote] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<FileEntry | null>(() => memory.opened);
@@ -182,40 +171,27 @@ export function Files({ session, size, onSize, onClose }: {
   const refresh = useCallback(async () => {
     const n = ++asked.current;
     try {
-      const { files: list, more: past } = await session.fileListing(who);
+      const { files: list, more: past } = await session.fileListing();
       if (n === asked.current) {
-        // A player's list as first read in this sitting: nothing in it is "new from the GM".
-        if (!isGm && !seenFiles.has(session)) seenFiles.set(session, new Set(list.map((f) => f.name)));
+        if (!seenFiles.has(session)) seenFiles.set(session, new Set(list.map(f => f.name)));
         setFiles(list);
         setMore(past);
         setNote(undefined);
-        memory.lists.set(who ?? GM_FILES, { files: list, more: past });
+        memory.files = list;
+        memory.more = past;
       }
     } catch (e) {
       if (n === asked.current) setNote(words(e));
     }
-  }, [session, who, isGm]);
+  }, [session, memory]);
 
-  // The list when the panel opens, when another person's list is chosen, and when the GM's page comes back.
-  const shownPerson = useRef(person);
-  useEffect(() => {
-    // Not when the panel opens again: then the list and the open file are as they were.
-    if (shownPerson.current === person) return;
-    shownPerson.current = person;
-    setFiles(memory.lists.get(person)?.files ?? null);
-    setMore(memory.lists.get(person)?.more ?? 0);
-    setOpened(null);
-  }, [person, memory]);
-  useEffect(() => {
-    memory.person = person;
-    memory.opened = opened;
-  }, [memory, person, opened]);
+  useEffect(() => { memory.opened = opened; }, [memory, opened]);
   useEffect(() => {
     if (reachable) void refresh();
-  }, [refresh, reachable]);
+  }, [refresh, reachable, session.filesRevision]);
 
   const names = files?.map((f) => f.name) ?? [];
-  const isNew = (name: string) => !isGm && !!seen && !seen.has(name) && !session.filesMadeHere.has(name);
+  const isNew = (name: string) => !!seen && !seen.has(name) && !session.filesMadeHere.has(name);
 
   /** Leave the open note (to close it or open another), asking first when its text would stay unsaved. */
   const leave = (then: () => void) => {
@@ -262,11 +238,10 @@ export function Files({ session, size, onSize, onClose }: {
 
   const patch = (id: number, change: Partial<Adding>) => setAdding((a) => a.map((x) => (x.id === id ? { ...x, ...change } : x)));
 
-  /** Sends one file being added; it stays in "being added" until the GM's page has it, or says why not. */
   const upload = async (row: Adding) => {
-    patch(row.id, { failed: undefined, done: null });
+    patch(row.id, { failed: undefined });
     try {
-      await session.fileWrite(row.name, row.blob, undefined, undefined, isGm ? undefined : (d) => patch(row.id, { done: d }));
+      await session.fileWrite(row.name, row.blob);
     } catch (e) {
       patch(row.id, { failed: words(e, row.name) });
       return;
@@ -301,7 +276,7 @@ export function Files({ session, size, onSize, onClose }: {
           const ext = blob === file ? null : extOfType(blob.type);
           if (ext) name = cleanName(raw.replace(/\.[^.]+$/, '') + '.' + ext);
         } else if (kind === 'note' && file.size > MAX_NOTE_BYTES) throw new Error(errorText('big', raw));
-        else if (file.size > limitFor(kind, isGm)) throw new Error(`“${raw}” is ${sizeText(file.size)}; ${kind === 'pdf' ? 'PDFs' : 'files like this'} can be up to ${sizeText(limitFor(kind, isGm))}${isGm ? '' : " to travel to the GM's computer"}.`);
+        else if (file.size > limitFor(kind, isGm)) throw new Error(`“${raw}” is ${sizeText(file.size)}; ${kind === 'pdf' ? 'PDFs' : 'files like this'} can be up to ${sizeText(limitFor(kind, isGm))}.`);
       } catch (e) {
         said.push((e as Error).message);
         continue;
@@ -309,7 +284,7 @@ export function Files({ session, size, onSize, onClose }: {
       const ext = /\.([^.]+)$/.exec(name)![1];
       name = freeName(name.slice(0, -ext.length - 1), ext, taken);
       taken.push(name);
-      rows.push({ id: ++addSeq.current, name, kind, blob, done: null });
+      rows.push({ id: ++addSeq.current, name, kind, blob });
     }
     setNote(said.length ? said.join(' ') : undefined);
     if (!rows.length) return;
@@ -332,7 +307,7 @@ export function Files({ session, size, onSize, onClose }: {
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDropping(false);
-    if (!own || !reachable) return;
+    if (!reachable || changing) return;
     void add([...e.dataTransfer.files]);
   };
 
@@ -343,14 +318,9 @@ export function Files({ session, size, onSize, onClose }: {
   const limitsTitle = `${limits}. A bigger picture is made smaller to fit; a GIF cannot be.`;
   const going = (a: Adding) => (a.failed
     ? <span className="files-sub bad-text">⚠ Not added: {a.failed}</span>
-    : isGm
-      ? <span className="files-sub">⬆ Saving into the game's folder…</span>
-      : a.done === null
-        ? <span className="files-sub">⬆ Waiting to go to the GM's computer…</span>
-        : a.done < 1
-          ? <span className="files-sub">⬆ Going to the GM's computer · {Math.round(a.done * 100)}%</span>
-          : <span className="files-sub">⬆ Sent · the GM's computer is saving it…</span>);
+    : <span className="files-sub">Saving on this device…</span>);
 
+  const hasRecipients = session.copyRecipients().length > 0;
   const row = (f: FileEntry) => {
     const kind = kindOf(f.name)!;
     if (renaming === f.name) {
@@ -362,8 +332,8 @@ export function Files({ session, size, onSize, onClose }: {
         </form>
       );
     }
-    const kept = own && unsaved.notes.has(f.name);
-    const bad = own && unsaved.troubled(f.name);
+    const kept = unsaved.notes.has(f.name);
+    const bad = unsaved.troubled(f.name);
     const sub = kind === 'board' ? (isGm ? 'open on the board' : sizeText(f.bytes)) : kind === 'music' ? 'plays in your own player' : sizeText(f.bytes);
     return (
       <Fragment key={f.name}>
@@ -381,26 +351,32 @@ export function Files({ session, size, onSize, onClose }: {
             <span className="files-what">
               <span className="files-fname">{f.name}</span>
               {/* The arrived mark under the name, so the name keeps its room (it was cut to "Map of t…"). */}
-              <span className="files-sub">{sub}{arrived.has(f.name) && <span className="files-arrived" data-file-arrived> · ✓ {isGm ? "in the game's folder" : "on the GM's computer"}</span>}</span>
+              <span className="files-sub">{sub}{arrived.has(f.name) && <span className="files-arrived" data-file-arrived> · ✓ {isGm ? "in the game's folder" : "saved on this device"}</span>}</span>
             </span>
             {bad
               ? <span className="files-mark bad" data-file-unsaved="failed" title="Saving this note failed. Your text is kept on this page and is sent by itself.">⚠ Not saved</span>
               : kept && <span className="files-mark" data-file-unsaved="sending" title="Your last changes are kept on this page and are being saved">Saving…</span>}
-            {own && isNew(f.name) && <span className="files-mark new" data-file-new title="The GM put this file here. It stops being new when you open it.">From the GM · new</span>}
+            {isNew(f.name) && <span className="files-mark new" data-file-new title="Recently added">New</span>}
           </button>
-          {own && reachable && (
+          {reachable && (
             <>
+              {allowed(f.name, false) && f.bytes <= sentMax(kind) && hasRecipients && (
+                <button className="files-act" data-act="file-send-copy" disabled={kept || opened?.name === f.name}
+                  title={kept || opened?.name === f.name ? 'Save and close this file before sending' : 'Send a copy'}
+                  aria-label={`Send a copy of ${f.name}`} onClick={() => setSharing(sharing === f.name ? undefined : f.name)}>Send</button>
+              )}
               <button className="files-act" data-act="file-rename" title="Rename" aria-label={`Rename ${f.name}`} onClick={() => { renameTyped.current = null; setRenaming(f.name); }}>✎</button>
               <button className="files-act" data-act="file-delete" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(deleting === f.name ? null : f.name)}>🗑</button>
             </>
           )}
         </div>
+        {sharing === f.name && opened?.name !== f.name && <SendCopy session={session} name={f.name} close={() => setSharing(undefined)} />}
         {deleting === f.name && (
           <div className="files-confirm" data-files-confirm="delete">
             Delete “{f.name}”?{' '}
             <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); if (opened?.name === f.name) setOpened(null); void run(() => session.fileDelete(f.name), f.name); }}>Delete</button>{' '}
             <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
-            {isGm && <div className="small dim">It is moved to “removed-files” in the game's folder.</div>}
+            <div className="small dim">It is moved to “removed-files” in your folder.</div>
           </div>
         )}
         {boarding === f.name && (
@@ -417,33 +393,24 @@ export function Files({ session, size, onSize, onClose }: {
   /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
   const listPart = (wide || !opened) && (
     <div className="files-col">
-      {own ? (
-        <div className="files-own" data-files-own>
-          <b>✎ Your files · you can edit</b>
-          <span>{isGm ? "Kept in this game's folder." : "Kept on the GM's computer. The GM can read them, nobody else."}</span>
-        </div>
-      ) : (
-        <div className="files-ro" data-files-readonly>
-          <b>🔒 {ownerName}'s files · read only</b>
-          <span>You can open and read them. Only {ownerName} can change them.</span>
-          <span className="small dim">To change them yourself, use the game's folder: files/{person}/.</span>
-        </div>
-      )}
-      {own && (
-        <div className="files-tools">
-          <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} title="Make a new note (a character sheet is a note too)" onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
-          <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={(isGm ? 'Add notes, pictures, PDFs, boards or music from this computer. ' : 'Add pictures, PDFs or .md notes from this computer. ') + limitsTitle} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
-          <span className="grow" />
-          <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
-        </div>
-      )}
-      {own && <div className="files-limits small dim" data-files-limits title={limitsTitle}>{limitsShown}</div>}
-      {!own && (
-        <div className="files-tools">
-          <span className="grow" />
-          <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
-        </div>
-      )}
+      <div className="files-own" data-files-own>
+        <b>✎ Your files</b>
+        <span>{isGm ? "Kept in this game's folder." : session.personal?.location}</span>
+        {session.personal && <div className="file-location">
+          <button className="quiet" data-act="files-change"
+            title={opened || unsaved.notes.size ? 'Save and close your files first' : 'Choose where to keep files'}
+            disabled={!!opened || !!unsaved.notes.size || busy || adding.length > 0}
+            onClick={() => setChanging(true)}>Change storage</button>
+          <ImportFiles session={session} refresh={refresh} />
+        </div>}
+      </div>
+      <div className="files-tools">
+        <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} title="Make a new note (a character sheet is a note too)" onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
+        <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={(isGm ? 'Add notes, pictures, PDFs, boards or music from this computer. ' : 'Add pictures, PDFs or .md notes from this computer. ') + limitsTitle} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
+        <span className="grow" />
+        <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
+      </div>
+      <div className="files-limits small dim" data-files-limits title={limitsTitle}>{limitsShown}</div>
       {naming !== null && (
         <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
           <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
@@ -452,16 +419,19 @@ export function Files({ session, size, onSize, onClose }: {
         </form>
       )}
       <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
-        {own && adding.length > 0 && (
+        <Outbox session={session} />
+        {session.lastCopy && files?.some(f => f.name === session.lastCopy) &&
+          <div role="status" className="file-options">Received “{session.lastCopy}”</div>}
+        {adding.length > 0 && (
           <>
             <div className="files-group">Being added</div>
             {adding.map((a) => (
-              <div key={a.id} className={'files-adding' + (a.failed ? ' bad' : '')} data-file-adding={a.name} data-state={a.failed ? 'failed' : a.done === null ? 'waiting' : 'going'}>
+              <div key={a.id} className={'files-adding' + (a.failed ? ' bad' : '')} data-file-adding={a.name} data-state={a.failed ? 'failed' : 'going'}>
                 <span className="files-icon">{ICON[a.kind]}</span>
                 <span className="files-what">
                   <span className="files-fname">{a.name}</span>
                   {going(a)}
-                  {!a.failed && <span className={'files-bar' + (a.done === null || a.done >= 1 ? ' busy' : '')} role="progressbar" aria-label={`${a.name} being added`} {...(a.done !== null && a.done < 1 ? { 'aria-valuenow': Math.round(a.done * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 } : {})}><i style={a.done !== null && a.done < 1 ? { width: `${Math.round(a.done * 100)}%` } : undefined} /></span>}
+                  {!a.failed && <span className="files-bar busy" role="progressbar" aria-label={`Saving ${a.name}`}><i /></span>}
                 </span>
                 {a.failed && (
                   <span className="files-adding-acts">
@@ -474,11 +444,8 @@ export function Files({ session, size, onSize, onClose }: {
           </>
         )}
         {files === null && reachable && !note && <div className="empty-line chat-empty">Loading…</div>}
-        {files === null && !reachable && <div className="empty-line chat-empty" data-files-paused>Paused until the GM is back.<br />The list comes back by itself.</div>}
         {files?.length === 0 && (
-          <div className="empty-line chat-empty">
-            {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture or a PDF.</> : 'No files in this list.'}
-          </div>
+          <div className="empty-line chat-empty">No files yet.<br />Make a note or add a picture or a PDF.</div>
         )}
         {files && GROUPS.map((g) => {
           const these = files.filter((f) => g.kinds.includes(kindOf(f.name)!));
@@ -491,20 +458,17 @@ export function Files({ session, size, onSize, onClose }: {
           );
         })}
         {/* After the rows it speaks about, not before them (2026-12-19). */}
-        {more > 0 && <div className="empty-line files-more" data-files-more>…and {more} more in the game's folder.</div>}
+        {more > 0 && <div className="empty-line files-more" data-files-more>…and {more} more in your folder.</div>}
       </div>
-      {own && reachable && <div className="files-dropzone small" data-files-dropzone title={limitsTitle}>Drop files here · {limitsShown}</div>}
+      {reachable && <div className="files-dropzone small" data-files-dropzone title={limitsTitle}>Drop files here · {limitsShown}</div>}
     </div>
   );
 
   const openPart = opened ? (
     <Opened
-      key={`${person}/${opened.name}`}
+      key={opened.name}
       session={session}
       entry={opened}
-      who={who}
-      ownerName={ownerName}
-      readOnly={!own}
       wide={wide}
       leaving={leaving}
       onWide={onSize && !wide ? () => onSize('wide') : undefined}
@@ -513,19 +477,19 @@ export function Files({ session, size, onSize, onClose }: {
       onDropped={() => { setOpened(null); void refresh(); }}
     />
   ) : wide ? (
-    <div className={'files-open-view files-none' + (own ? '' : ' readonly')}>
-      <div className="empty-line chat-empty">{files?.length ? 'Choose a file on the left to open it.' : own ? 'Your files open here.' : `${ownerName}'s files open here, to read.`}</div>
+    <div className="files-open-view files-none">
+      <div className="empty-line chat-empty">{files?.length ? 'Choose a file on the left to open it.' : 'Your files open here.'}</div>
     </div>
   ) : null;
 
   return (
     <aside
-      className={(wide ? 'files-panel files-wide' : 'chat files-panel') + (own ? '' : ' readonly')}
-      data-files={person}
+      className={wide ? 'files-panel files-wide' : 'chat files-panel'}
+      data-files={isGm ? 'gm' : 'mine'}
       data-files-size={size}
       data-dropping={dropping ? '1' : undefined}
       style={wide ? undefined : { width }}
-      onDragOver={(e) => { if (own && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
+      onDragOver={(e) => { if (reachable && !changing && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
       onDrop={onDrop}
     >
@@ -533,48 +497,36 @@ export function Files({ session, size, onSize, onClose }: {
       {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limitsShown}</span></div>}
       <div className="chat-head files-head">
         <b>📁 Files</b>
-        <span className="faint small files-where">{isGm ? "in this game's folder" : "kept on the GM's computer"}</span>
+        <span className="faint small files-where">{isGm ? "in this game's folder" : "on this device"}</span>
         <span className="grow" />
         {onSize && (wide
           ? <button className="quiet files-size" data-act="files-size" data-size="side" title="Move the files into the side panel; the table comes back to the middle" onClick={() => onSize('side')}>⤡ To the side</button>
           : <button className="quiet files-size" data-act="files-size" data-size="wide" title="Show the files over the middle of the table; the faces go to a strip on top" onClick={() => onSize('wide')}>⤢ Open wide</button>)}
         {wide && onClose && <button className="quiet" data-act="files-close" title="Close the files" aria-label="Close the files" onClick={onClose}>✕</button>}
       </div>
-      {isGm && (
-        <div className="files-people" role="tablist">
-          {session.filePeople().map((p) => (
-            <button key={p.id} role="tab" className={'files-person' + (p.id === person ? ' on' : '')} aria-selected={p.id === person} data-files-person={p.id} title={p.id === GM_FILES ? 'Your own files: you can change them' : `${p.name}'s files: you can read them, not change them`} onClick={() => setPerson(p.id)}>
-              {p.id === GM_FILES ? '✎ Mine' : `🔒 ${p.name}`}
-            </button>
-          ))}
-        </div>
-      )}
-      {!reachable && (
-        <div className="files-alarm" role="alert" data-files-away>
-          <b>⏸ Files are paused until the GM is back.</b>
-          <span>Your files are kept on the GM's computer, so until the GM's page is back they cannot be opened, added or changed{files ? '; the list shows them as last read' : ''}. A note you were writing stays on this page and is sent by itself. Everything comes back by itself, no reload needed.</span>
-        </div>
-      )}
+      {session.historyWarning && <div className="files-alarm" role="alert">
+        {session.historyWarning}
+        <button className="quiet" onClick={() => session.dismissHistoryWarning()}>Dismiss</button>
+      </div>}
       {note && <div className="chat-note files-note" data-files-note>{note}</div>}
       {asking && (
         <div className="files-confirm" data-files-confirm="leave">
-          Your changes to “{asking.name}” are not saved: {asking.why === 'changed' ? "the file was changed in the game's folder." : asking.why === 'missing' ? "the file was renamed or deleted in the game's folder." : errorText(asking.why, asking.name)}{' '}
+          Your changes to “{asking.name}” are not saved: {asking.why === 'changed' ? "the file was changed in your folder." : asking.why === 'missing' ? "the file was renamed or deleted in your folder." : errorText(asking.why, asking.name)}{' '}
           <button className="quiet" data-act="file-leave-stay" onClick={() => setAsking(null)}>Stay</button>{' '}
           <button className="quiet" data-act="file-leave-ok" onClick={() => { const then = asking.then; setAsking(null); then(); }}>Leave</button>
           <div className="small dim">If you leave, your text is kept on this page until you open the note again or close the page.</div>
         </div>
       )}
-      <div className="files-body">
-        {listPart}
-        {openPart}
-      </div>
+      {session.personal && (!reachable || changing) ? (
+        <LocationChoice storage={session.personal} done={switched => switched ? changed() : setChanging(false)} />
+      ) : <div className="files-body">{listPart}{openPart}</div>}
     </aside>
   );
 }
 
 /** One file opened: a note (editor or reading view), a picture, a PDF, or music (a line about it). */
-function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWide, onBack, onMoved, onDropped }: {
-  session: Session; entry: FileEntry; who?: string; ownerName: string; readOnly: boolean; wide: boolean;
+function Opened({ session, entry, wide, leaving, onWide, onBack, onMoved, onDropped }: {
+  session: Session; entry: FileEntry; wide: boolean;
   leaving: { current: () => FileError | null };
   /** Open the files wide (offered in the side size where a file is hard to read in a column: a PDF). */
   onWide?: () => void;
@@ -586,35 +538,20 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
   const [big, setBig] = useState(false);
   const [n, reload] = useState(0);
   const unsaved = unsavedOf(session);
-  // Bump when the GM's page is back after a read failed because it was away: read again, as on first opening.
-  const [again, readAgain] = useState(0);
-  const awayFail = useRef(false);
-  /** The note could not be read because the GM's page is away: shown as last seen here, read only. */
-  const [paused, setPaused] = useState<string | null>(null);
-  const textKey = `${who ?? ''}/${entry.name}`;
-  const reachable = session.filesReachable;
-  useEffect(() => {
-    if (awayFail.current && reachable) readAgain((x) => x + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reachable]);
-
   useEffect(() => {
     if (kind === 'music' || kind === 'board') return;
     let alive = true;
     let url: string | undefined;
     setProblem(undefined);
-    setPaused(null);
-    awayFail.current = false;
     // Read again ("Load theirs", ↻): nothing is shown until the new copy is here, so an editor never starts from the old text.
     setState(null);
-    const own = !readOnly && kind === 'note';
+    const note = kind === 'note';
     // Text kept from when this note was last closed unsaved: wait for a save of it under way, then take it over.
-    void (own ? unsaved.settle() : Promise.resolve()).then(() => session.fileRead(entry.name, who)).then(async ({ blob, entry: e }) => {
+    void (note ? unsaved.settle() : Promise.resolve()).then(() => session.fileRead(entry.name)).then(async ({ blob, entry: e }) => {
       if (!alive) return;
       if (kind === 'note') {
         const text = await blob.text();
-        shownFiles(session).texts.set(textKey, text);
-        setState({ text, at: e.at, ...(own && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
+        setState({ text, at: e.at, ...(note && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
       }
       else {
         // Shown only as a picture or a PDF of a type the app allows (never SVG, never HTML), from its own bytes.
@@ -624,53 +561,38 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
     }, (e) => {
       if (!alive) return;
       // The file went from the folder while text for it was kept here: the editor starts from that text and asks.
-      const kept = own && n === 0 && codeOf(e) === 'missing' ? unsaved.take(entry.name) : undefined;
+      const kept = note && n === 0 && codeOf(e) === 'missing' ? unsaved.take(entry.name) : undefined;
       if (kept) return setState({ text: '', at: 0, kept: { ...kept, stuck: 'missing' } });
-      // The GM's page is away (2026-12-19): read again by itself when it is back, and meanwhile
-      // a note stays in view as last seen here, read only.
-      const away = codeOf(e) === 'away';
-      awayFail.current = away;
-      const last = away && kind === 'note' ? (own ? unsaved.notes.get(entry.name)?.text : undefined) ?? shownFiles(session).texts.get(textKey) : undefined;
-      if (last !== undefined) setPaused(last);
-      else setProblem(words(e, entry.name));
+      setProblem(words(e, entry.name));
     });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [session, entry.name, who, kind, n, readOnly, unsaved, again]);
+  }, [session, entry.name, kind, n, unsaved]);
 
-  const what = readOnly
-    ? `shows what ${ownerName} last saved · ↻ reads it again`
-    : kind === 'note' ? (wide ? 'typed on the left, shown formatted on the right' : 'saved by itself as you write')
+  const what = kind === 'note' ? (wide ? 'typed on the left, shown formatted on the right' : 'saved by itself as you write')
     : kind === 'pdf' ? 'a PDF can be read here, not changed'
     : kind === 'picture' ? 'click it to see it large'
     : '';
   const back = <button className="quiet files-back" data-act="file-back" title={wide ? 'Close this file' : 'Back to the list'} aria-label={wide ? 'Close this file' : 'Back to the list'} onClick={onBack}>{wide ? '✕' : '← Files'}</button>;
 
   return (
-    <div className={'files-open-view' + (readOnly ? ' readonly' : '')} data-file-open={entry.name} data-kind={kind} data-readonly={readOnly ? '1' : undefined}>
+    <div className="files-open-view" data-file-open={entry.name} data-kind={kind}>
       <div className="files-open-head">
         {!wide && back}
-        {readOnly
-          ? <span className="files-badge ro" data-file-badge="readonly" title={`Only ${ownerName} can change this file`}>🔒 READ ONLY</span>
-          : <span className="files-badge own" data-file-badge="yours" title="Your file">✎ YOURS</span>}
-        <span className="files-fname" title={entry.name}>{readOnly ? `${ownerName} · ` : ''}{entry.name}</span>
+        <span className="files-badge own" data-file-badge="yours" title="Your file">✎ YOURS</span>
+        <span className="files-fname" title={entry.name}>{entry.name}</span>
         {wide && what && <span className="faint small files-what-line">{what}</span>}
         <span className="grow" />
-        {readOnly && kind !== 'music' && <button className="quiet" data-act="file-reload" title="Read it again" aria-label="Read it again" onClick={() => reload((x) => x + 1)}>↻</button>}
+        {state && <button className="quiet" data-act="file-download" title="Download the last saved version"
+          onClick={() => void session.fileRead(entry.name).then(({ blob }) => download(blob, entry.name), e => setProblem(words(e, entry.name)))}>Download</button>}
         {wide && back}
       </div>
       {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
-      {paused !== null && (
-        <>
-          <div className="chat-note files-note" data-file-paused>⏸ Paused until the GM is back: shown as you last saw it, read only. It opens for writing again by itself.</div>
-          <ReadNote text={paused} />
-        </>
-      )}
       {kind === 'music' && (
         <div className="files-music small" data-files-music>
-          🎵 Playing music from the table needs the helper app, which comes later. Until then, play it in your own player: the file is in the game's folder, in files/{who ?? GM_FILES}/.
+          🎵 Playing music from the table needs the helper app, which comes later. Until then, play it in your own player: the file is in the game's folder, in files/gm/.
         </div>
       )}
       {kind === 'picture' && state?.url && (
@@ -688,9 +610,7 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
         </div>
       )}
       {kind === 'note' && state && state.text !== undefined && (
-        readOnly
-          ? <ReadNote text={state.text} />
-          : <NoteEditor key={n} session={session} name={entry.name} text={state.text} at={state.at} kept={state.kept} wide={wide} leaving={leaving} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onDropped} />
+        <NoteEditor key={n} session={session} name={entry.name} text={state.text} at={state.at} kept={state.kept} wide={wide} leaving={leaving} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onDropped} />
       )}
     </div>
   );
@@ -710,22 +630,6 @@ function BigPicture({ url, name, onClose }: { url: string; name: string; onClose
         <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
       </div>
     </div>
-  );
-}
-
-/**
- * A note someone else keeps (the GM looking at a player's): formatted, or its text. Never
- * an editing box, not even a read-only one: a box with a cursor looks as if it could be typed into.
- */
-function ReadNote({ text }: { text: string }) {
-  const [source, setSource] = useState(false);
-  return (
-    <>
-      <div className="files-tools">
-        <button className={'quiet' + (source ? '' : ' on')} data-act="file-preview" aria-pressed={!source} onClick={() => setSource(!source)}>{source ? 'Show formatted' : 'Show text'}</button>
-      </div>
-      {source ? <pre className="files-source" data-file-text>{text}</pre> : <Markdown text={text} />}
-    </>
   );
 }
 
@@ -766,7 +670,7 @@ export function SaveSign({ state, savedAt, retryAt, progress }: { state: SaveSta
  * MAX_UNSAVED_MS while typing goes on (saveDelay), when the note or the panel closes or
  * another file is opened, and when the page is hidden or left (the GM, 2026-12-19: "reduce
  * situations when changes are not saved"); the browser asks before the page goes while a
- * change is not saved. Last write wins, except that a note changed on the GM's side since it
+ * change is not saved. Last write wins, except that a note changed on disk since it
  * was read here is not written over without asking: "Keep mine" writes over it, "Load
  * theirs" reads it again. The same for a note renamed or deleted in the folder ("Keep mine"
  * makes it again). Text not saved when the editor closes goes to the page's UnsavedNotes,
@@ -792,6 +696,26 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
   const [saveAs, setSaveAs] = useState('');
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   const [history] = useState(() => new TextHistory(first));
+  const [versions, setVersions] = useState<NoteVersion[]>();
+  useEffect(() => { if (save !== 'saved') setVersions(undefined); }, [save]);
+  const [restoring, setRestoring] = useState(false);
+  const showVersions = async () => {
+    if (versions) return setVersions(undefined);
+    try {
+      setVersions(await session.noteVersions(name));
+    } catch {
+      setProblem('Cannot read previous versions. Check folder access.');
+    }
+  };
+  const recover = async (id: string) => {
+    setRestoring(true);
+    try {
+      onMoved(await session.restoreVersion(name, id));
+    } catch (e) {
+      setProblem(words(e, name));
+      setRestoring(false);
+    }
+  };
   const box = useRef<HTMLTextAreaElement>(null);
   /** Where the caret goes after an undo or redo, set on the next render. */
   const caret = useRef<number | null>(null);
@@ -811,8 +735,6 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
     if (l.timer) clearTimeout(l.timer);
     l.timer = null;
     unsaved.failing(name, false);
-    // What the note says now, to show if the panel opens again while the GM's page is away.
-    shownFiles(session).texts.set(`/${name}`, l.text);
     if (l.text !== l.saved) unsaved.keep(name, { text: l.text, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.conflict ? { stuck: l.conflict } : {}), ...(l.failed ? { failed: true as const } : {}) });
   }, [unsaved, name, session]);
 
@@ -874,8 +796,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
         if (!l.gone) {
           failed(true);
           setSave('error');
-          const reason = code === 'away' ? 'The GM cannot be reached.' : code === 'timeout' ? "The GM's page did not answer." : code === 'busy' ? "The GM's page is busy." : words(e, name);
-          setProblem(`${reason}${again ? ' Your text is safe on this page and will be sent by itself.' : ''}`);
+          setProblem(`${words(e, name)}${again ? ' Your text stays on this page. Saving will retry automatically.' : ''}`);
           setRetryAt(again ? Date.now() + RETRY_MS : undefined);
         }
         if (again && !l.gone) l.timer = setTimeout(() => void write(), RETRY_MS);
@@ -980,7 +901,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
     return () => { leaving.current = () => null; };
   }, [leaving]);
 
-  // Text brought back that is not saved yet (kept while the GM's page was away): try it now.
+  // Text brought back that is not saved yet (kept after a failed save): try it now.
   useEffect(() => {
     if (first !== fileText && !stuck) void write();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1030,6 +951,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
       data-file-text
       value={text}
       spellCheck
+      readOnly={restoring}
       aria-label={`Text of ${name}`}
       onChange={(e) => change(e.target.value)}
       onKeyDown={onKey}
@@ -1042,9 +964,18 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
         {!wide && <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Read'}</button>}
         <button className="files-step" data-act="file-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.canUndo} onClick={() => step(true)}>↶</button>
         <button className="files-step" data-act="file-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.canRedo} onClick={() => step(false)}>↷</button>
+        <button className="quiet" data-act="file-versions" disabled={save !== 'saved'} aria-expanded={!!versions} onClick={() => void showVersions()}>Versions</button>
         <span className="grow" />
         <SaveSign state={save} savedAt={savedAt} retryAt={retryAt} />
       </div>
+      {versions && <div className="chat-notice small file-versions">
+        {versions.length ? 'Restore an earlier version as a separate copy.' : 'No earlier versions for this name yet.'}
+        {versions.map(v => (
+          <button key={v.id} className="quiet" data-act="file-restore" disabled={restoring || save !== 'saved'} onClick={() => void recover(v.id)}>
+            {new Date(v.at).toLocaleString()}
+          </button>
+        ))}
+      </div>}
       {save === 'error' && (
         <div className="files-alarm" role="alert" data-files-note data-files-failed>
           <span className="files-alarm-words"><b>⚠ {name} is NOT saved.</b> {problem}</span>
@@ -1065,7 +996,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
       )}
       {save === 'conflict' && why === 'missing' && (
         <div className="chat-notice small" data-files-conflict="missing">
-          “{name}” was renamed or deleted in the game's folder since you opened it.{' '}
+          “{name}” was renamed or deleted in your folder since you opened it.{' '}
           <button className="quiet" data-act="file-overwrite" onClick={() => void write(true)}>Keep mine</button>{' '}
           <button className="quiet" data-act="file-drop-mine" onClick={() => { drop(); onDrop(); }}>Drop mine</button>
           <div className="dim">“Keep mine” saves your text as “{name}” again. “Drop mine” closes the note without saving.</div>

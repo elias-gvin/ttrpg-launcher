@@ -52,6 +52,8 @@ describe('file names', () => {
 
   it('finds a free name for a new note, whatever the case', () => {
     expect(freeName('Note', 'md', [])).toBe('Note.md');
+    const long = 'a'.repeat(97);
+    expect(freeName(long, 'md', [long + '.md'])).toBe('a'.repeat(95) + ' 2.md');
     expect(freeName('Note', 'md', ['note.md', 'Note 2.md'])).toBe('Note 3.md');
   });
 

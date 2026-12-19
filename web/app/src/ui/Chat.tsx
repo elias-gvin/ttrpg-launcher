@@ -1,3 +1,4 @@
+import { download } from './download';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CHAT_PAGE_SIZE, MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
 import { FileProblem, type MediaState, type Session } from '../state/session';
@@ -39,22 +40,6 @@ const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digi
 function withLinks(text: string): ReactNode[] {
   return splitLinks(text).map((part, i) =>
     part.href ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" data-chat-link>{part.text}</a> : <Fragment key={i}>{part.text}</Fragment>);
-}
-
-/**
- * Hands a chat file to the browser as a download (N4). Always as plain bytes, so the
- * browser never shows or runs it, whatever the sender said it is.
- */
-function download(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.rel = 'noopener';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 const MAX_MB = `${MAX_FILE_BYTES / 1_000_000} MB`;
@@ -389,7 +374,7 @@ function Lightbox({ it, media, onRetry, onClose, onKeep }: { it: ChatItem; media
         {ready && <a className="quiet" href={media.url} download={it.image!.file ?? 'picture'}>Save</a>}
         {ready && onKeep && (kept
           ? <span data-lightbox-kept>{kept}</span>
-          : <button className="quiet" data-act="lightbox-keep" title="Keep it in your 📁 Files" onClick={() => { setKept('Saving…'); onKeep().then((name) => setKept(`Saved to your files as “${name}”`), (e: unknown) => setKept(e instanceof FileProblem ? errorText(e.code) : 'Could not save it to your files.')); }}>📁 Save to my files</button>)}
+          : <button className="quiet" data-act="lightbox-keep" title="Keep it in your 📁 Files" onClick={() => { setKept('Saving…'); onKeep().then((name) => setKept(`Saved to your files as “${name}”`), (e: unknown) => setKept(e instanceof FileProblem ? errorText(e.code) : e instanceof Error ? e.message : 'Could not save it to your files.')); }}>📁 Save to my files</button>)}
         <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
       </div>
     </div>

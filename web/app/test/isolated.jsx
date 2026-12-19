@@ -1,8 +1,12 @@
 // Loaded only by isolated.mjs. Use real UI components without joining an external room.
 import { createRoot } from 'react-dom/client';
 import Board from '../src/ui/Board';
+import { Files } from '../src/ui/Files';
+import { parse } from '../src/protocol/messages';
 import { Chat } from '../src/ui/Chat';
 import { Recorder } from '../src/ui/Recorder';
+import { newGame, newPlayer } from '../src/state/game';
+import { Store } from '../src/state/store';
 import { Session } from '../src/state/session';
 import { Room } from '../src/rtc/room';
 
@@ -40,6 +44,91 @@ window.showChat = present => {
   };
   root.render(<Chat session={session} me="gm" watch={false} />);
 };
+
+// Replace only transport. Session still handles admission, the directory, and file transfers.
+window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann'), newPlayer('Bob')] }) => {
+  const members = new Map();
+  const base = { room: game.room, password: game.password };
+  function connect(opts) {
+    const session = new Session({ ...base, ...opts });
+    const room = session.room;
+    const peer = { id: opts.id, name: opts.name, uuid: crypto.randomUUID(), stream: new MediaStream() };
+    room.status = 'connected';
+    room.buffered = () => 0;
+    room.send = room.trySend = (msg, uuid) => {
+      for (const other of members.values()) {
+        if (other.room === room || (uuid && uuid !== other.peer.uuid)) continue;
+        const parsed = parse(JSON.parse(JSON.stringify(msg)));
+        if (!parsed.ok) throw new Error('Invalid message ' + msg.t);
+        other.room.onMessage(parsed.msg, peer.uuid);
+      }
+      return true;
+    };
+    for (const other of members.values()) {
+      room.peers.set(other.peer.id, other.peer);
+      other.room.peers.set(peer.id, peer);
+      other.room.onChange();
+    }
+    members.set(peer.id, { room, peer });
+    room.onChange();
+    room.onTick();
+    return session;
+  }
+  const { store } = await Store.restore(true);
+  await store.saveGame(game);
+  window.gmDisk = store.filesOf(game.id);
+  window.gmPage = connect({ id: game.gmId, name: 'GM', gm: { game: () => game, seen() {}, log() {}, files: gmDisk } });
+  const join = ({ id, name, key }) => connect({ id, name, key, gmId: game.gmId });
+  window.ann = join(game.players[0]);
+  window.joinBob = () => { window.bob = join(game.players[1]); };
+  window.leaveGM = () => {
+    members.delete(game.gmId);
+    for (const { room } of members.values()) {
+      room.peers.delete(game.gmId);
+      room.onChange();
+    }
+  };
+  return game;
+};
+
+// Both endpoints of a real data channel exchange descriptions in this page only.
+window.connectLocalRTC = async () => {
+  const members = [window.ann, window.bob].map(({ room }) => {
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    const channel = pc.createDataChannel('files', { negotiated: true, id: 0 });
+    const [remote] = room.peers.values(); // GM has already left
+    room.buffered = () => channel.bufferedAmount;
+    room.send = room.trySend = (msg, uuid) => {
+      if (uuid && uuid !== remote.uuid) throw new Error('Unexpected RTC destination');
+      channel.send(JSON.stringify(msg));
+      return true;
+    };
+    channel.onmessage = ({ data }) => {
+      const parsed = parse(JSON.parse(data));
+      if (!parsed.ok || parsed.msg.from !== remote.id) throw new Error('Invalid RTC packet');
+      if (parsed.msg.t === 'copy' && parsed.msg.op === 'part') window.rtcParts++;
+      room.onMessage(parsed.msg, remote.uuid);
+    };
+    return { pc, channel };
+  });
+  window.rtcParts = 0;
+  window.rtcReady = () => members.every(m => m.channel.readyState === 'open');
+  window.closeRTC = () => members.forEach(m => m.pc.close());
+
+  async function describe(sender, receiver) {
+    const gathered = new Promise(resolve => {
+      sender.onicecandidate = event => { if (!event.candidate) resolve(); };
+    });
+    await sender.setLocalDescription();
+    await gathered;
+    await receiver.setRemoteDescription(sender.localDescription);
+  }
+  const [a, b] = members;
+  await describe(a.pc, b.pc);
+  await describe(b.pc, a.pc);
+};
+
+window.showFiles = session => root.render(<Files key={session === window.ann ? 'ann' : 'bob'} session={session} size="wide" />);
 
 window.recordMusic = () => {
   window.music = new MediaStream();

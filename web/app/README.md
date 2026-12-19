@@ -28,7 +28,7 @@ The storage folder (chosen by the GM, changeable in Game settings):
     games/<game-id>/logs/<start time>.jsonl   one log per session (see below)
     games/<game-id>/board.excalidraw   the game's board (N10), a normal Excalidraw file
     games/<game-id>/files/gm/          the GM's own files and notes (N11)
-    games/<game-id>/files/<player-id>/ each listed player's files and notes (N11)
+    games/<game-id>/files/<player-id>/ previous seat files, read only during import
     games/<game-id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
     removed/<game-id>-<time>/   games removed with "Remove game" (moved, not erased)
 
@@ -251,59 +251,72 @@ GM is away, the GM's screen share keeps its picture but its sound track is disab
 
 ## Files and notes (N11)
 
-The 📁 button in the rail opens the Files panel (in the chat's and settings' place, one panel
-at a time). Everyone has their own list of files, kept on the GM's side in the game's folder
-as plain files (see "What is stored where"), which the GM can also open and change outside
-the app. **In the app everyone changes only their own** (OPEN-QUESTIONS 77):
+The GM and each permanent seat have a personal collection. Guests, spectators and OBS
+have no Files panel. The GM still admits people to the game. Once admitted, a player
+can keep reading and editing local files through a GM disconnect.
 
-- **Players** (with their own link): Markdown notes (＋ Note, edit, rename, delete) and
-  pictures (＋ Add picture, a drop on the panel, or "📁 Save to my files" on a chat picture),
-  PNG, JPEG, WebP or GIF; a still over 3.2 MB is made smaller (long side 3000 px) first. A
-  character sheet is just a note. **Guests, spectators and recording pages have no files**
-  (a guest link is shared, so its files would be nobody's). The panel tells players their
-  files are kept on the GM's computer and that the GM can read them.
-- **The GM**: the same, plus `.excalidraw` files ("Open on the board": it replaces what is
-  on the board, which is then saved as the game's board as usual; the file itself stays as
-  it is; one undo takes it back) and music (`.mp3 .ogg .oga .opus .wav .flac .m4a .aac`),
-  which is listed but not played: playing needs the helper app, which comes later. The GM's
-  panel has a tab per listed player that shows that player's list and opens their notes
-  (formatted, or as text) and pictures **read only**; the GM changes them in the folder.
+- The GM uses `games/<game-id>/files/gm/` in the workspace. Game settings and Files
+  show only the GM’s own collection. Boards and music stay local to the GM.
+- Players choose storage when they first open Files. **Choose folder** makes a dedicated
+  `Table-…` subfolder for this game and seat where directory selection is supported.
+  **Use browser storage** uses the origin private file system. With either option,
+  **Download** exports the last saved file. Save and close open notes before using
+  **Change storage**. Switching leaves old files in place. Selecting the old location
+  again reopens them. A missing folder or a missing grant requires user action.
+- A personal link on another device opens the same seat with that device’s storage.
+  There is no automatic folder replication. Clearing site data can remove browser
+  files, saved permissions, receipts and pending copies. Keep a separate backup.
+- To bring over previous files, connect to the GM, open **Import from GM** and choose
+  each file. Only the admitted owner can request their old folder. The source stays
+  on the GM’s disk. Existing files in the destination keep their names and contents.
 
-Limits: a note 200 kB, a picture 3.2 MB, 100 files per person; names at most 100 characters.
-Names are made safe (`cleanName` in `src/state/files.ts`): one plain name with no folders,
-no control or direction-changing characters, nothing Windows refuses, a known extension.
+### Sending a copy
 
-Notes are edited as text with a Preview switch, and saved one second after the last key
-("Saved" / "Saving…" / "Not saved"); closing the note saves what is waiting, and leaving
-the page with unsaved text asks first. Last write wins, except that a note changed in the
-game's folder since it was opened here is not written over without asking ("Keep mine" or
-"Load theirs"): each save carries the time the writer last read or saved the file, and the
-GM's page compares it with the file's time on disk. A save that fails because the GM's page
-is away keeps the text and is tried again every 5 s; so does a note closed with text not
-saved (`src/state/unsaved.ts` keeps it for as long as the page is open, the list marks it
-"Not saved", and the editor takes it back when the note is opened again). A note renamed or
-deleted in the folder meanwhile offers "Keep mine" (make it again) or "Drop mine". The preview is our own small Markdown
-reader (`src/ui/markdown.ts`): headings, paragraphs, lists and task boxes, quotes, code,
-emphasis, links (plain http(s) only), drawn as React elements, so no HTML is ever made from
-a note. Link text that looks like another address gets the real host next to it. The reader
-uses no pattern that can backtrack on a note's text: a line over 2000 characters is shown
-as plain text, and a note over 50,000 characters is shown as plain text until "Show
-formatted" is pressed.
+Close the file, choose **Send** on its row and select one or more permanent seats or the GM.
+The browser captures those bytes in a persistent outbox per game and sender.
+Later edits stay local. Chat attachments use the existing live chat path.
+An offline destination waits for the original sending browser and recipient to be
+at the table together. The recipient needs a working storage location. **Outbox**
+shows pending deliveries and allows cancellation. Cancellation cannot recall a copy
+already saved or prevent a final write already in progress.
 
-A player's page reaches its files through the GM's page (`freq` requests: list, read, write,
-rename, delete; `fres` answers; the bytes in `fpart` pieces, like chat pictures), so files
-can be reached only while the GM's page is open. The GM's page decides whose files by the
-connection the request came on: only a listed player, let in, on that connection, and only
-their own folder; the request names no person. `src/state/files.ts` (`FilesHost`) holds the
-rules (kinds, sizes, count, names, "changed since you opened it") for the GM's own files and
-every player request alike. Pictures are checked to start like a PNG, JPEG, GIF or WebP, and
-notes to be UTF-8 text. The GM's page serves each person's folder **in turn**, one request at a time
-(`Session.fileTurn`), the GM's own requests included: list, checks and write of one request
-happen with nothing in between, so the limits and the "changed" check hold however many
-requests come at once, and only one read's bytes per person are in memory. A player's page
-may have 20 requests waiting and 2 files being sent; more are answered "busy". A player's
-page also sends its writes one at a time. A list carries at most 1000 files ("…and N more").
-Deleted files go to `removed-files/<person>/`; a player's keeps the newest 50 files and 50 MB.
+The GM sends seat IDs, names and admitted connection IDs only to permanent seats.
+Already connected players can exchange copies directly when the GM drops out.
+The receiver asks for one chunk at a time. A repeated offer resumes a partial transfer
+while the receiver still has it in memory. The sender clears its item on receipt.
+The recipient chooses a free filename, checks the saved bytes and stores the receipt
+in IndexedDB before acknowledging. Retries with an existing receipt skip the write.
+A crash between the filesystem write and receipt commit, or switching the receiving
+device after a lost acknowledgement, can leave an extra copy. This is a trusted group
+model. An invitation and a connection ID do not provide end-to-end file secrecy.
+
+Wire protocol 8 removes remote edits. Reload all pages after upgrading. The GM
+workspace format stays unchanged. `freq`, `fres` and `fpart` serve legacy imports only.
+`seats` and `copy` carry the directory and direct transfer messages. There is no server
+mailbox. The outbox holds up to 100 pending recipients across all sends in one seat.
+
+### Editing and recovery
+
+Each collection allows 100 files. Players keep Markdown notes up to 200 kB, pictures
+(PNG, JPEG, GIF, WebP) and PDFs up to 3.2 MB. The same caps apply to transfers.
+A larger still image can be resized on import. The GM can also keep PDFs up to 20 MB,
+Excalidraw boards and music. The app checks names, sizes and content before saving
+incoming copies. Only direct children appear in Files. Subdirectories, settings,
+history and archived files are excluded from sending.
+
+Notes autosave after one second of inactivity and periodically during continuous typing.
+A changed timestamp asks for a decision before overwriting an external edit.
+Concurrent writes from other programs can still race the final write. Unsaved text
+survives closing the panel while the tab remains open. Check the warning before leaving.
+Markdown preview uses the app’s bounded renderer in `src/ui/markdown.ts`.
+
+**Versions** restores an earlier Markdown note to a new file. Within the current
+folder, `note-history/<filename>/` keeps up to five snapshots of prior nonempty
+contents for each filename. Ordinary saves take at most one snapshot every five
+minutes. Explicitly overwriting a conflict also attempts a snapshot. Renaming a file
+leaves history under the old name. A history failure is shown separately from a save
+failure. Deletion moves files into `removed-files`. Player archives remain in their
+local folder. The app does not manage a Git repository.
 
 ## Music (N12)
 
@@ -356,7 +369,7 @@ and a share or the board sits on top of them (at the left when the phone is side
 
 ## Checks
 
-    node test/isolated.mjs                 # Chromium, disposable storage, synthetic peers, local Vite on :5426
+    node test/isolated.mjs                 # Chromium, disposable storage, simulated admission, local WebRTC and Vite on :5426
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload

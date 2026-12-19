@@ -74,6 +74,107 @@ try {
   assert.ok(await page.$eval('[data-act=chat-attach]', el => el.disabled));
   console.log('Draft and pending attachment keep their audience. Rolls block attachments.');
 
+  const game = await page.evaluate(() => window.fileTable());
+  await page.waitForFunction(() => ann.phase === 'in' && !ann.personal.busy);
+  await page.evaluate(() => window.showFiles(ann));
+  await page.waitForSelector('[data-act=files-browser]:enabled');
+  await page.click('[data-act=files-browser]');
+  await page.waitForSelector('[data-act=file-new-note]');
+  await page.click('[data-act=file-new-note]');
+  await page.type('[data-files-newname]', 'Sheet');
+  await page.click('[data-act=file-create]');
+  await page.waitForSelector('textarea[data-file-text]');
+  await page.type('textarea[data-file-text]', 'sent');
+  await page.waitForSelector('[data-file-save=saved]');
+  await page.click('[data-act=file-back]');
+  await page.waitForSelector('[data-act=file-send-copy]:enabled');
+  await page.click('[data-act=file-send-copy]');
+  await page.waitForSelector('[data-copy-recipient]');
+  await page.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => /Bob.*offline/.test(l.textContent)).querySelector('input').click());
+  await page.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => l.textContent.includes('GM')).querySelector('input').click());
+  await page.click('[data-act=copy-send]');
+  await page.waitForSelector('[data-copy-outbox]');
+  await page.waitForFunction(() => ann.copies.pending.length === 1 && gmPage.lastCopy === 'Sheet.md');
+  assert.equal(await page.evaluate(async () => (await gmPage.fileRead('Sheet.md')).blob.text()), 'sent');
+  await page.evaluate(async () => {
+    const { entry } = await ann.fileRead('Sheet.md');
+    await ann.fileWrite('Sheet.md', new Blob(['edited']), entry.at);
+  });
+
+  await page.reload();
+  await page.evaluate(async game => {
+    await import('/test/isolated.jsx');
+    await window.fileTable(game);
+  }, game);
+  await page.waitForFunction(() => ann.filesReachable && ann.copies.pending.length === 1);
+  assert.equal(await page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text()), 'edited');
+  await page.evaluate(async id => {
+    await gmDisk.write(id, 'Past.md', new Blob(['legacy']));
+    window.showFiles(ann);
+  }, game.players[0].id);
+  await page.waitForSelector('[data-act=files-legacy]:enabled');
+  await page.click('[data-act=files-legacy]');
+  await page.waitForSelector('[data-import-file="Past.md"]');
+  await page.click('[data-import-file="Past.md"]');
+  await page.waitForSelector('[data-file="Past.md"]');
+  assert.equal(await page.evaluate(async () => (await ann.fileRead('Past.md')).blob.text()), 'legacy');
+  assert.equal(await page.evaluate(async id => (await gmDisk.read(id, 'Past.md')).blob.text(), game.players[0].id), 'legacy');
+  assert.deepEqual(await page.evaluate(async () => (await gmPage.fileList()).map(f => f.name)), ['Sheet.md']);
+  console.log('The GM received an explicit copy. A previous note imports through the UI without changing the source.');
+
+  await page.evaluate(() => window.joinBob());
+  await page.waitForFunction(() => bob.phase === 'in' && !bob.personal.busy);
+  assert.equal(await page.evaluate(() => bob.filesReachable), false);
+  assert.deepEqual(await page.evaluate(async () => {
+    await bob.personal.choose('browser');
+    return [await bob.fileList(), bob.copies.pending.length];
+  }), [[], 0]);
+
+  await page.evaluate(async () => {
+    await bob.fileWrite('Sheet.md', new Blob(['original']));
+    const send = bob.room.trySend;
+    bob.room.trySend = (msg, uuid) => {
+      if (msg.t !== 'copy' || msg.op !== 'ack') return send(msg, uuid);
+      window.deliverAck = () => send(msg, uuid);
+      return true;
+    };
+    window.leaveGM();
+    ann.room.onTick();
+  });
+  await page.waitForFunction(() => !!window.deliverAck);
+  assert.equal(await page.evaluate(() => ann.copies.pending.length), 1);
+  assert.deepEqual(await page.evaluate(async () => Promise.all(
+    ['Sheet.md', 'Sheet 2.md'].map(async name => (await bob.fileRead(name)).blob.text())
+  )), ['original', 'sent']);
+  await page.evaluate(() => window.deliverAck());
+  await page.waitForFunction(() => ann.copies.pending.length === 0);
+  console.log('Seat folders stay separate. Queued snapshots survive reload, transfer without the GM and clear on acknowledgement.');
+
+  await page.evaluate(() => window.connectLocalRTC());
+  await page.waitForFunction(() => window.rtcReady());
+  const notes = '🎲 Заметки мастера — café\n'.repeat(2501);
+  await page.evaluate(async (id, text) => {
+    await bob.fileWrite('Notes.md', new Blob([text]));
+    await bob.sendCopy('Notes.md', [id]);
+  }, game.players[0].id, notes);
+  await page.waitForFunction(() => bob.copies.pending.length === 0);
+  assert.ok(await page.evaluate(() => window.rtcParts > 1));
+  assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
+  await page.evaluate(() => window.closeRTC());
+  console.log('Bob sends a multipart Unicode copy back to Ann over local WebRTC without a GM.');
+
+  await page.evaluate(() => window.showFiles(ann));
+  await page.waitForSelector('[data-file="Sheet.md"] [data-act=file-open]');
+  await page.click('[data-file="Sheet.md"] [data-act=file-open]');
+  await page.waitForSelector('[data-act=file-versions]');
+  await page.click('[data-act=file-versions]');
+  await page.waitForSelector('[data-act=file-restore]:enabled');
+  await page.click('[data-act=file-restore]');
+  await page.waitForSelector('[data-file-open="Sheet 2.md"] textarea');
+  assert.equal(await page.$eval('[data-file-text]', el => el.value), 'sent');
+  assert.equal(await page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text()), 'edited');
+  console.log('An earlier version restores to a separate file across reloads.');
+
   await page.evaluate(() => window.recordMusic());
   await page.waitForFunction(() => document.querySelector('[data-rec=music] audio')?.srcObject);
   assert.ok(await page.evaluate(() => {

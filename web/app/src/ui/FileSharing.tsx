@@ -1,0 +1,141 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { errorText, type FileEntry } from '../state/files';
+import { FileProblem, type Session } from '../state/session';
+import type { PersonalFiles } from '../state/personalFiles';
+
+function message(e: unknown) {
+  if (e instanceof FileProblem) return errorText(e.code);
+  return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
+}
+
+export function LocationChoice({ storage, done }: { storage: PersonalFiles; done: (changed: boolean) => void }) {
+  const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
+    const before = storage.host;
+    await storage.choose(mode);
+    if (storage.host !== before) done(true);
+  };
+  return (
+    <div className="file-options" data-storage>
+      <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
+      {storage.host
+        ? <span>Switching leaves existing files where they are. Download any you want to move first.</span>
+        : <span>Only this seat uses these files. You choose which copies to send. Other devices have their own files.</span>}
+      {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
+      {storage.canPick && <>
+        <button className={storage.needsPermission ? '' : 'primary'} data-act="files-folder" disabled={storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
+        <span className="small dim">We create a separate folder for this seat inside the folder you choose.</span>
+      </>}
+      <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy} onClick={() => void choose('browser')}>Use browser storage</button>
+      <span className="small dim">Clearing site data can erase browser files and pending copies. Download important files for safekeeping.</span>
+      {storage.error && <div className="bad-text" role="alert">{storage.error}</div>}
+      {storage.host && <button className="quiet" disabled={storage.busy} onClick={() => done(false)}>Cancel</button>}
+    </div>
+  );
+}
+
+export function ImportFiles({ session, refresh }: { session: Session; refresh: () => Promise<void> }) {
+  const [files, list] = useState<FileEntry[]>();
+  const [busy, setBusy] = useState(false);
+  const [status, tell] = useState('');
+  async function importFile(name?: string) {
+    setBusy(true);
+    tell('');
+    try {
+      if (!name) list(await session.legacyList());
+      else {
+        const saved = await session.importLegacy(name);
+        await refresh();
+        tell(`Saved a copy as “${saved.name}”.`);
+        list(old => old?.filter(f => f.name !== name));
+      }
+    } catch (e) {
+      tell(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button className="quiet" data-act="files-legacy" disabled={busy || (!files && !session.canSay)}
+        title={session.canSay ? 'Older files saved with the GM' : 'Available when the GM is connected'}
+        onClick={() => {
+          if (!files) return void importFile();
+          list(undefined);
+          tell('');
+        }}>{files ? 'Close import' : 'Import from GM'}</button>
+      {files && <div className="file-options">
+        <span>{files.length ? 'Choose a file. Its original stays with the GM.' : 'No more files to import.'}</span>
+        {files.map(f => <button key={f.name} disabled={busy} className="quiet" data-import-file={f.name} onClick={() => void importFile(f.name)}>{f.name}</button>)}
+      </div>}
+      {busy && <span role="status">Loading…</span>}
+      {status && <span role="status">{status}</span>}
+    </>
+  );
+}
+
+export function SendCopy({ session, name, close }: { session: Session; name: string; close: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  const [to, select] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState('');
+  const people = session.copyRecipients();
+  const send = async () => {
+    setBusy(true);
+    try {
+      await session.sendCopy(name, to);
+      close();
+    } catch (e) {
+      fail(message(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="file-options files-confirm" ref={panel}>
+      <b>Send a copy of {name}</b>
+      <span className="small">Copies are independent. Delivery waits until you’re both here with Files set up.</span>
+      {people.map(p => (
+        <label key={p.id} data-copy-recipient>
+          <input type="checkbox" checked={to.includes(p.id)} disabled={busy}
+            onChange={e => select(e.target.checked ? [...to, p.id] : to.filter(id => id !== p.id))} />
+          <span>{p.name}{!p.online && ' · offline'}</span>
+        </label>
+      ))}
+      {error && <span className="bad-text" role="alert">{error}</span>}
+      <div>
+        <button className="primary" data-act="copy-send" disabled={!to.length || busy} onClick={() => void send()}>Send</button>{' '}
+        <button className="quiet" disabled={busy} onClick={close}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+export function Outbox({ session }: { session: Session }) {
+  const [error, fail] = useState('');
+  const copies = session.copies;
+  if (!copies) return null;
+  const people = session.copyRecipients();
+  return (
+    <>
+      {(error || copies.error) && <div className="files-alarm" role="alert">{error || copies.error}</div>}
+      {!!copies.pending.length && (
+        <details className="file-options" data-copy-outbox>
+          <summary>Outbox · {copies.pending.length} pending</summary>
+          <p>These copies wait in this browser. Come back here to finish delivery.</p>
+          {copies.pending.map(c => {
+            const recipient = people.find(p => p.id === c.to);
+            const waiting = copies.waiting.get(c.id);
+            const status = !recipient?.online ? 'offline' : waiting === 'setup' ? 'waiting for them to set up Files'
+              : waiting === 'save' ? 'save failed on their device, retrying' : 'awaiting receipt';
+            return (
+              <div key={c.id}>
+                {c.name} → {recipient?.name ?? 'Unknown seat'} · <span className={waiting === 'save' ? 'bad-text' : ''}>{status}</span>{' '}
+                <button className="quiet" onClick={() => void copies.cancel(c.id).catch(e => fail(message(e)))}>Cancel</button>
+              </div>
+            );
+          })}
+        </details>
+      )}
+    </>
+  );
+}

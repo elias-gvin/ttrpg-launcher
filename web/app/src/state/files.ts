@@ -1,12 +1,7 @@
-// Files and notes (N11, OPEN-QUESTIONS 77): everyone has their own list of files, kept on
-// the GM's side in games/<id>/files/<person>/ as plain files the GM can also open outside
-// the app. In the app everyone changes only their own: a player through the GM's page,
-// the GM directly. The GM reads players' files, never writes them here.
-//
-// This file holds the rules (names, kinds, limits, who may do what, "changed since you
-// opened it"); FilesHost applies them to a FileDisk, which is the game folder on the GM's
-// page and a map in memory in the tests. No browser-only APIs, so it is unit-tested.
+// Shared file rules for the GM workspace, seat-local folders and legacy imports.
+// Each host applies the same name, size, content and conflict checks to its disk.
 
+import type { NoteVersions } from './noteVersions';
 import { MAX_IMAGE_BYTES, sizeText } from './chat';
 
 /** A note (Markdown) may be this large; a character sheet is a note like any other. */
@@ -23,14 +18,7 @@ export const MAX_BOARD_BYTES = 50_000_000;
  * travels between a player's page and the GM's is held to MAX_SENT_BYTES as well, see there.
  */
 export const MAX_PDF_BYTES = 20_000_000;
-/**
- * The most one file may be when it travels between a player's page and the GM's page: the
- * same as a chat picture. The pieces go into the data channel as fast as the page makes
- * them (a breath every 8 pieces), and the browser closes a channel whose send buffer
- * overflows (about 16 MB in Chrome), which would cut the whole call's messages. 3.2 MB
- * (4.3 MB as base64) stays well under that; a 20 MB PDF would not. Raising this needs a
- * sender that waits for the buffer to drain first.
- */
+/** Keep the existing limit across legacy imports and independent transfers. */
 export const MAX_SENT_BYTES = MAX_IMAGE_BYTES;
 export const MAX_MUSIC_BYTES = 500_000_000;
 /** Files one person may keep, so a page cannot fill the GM's disk. */
@@ -84,7 +72,7 @@ export function maxBytes(kind: FileKind): number {
 /** The largest file of a kind that travels between a player's page and the GM's (see MAX_SENT_BYTES). */
 export const sentMax = (kind: FileKind): number => Math.min(maxBytes(kind), MAX_SENT_BYTES);
 
-/** The largest file of a kind this person can keep in the app: the GM's own stay on the GM's disk, a player's travel. */
+/** The largest file of a kind this person can keep in the app: the GM's own stay on disk, players can send any file they keep. */
 export const limitFor = (kind: FileKind, gm: boolean): number => (gm ? maxBytes(kind) : sentMax(kind));
 
 /** The kinds a person keeps in the app. */
@@ -175,7 +163,10 @@ export function freeName(stem: string, ext: string, taken: readonly string[]): s
   const base = cleanName(`${stem}.${ext}`);
   if (!lower.has(nameKey(base))) return base;
   for (let i = 2; ; i++) {
-    const n = cleanName(`${stem} ${i}.${ext}`);
+    // Keep the suffix even when the original stem already fills MAX_NAME.
+    const suffix = ` ${i}.${ext}`;
+    const short = stem.slice(0, MAX_NAME - suffix.length).replace(/[\ud800-\udbff]$/, '');
+    const n = cleanName(short + suffix);
     if (!lower.has(nameKey(n))) return n;
   }
 }
@@ -183,7 +174,7 @@ export function freeName(stem: string, ext: string, taken: readonly string[]): s
 /** A person's folder name: the GM's ("gm") or a player's ID. Nothing that could leave the files folder. */
 export const validPerson = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p);
 
-/** One file in a list: its name, size, and when it last changed on the GM's disk (ms). */
+/** One file in a list: its name, size, and when it last changed on disk (ms). */
 export interface FileEntry { name: string; bytes: number; at: number }
 
 export function validEntry(v: unknown): v is FileEntry {
@@ -207,9 +198,9 @@ export function errorText(e: FileError, name?: string): string {
     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
     case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
     case 'missing': return `${it} is not there any more.`;
-    case 'changed': return `${it} was changed in the game's folder since you opened it.`;
+    case 'changed': return `${it} was changed on disk since you opened it.`;
     case 'denied': return 'You cannot change these files here.';
-    case 'away': return "The GM's page is not connected: your files are kept there. Try again when it is back.";
+    case 'away': return 'Connect to the GM to import older files.';
     case 'timeout': return "The GM's page did not answer. Try again.";
     case 'picture': return 'This is not a PNG, JPEG, WebP or GIF picture.';
     case 'busy': return "The GM's page is still busy with your earlier requests. Try again in a moment.";
@@ -217,8 +208,9 @@ export function errorText(e: FileError, name?: string): string {
   }
 }
 
-/** The thing that stores files: the game folder on the GM's page. Names are already checked. */
+/** A local workspace or seat folder. */
 export interface FileDisk {
+  versions?(person: string, name: string): Promise<NoteVersions>;
   list(person: string): Promise<FileEntry[]>;
   /** The file with its entry, or null when it is not there. */
   read(person: string, name: string): Promise<{ blob: Blob; entry: FileEntry } | null>;
@@ -241,7 +233,7 @@ export type FileReq =
 
 export type FileResult =
   /** `more`: files in the folder past the MAX_LISTED in `files`. */
-  | { ok: true; files?: FileEntry[]; more?: number; entry?: FileEntry; blob?: Blob }
+  | { ok: true; historyWarning?: boolean; files?: FileEntry[]; more?: number; entry?: FileEntry; blob?: Blob }
   | { ok: false; error: FileError; entry?: FileEntry };
 
 const fail = (error: FileError, entry?: FileEntry): FileResult => ({ ok: false, error, ...(entry ? { entry } : {}) });
@@ -272,19 +264,17 @@ async function isText(blob: Blob): Promise<boolean> {
   }
 }
 
-/**
- * The GM's page applies the rules here, for the GM's own files and for every request from a
- * player's page alike. `gm`: the person is the GM (wider kinds of file). Who may ask for whose
- * files is decided by the caller (Session), which passes only the asker's own folder.
- */
+/** Session chooses the local owner. Remote legacy requests can only list and read. */
 export class FilesHost {
   constructor(private readonly disk: FileDisk) {}
 
-  /**
-   * One request. A write brings its bytes in `blob`. Lists and reads may name any kind (a
-   * GM's file someone put in a player's folder by hand is listed, and opened read-only);
-   * changes only the kinds this person keeps.
-   */
+  async versions(person: string, name: string) {
+    if (!this.disk.versions || !validPerson(person) || !validName(name) || kindOf(name) !== 'note') {
+      throw new Error('History is unavailable for this note.');
+    }
+    return this.disk.versions(person, name);
+  }
+
   async serve(person: string, gm: boolean, req: FileReq, blob?: Blob): Promise<FileResult> {
     if (!validPerson(person)) return fail('denied');
     try {
@@ -312,16 +302,32 @@ export class FilesHost {
           if (kind === 'note' && !(await isText(blob))) return fail('kind');
           const list = await this.disk.list(person);
           const same = list.find((e) => sameName(e.name, req.name));
+          let historyWarning = false;
           if (same) {
             // A new file whose name is taken, or one with a different case (one file on Windows and macOS).
             if (req.base === undefined || same.name !== req.name) return fail('exists', same);
-            // Changed on the GM's disk since the writer read it: say so, unless they chose to write over it.
+            // Changed on disk since the writer read it: say so, unless they chose to write over it.
             if (same.at !== req.base && !req.force) return fail('changed', same);
+            if (kind === 'note' && same.bytes && this.disk.versions) {
+              const previous = await this.disk.read(person, req.name);
+              if (!previous) return fail('missing');
+              if (!req.force && previous.entry.at !== req.base) return fail('changed', previous.entry);
+              try {
+                const versions = await this.versions(person, req.name);
+                await versions.keep(previous.blob, !!req.force);
+              } catch {
+                // A failed snapshot is visible but should not prevent a normal save.
+                historyWarning = true;
+              }
+              const current = await this.disk.read(person, req.name);
+              if (!current) return fail('missing');
+              if (current.entry.at !== previous.entry.at || current.entry.bytes !== previous.entry.bytes) return fail('changed', current.entry);
+            }
           } else {
             if (req.base !== undefined && !req.force) return fail('missing');
             if (list.length >= MAX_FILES) return fail('full');
           }
-          return { ok: true, entry: await this.disk.write(person, req.name, blob) };
+          return { ok: true, entry: await this.disk.write(person, req.name, blob), ...(historyWarning ? { historyWarning } : {}) };
         }
         case 'rename': {
           if (!validName(req.to)) return fail('name');

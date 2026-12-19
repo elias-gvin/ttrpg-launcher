@@ -125,6 +125,11 @@ const openFiles = async (page) => {
   if ((await attr(page, '[data-act=files-toggle]', 'aria-pressed')) !== 'true') await click(page, '[data-act=files-toggle]');
   await until('the files panel', () => has(page, '[data-files]'), 5000);
 };
+const chooseBrowserStorage = async (page) => {
+  await until('first storage choice', () => has(page, '[data-act=files-browser]'), 10000);
+  if ((await page.evaluate(() => 'showDirectoryPicker' in window)) && !(await has(page, '[data-act=files-folder]'))) throw new Error('no folder choice on Chromium');
+  await click(page, '[data-act=files-browser]');
+};
 /** The names in the files list now, or null while it loads. */
 const listed = (page) => page.evaluate(() => {
   const l = document.querySelector('[data-files-list]');
@@ -134,7 +139,7 @@ const listed = (page) => page.evaluate(() => {
 const saveState = (page) => attr(page, '[data-file-save]', 'data-file-save');
 /**
  * A note shown formatted. In the wide size the formatted note is always shown beside the
- * text; in the side size (and for a note the GM reads) a switch shows one or the other.
+ * text; in the side size a switch shows one or the other.
  */
 const showFormatted = async (page) => {
   if ((await has(page, '[data-act=file-preview]')) && (await attr(page, '[data-act=file-preview]', 'aria-pressed')) !== 'true') await click(page, '[data-act=file-preview]');
@@ -148,7 +153,7 @@ const textOf = (page) => page.evaluate(() => document.querySelector('[data-file-
 const dropFile = (page, name, kind, size = 0) => page.evaluate(async (n, k, size) => {
   let blob;
   if (k === 'bytes') {
-    // A file of a given size, made of zeros after the start a PDF has (the GM's page checks it).
+    // A file of a given size, with a PDF header when needed.
     blob = new Blob([n.endsWith('.pdf') ? '%PDF-1.4\n' : '', new Uint8Array(size)], { type: 'application/octet-stream' });
   } else if (k === 'png') {
     const c = document.createElement('canvas');
@@ -166,9 +171,9 @@ const dropFile = (page, name, kind, size = 0) => page.evaluate(async (n, k, size
   dt.items.add(new File([blob], n, { type: blob.type }));
   document.querySelector('[data-files]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
 }, name, kind, size);
-/** Every file under the GM's test folder whose path contains `part`, with its text (OPFS, store=test). */
-const folderFiles = (part) => gm.evaluate(async (p) => {
-  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
+/** Every matching file in one test profile’s private browser storage. */
+const folderFiles = (page, part) => page.evaluate(async (p) => {
+  const root = await navigator.storage.getDirectory();
   const out = {};
   async function walk(dir, path) {
     for await (const [name, h] of dir) {
@@ -179,31 +184,25 @@ const folderFiles = (part) => gm.evaluate(async (p) => {
   await walk(root, '');
   return out;
 }, part);
-/** Writes a player's file in the GM's folder, as the GM editing it outside the app would. */
-const editInFolder = (playerId, name, value) => gm.evaluate(async (id, n, v) => {
-  const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
-  for await (const [, g] of games) {
-    try {
-      const dir = await (await g.getDirectoryHandle('files')).getDirectoryHandle(id);
-      const w = await (await dir.getFileHandle(n)).createWritable();
-      await w.write(v);
-      await w.close();
-      return true;
-    } catch { /* another game */ }
+// Simulate external edits on the owner's OPFS, scoped to this test's isolated profile.
+const changeLocalNote = (page, name, value) => page.evaluate(async (n, v) => {
+  const matches = [];
+  async function find(dir) {
+    for await (const [file, h] of dir) {
+      if (h.kind === 'directory') {
+        if (file !== 'removed-files') await find(h);
+      } else if (file === n) matches.push(dir);
+    }
   }
-  throw new Error('no such file ' + n);
-}, playerId, name, value);
-/** Deletes a player's file in the GM's folder, as the GM tidying up outside the app would. */
-const removeInFolder = (playerId, name) => gm.evaluate(async (id, n) => {
-  const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
-  for await (const [, g] of games) {
-    try {
-      await (await (await g.getDirectoryHandle('files')).getDirectoryHandle(id)).removeEntry(n);
-      return true;
-    } catch { /* another game */ }
-  }
-  throw new Error('no such file ' + n);
-}, playerId, name);
+  await find(await navigator.storage.getDirectory());
+  if (matches.length !== 1) throw new Error('expected one working file ' + n + ', got ' + matches.length);
+  const [dir] = matches;
+  if (v === null) return dir.removeEntry(n);
+  const writer = await (await dir.getFileHandle(n)).createWritable();
+  await writer.write(v);
+  await writer.close();
+}, name, value);
+const sheetText = async (page) => Object.values(await folderFiles(page, '/Sheet.md'))[0];
 const board = (page) => page.evaluate(() => {
   const b = document.querySelector('[data-board]');
   return b ? { kind: b.dataset.board, els: Number(b.dataset.els ?? -1) } : null;
@@ -247,11 +246,12 @@ try {
     if ((await attr(ann, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=chat-toggle]');
     await until('Ann\'s chat', () => has(ann, '[data-chat]'), 5000);
     await openFiles(ann);
+    await chooseBrowserStorage(ann);
     if (await has(ann, '[data-chat]')) throw new Error('the chat is still open next to the files');
     await until('Ann\'s empty list', async () => (await listed(ann))?.length === 0, 15000);
   });
 
-  await check('Ann makes a note; it saves itself a second after typing, into her folder on the GM\'s side', async () => {
+  await check('Ann makes a note; it saves itself a second after typing, into her local browser storage', async () => {
     await click(ann, '[data-act=file-new-note]');
     await until('the name field', () => has(ann, '[data-files-newname]'), 3000);
     await fill(ann, '[data-files-newname]', 'Sheet');
@@ -259,7 +259,7 @@ try {
     await until('the editor', () => has(ann, '[data-file-text]'), 15000);
     await type(ann, '[data-file-text]', '# Ann\n\nHP **12**\n\n- [x] rope\n\n<b>not html</b>');
     const ms = await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
-    const files = await folderFiles(`files/${annId}/Sheet.md`);
+    const files = await folderFiles(ann, '/Sheet.md');
     const got = Object.values(files)[0];
     if (!got?.includes('HP **12**')) throw new Error('the folder has: ' + JSON.stringify(files));
     if (!(await has(ann, '[data-file-badge=yours]'))) throw new Error('no "yours" badge on her own note');
@@ -284,40 +284,31 @@ try {
 
   await check('Bob sees only his own (empty) list', async () => {
     await openFiles(bob);
+    await chooseBrowserStorage(bob);
     await until('Bob\'s list', async () => (await listed(bob)) !== null, 15000);
     if ((await listed(bob)).length) throw new Error('Bob sees ' + (await listed(bob)));
   });
 
-  await check('the GM sees Ann\'s list and opens her note read only', async () => {
+  await check('the GM has no player folder picker or automatic copy of Ann’s note', async () => {
     await openFiles(gm);
-    await click(gm, `[data-files-person="${annId}"]`);
-    await until('Ann\'s list on the GM page', async () => (await listed(gm))?.includes('Sheet.md'), 15000);
-    if (await has(gm, '[data-act=file-new-note]') || await has(gm, '[data-act=file-delete]')) throw new Error('the GM can change a player\'s files in the app');
-    if (!(await has(gm, '[data-files-readonly]'))) throw new Error('no "read only" line');
-    if (await has(gm, '[data-act=file-add]') || await has(gm, '[data-act=file-rename]')) throw new Error('editing buttons shown on a player\'s files');
-    await click(gm, '[data-file="Sheet.md"] [data-act=file-open]');
-    await until('the note, formatted', () => has(gm, '[data-file-md] h1'), 10000);
-    if (!(await has(gm, '[data-file-badge=readonly]'))) throw new Error('no "read only" badge on the open note');
-    await click(gm, '[data-act=file-preview]');
-    await until('the text', () => has(gm, '[data-file-text]'), 3000);
-    // Read only means no box to type in at all, not even a read-only one.
-    if (await gm.evaluate(() => !!document.querySelector('[data-file-open] textarea, [data-file-open] input:not([type=checkbox]), [data-file-open] [contenteditable=true]'))) throw new Error('the GM\'s view of the text has a box to type in');
-    await click(gm, '[data-act=file-back]');
+    await until('the GM’s own list', async () => (await listed(gm)) !== null, 15000);
+    if (await has(gm, '[data-files-person]:not([data-files-person=gm])')) throw new Error('a player folder is available to the GM');
+    if ((await listed(gm)).includes('Sheet.md') || Object.keys(await folderFiles(gm, '/Sheet.md')).length) throw new Error('Ann’s note reached the GM automatically');
   });
 
-  await check('a change made in the GM\'s folder is not written over without asking', async () => {
+  await check('an external change to Ann’s local file is not written over without asking', async () => {
     await showEditor(ann);
     await until('Ann\'s editor', () => has(ann, '[data-file-text]'), 3000);
-    await editInFolder(annId, 'Sheet.md', '# Ann\n\nHP 9 (the GM)');
+    await changeLocalNote(ann, 'Sheet.md', '# Ann\n\nHP 9 (external edit)');
     await sleep(100);
     await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword');
     await until('the warning', async () => (await saveState(ann)) === 'conflict', 15000);
     if (!(await has(ann, '[data-files-conflict]'))) throw new Error('no warning shown');
-    const still = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
-    if (!still.includes('the GM')) throw new Error('written over without asking: ' + still);
+    const still = await sheetText(ann);
+    if (!still.includes('external edit')) throw new Error('written over without asking: ' + still);
     await click(ann, '[data-act=file-overwrite]');
     await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
-    const now = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
+    const now = await sheetText(ann);
     if (!now.includes('a sword')) throw new Error('not saved: ' + now);
   });
 
@@ -326,7 +317,7 @@ try {
     await until('the list', async () => (await listed(ann))?.length === 1, 15000);
     await dropFile(ann, 'map.png', 'png');
     await until('the picture in the list', async () => (await listed(ann))?.includes('map.png'), 20000);
-    await until('marked as on the GM\'s computer', () => has(ann, '[data-file="map.png"] [data-file-arrived]'), 3000);
+    if (Object.keys(await folderFiles(gm, '/map.png')).length) throw new Error('Ann’s picture reached the GM automatically');
     await click(ann, '[data-file="map.png"] [data-act=file-open]');
     await until('the picture shown', () => ann.evaluate(() => document.querySelector('[data-file-img]')?.naturalWidth === 300), 20000);
     await click(ann, '[data-act=file-back]');
@@ -339,7 +330,7 @@ try {
     await click(ann, '[data-file="Old map.png"] [data-act=file-delete]');
     await click(ann, '[data-act=file-delete-ok]');
     await until('deleted', async () => !(await listed(ann))?.includes('Old map.png'), 15000);
-    const aside = Object.keys(await folderFiles(`removed-files/${annId}/`));
+    const aside = Object.keys(await folderFiles(ann, 'removed-files/'));
     if (!aside.some((p) => p.endsWith(' Old map.png'))) throw new Error('not kept aside: ' + aside);
   });
 
@@ -347,7 +338,6 @@ try {
     await dropFile(ann, 'plan.excalidraw', 'board');
     await until('Ann is told', () => has(ann, '[data-files-note]'), 5000);
     if ((await listed(ann)).includes('plan.excalidraw')) throw new Error('a player kept a board file');
-    await click(gm, '[data-files-person=gm]');
     await until('the GM\'s own list', async () => (await listed(gm)) !== null, 10000);
     await dropFile(gm, 'Dungeon.excalidraw', 'board');
     await until('the board file in the GM\'s list', async () => (await listed(gm))?.includes('Dungeon.excalidraw'), 10000);
@@ -424,7 +414,7 @@ try {
     await until('her list', async () => (await listed(ann))?.includes('Sheet.md'), 15000);
     await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
     await until('her editor', () => has(ann, '[data-file-text]'), 15000);
-    await removeInFolder(annId, 'Sheet.md');
+    await changeLocalNote(ann, 'Sheet.md', null);
     await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp');
     await until('the warning', () => has(ann, '[data-files-conflict=missing]'), 15000);
     await click(ann, '[data-act=file-back]');
@@ -432,7 +422,7 @@ try {
     await click(ann, '[data-act=file-leave-stay]');
     await click(ann, '[data-act=file-overwrite]');
     await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
-    const now = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
+    const now = await sheetText(ann);
     if (!now?.includes('a lamp')) throw new Error('not made again: ' + now);
     await click(ann, '[data-act=file-back]');
   });
@@ -476,19 +466,15 @@ try {
       window.__stopWatch = () => mo.disconnect();
     });
     await gm.close();
-    // Ann goes on writing while the GM is away: the note cannot be saved meanwhile.
+    await until('Ann sees the GM leave', () => has(ann, '[data-gm-away]'), 15000);
     await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp, and a rope while the GM was away');
-    await until('the failed state', async () => (await saveState(ann)) === 'error', 60000);
+    await until('saved locally without the GM', async () => (await sheetText(ann))?.includes('while the GM was away'), 15000);
     await ann.evaluate(() => document.querySelector('[data-file-text]').setSelectionRange(7, 7));
     gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
     await view(gm);
-    await until('the GM page up', () => gm.evaluate(() => !!document.querySelector('[data-act=start-session], .table, [data-act=picker]')), 30000);
-    if ((await phase(gm)) !== 'in') {
-      await until('the start button', () => has(gm, '[data-act=start-session]'), 15000);
-      await showTable();
-    }
+
     await until('the GM at the table again', async () => (await phase(gm)) === 'in', 30000);
-    await until('Ann let in again', async () => (await phase(ann)) === 'in' && (await ann.evaluate(() => window.__phases.length)) > 0, 30000);
+    await until('Ann let in again', async () => (await phase(ann)) === 'in' && !await has(ann, '[data-gm-away]'), 30000);
     await sleep(1500);
     const st = await ann.evaluate(() => {
       window.__stopWatch();
@@ -499,8 +485,8 @@ try {
     if (!st.text?.includes('while the GM was away')) throw new Error('the text changed: ' + st.text);
     await until('saved once the GM is back', async () => (await saveState(ann)) === 'saved', 30000);
     if (st.caret !== 7) throw new Error('the caret moved to ' + st.caret);
-    const kept = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
-    if (!kept?.includes('while the GM was away')) throw new Error('not in the GM\'s folder: ' + kept);
+    const kept = await sheetText(ann);
+    if (!kept?.includes('while the GM was away')) throw new Error('not in Ann’s local folder: ' + kept);
     return 'phases ' + st.phases.join(' → ');
   });
 
@@ -515,45 +501,77 @@ try {
     if (!t.includes('while the GM was away')) throw new Error('another text: ' + t);
   });
 
-  await check('the GM away: the table says what is paused; the chat says why; the note stays in view read only and is for writing again when the GM is back', async () => {
-    // Bob's page fresh, with the chat in front, so his files are first opened while the GM is away.
+  await check('Ann can edit and Bob can reopen his local files without the GM', async () => {
     if ((await attr(bob, '[data-act=files-toggle]', 'aria-pressed')) === 'true') await click(bob, '[data-act=chat-toggle]');
-    await until('Bob\'s chat in front', async () => (await attr(bob, '[data-act=files-toggle]', 'aria-pressed')) !== 'true', 5000);
     await bob.reload();
     await view(bob);
     await until('Bob in again', async () => (await phase(bob)) === 'in', 60000);
     await gm.close();
-    await until('the notice', () => has(ann, '[data-gm-away]'), 15000);
-    const notice = await text(ann, '[data-gm-away]');
-    for (const part of ['still see and hear each other', 'Paused until the GM is back', 'chat, dice, files, music and the shared screen', 'come back by themselves', 'when the GM shares it again']) if (!notice.includes(part)) throw new Error('the notice lacks "' + part + '": ' + notice);
+    for (const p of [ann, bob]) await until('the GM away notice', () => has(p, '[data-gm-away]'), 15000);
+    if ((await text(ann, '[data-gm-away]')).includes('dice, files,')) throw new Error('notice incorrectly says files are paused');
     await click(ann, '[data-act=chat-toggle]');
     await until('the chat', () => has(ann, '[data-chat-input]'), 5000);
-    const ph = await attr(ann, '[data-chat-input]', 'placeholder');
-    if (!ph?.includes('Paused: GM is away')) throw new Error('placeholder: ' + ph);
-    if (!(await attr(ann, '[data-chat-input]', 'title'))?.includes('Paused until the GM is back')) throw new Error('no reason in the tooltip');
-    await click(ann, '[data-act=files-toggle]');
-    await until('the note shown paused', () => has(ann, '[data-file-paused]'), 10000);
-    const shownText = await text(ann, '[data-file-open]');
-    if (!shownText.includes('while the GM was away')) throw new Error('the paused note lacks its text: ' + shownText.slice(0, 200));
-    if (await has(ann, 'textarea[data-file-text]')) throw new Error('an editing box while the GM is away after reopening');
-    const listState = await attr(ann, '[data-files-list]', 'data-files-list');
-    if (listState === 'loading') throw new Error('the list says it is loading');
-    if (!(await text(ann, '[data-files-away]')).includes('paused until the GM is back')) throw new Error('the files sign: ' + (await text(ann, '[data-files-away]')));
-    await click(bob, '[data-act=files-toggle]');
-    await until('Bob\'s files open', () => has(bob, '[data-files]'), 5000);
-    await sleep(1000);
-    const bobList = await attr(bob, '[data-files-list]', 'data-files-list');
-    if (bobList !== 'paused') throw new Error('Bob\'s list, first opened while the GM is away: ' + bobList);
-    if (!(await text(bob, '[data-files-paused]')).includes('Paused until the GM is back')) throw new Error('Bob\'s list does not say it is paused');
+    await openFiles(ann);
+    await until('the note remains editable', () => has(ann, 'textarea[data-file-text]:enabled'), 10000);
+    if (!(await textOf(ann)).includes('while the GM was away')) throw new Error('lost Ann’s draft');
+    await openFiles(bob);
+    await until('Bob’s stored picture', async () => (await listed(bob))?.some(n => n.startsWith('Picture from')), 10000);
     gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
     await view(gm);
-    await until('the GM at the table again by itself', async () => (await phase(gm)) === 'in', 60000);
-    await until('Bob\'s list comes by itself', async () => !['paused', 'loading', null].includes(await attr(bob, '[data-files-list]', 'data-files-list')), 60000);
-    await until('the note is for writing again', () => has(ann, 'textarea[data-file-text]'), 60000);
-    if (await has(ann, '[data-file-paused]')) throw new Error('still marked paused');
-    const t = await ann.evaluate(() => document.querySelector('[data-file-text]').value);
-    if (!t.includes('while the GM was away')) throw new Error('another text: ' + t);
-    return 'Ann\'s list: ' + listState + ', Bob\'s first list while away: ' + bobList;
+    await until('the GM resumes', async () => (await phase(gm)) === 'in' && !await has(ann, '[data-gm-away]'), 60000);
+  });
+
+  await check('Ann imports a legacy GM-hosted note and edits her own copy independently', async () => {
+    await click(ann, '[data-act=file-back]');
+    await until('Ann’s list available', async () => (await listed(ann))?.includes('Sheet.md'));
+    await gm.evaluate(async (id) => {
+      const root = await navigator.storage.getDirectory();
+      const games = await (await root.getDirectoryHandle('table-test')).getDirectoryHandle('games');
+      const { value: game } = await games.values().next();
+      const files = await game.getDirectoryHandle('files', { create: true });
+      const legacy = await files.getDirectoryHandle(id, { create: true });
+      const out = await (await legacy.getFileHandle('Old.md', { create: true })).createWritable();
+      await out.write('Legacy note');
+      await out.close();
+    }, annId);
+    await until('legacy import', () => has(ann, '[data-act=files-legacy]'));
+    await click(ann, '[data-act=files-legacy]');
+    await until('available legacy note', () => has(ann, '[data-import-file="Old.md"]'));
+    await click(ann, '[data-import-file="Old.md"]');
+    await until('imported note on disk', async () => Object.values(await folderFiles(ann, '/Old.md')).includes('Legacy note'));
+    await changeLocalNote(ann, 'Old.md', 'Edited locally');
+    if (!Object.values(await folderFiles(gm, `files/${annId}/Old.md`)).includes('Legacy note')) throw new Error('legacy original was changed');
+  });
+
+  await check('GM queues an independent copy to offline Bob, reloads and delivers it once', async () => {
+    const back = bob.url();
+    await bob.goto('about:blank');
+    await openFiles(gm);
+    await until('GM list', async () => (await listed(gm)) !== null);
+    await dropFile(gm, 'Gift.png', 'png');
+    const share = '[data-file="Gift.png"] [data-act=file-send-copy]';
+    await until('copy action', () => has(gm, share));
+    await click(gm, share);
+    await until('Bob offline', async () => gm.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].some(l => /Bob.*offline/i.test(l.textContent))));
+    await gm.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => l.textContent.includes('Bob')).querySelector('input').click());
+    await click(gm, '[data-act=copy-send]');
+    const pending = async () => (await text(gm, '[data-copy-outbox]')).includes('Gift.png');
+    await until('pending transfer', pending);
+    await gm.reload();
+    await until('GM resumed', async () => (await phase(gm)) === 'in', 60000);
+    await openFiles(gm);
+    await until('queued after reload', pending);
+    await bob.goto(back);
+    await until('Bob returned', async () => (await phase(bob)) === 'in', 60000);
+    await openFiles(bob);
+    await until('Bob received his copy', async () => (await listed(bob))?.includes('Gift.png'));
+    await until('delivery confirmed', async () => !await pending());
+    const gifts = (await listed(bob)).filter(name => name.startsWith('Gift'));
+    if (gifts.length !== 1 || Object.keys(await folderFiles(ann, '/Gift.png')).length) throw new Error('duplicated or misaddressed gift');
+    await click(bob, '[data-file="Gift.png"] [data-act=file-delete]');
+    await click(bob, '[data-act=file-delete-ok]');
+    await until('Bob’s copy removed', async () => (await listed(bob))?.includes('Gift.png') === false);
+    if (!Object.keys(await folderFiles(gm, '/Gift.png')).length) throw new Error('deleting copy removed original');
   });
 } catch (e) {
   console.log('STOPPED: ' + e.message);
@@ -562,6 +580,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 16;
+const TOTAL = 18;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

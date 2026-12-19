@@ -59,12 +59,11 @@ try {
   await gm.evaluate(() => document.querySelector('[data-files-of]').scrollIntoView({ block: 'start' }));
   await sleep(300);
   await shot(gm, '0-settings');
-  // A too big file and a kind that is not kept, dropped on Ann's line.
+  // An unsupported file dropped on the GM’s own folder.
   await gm.evaluate(() => {
     const dt = new DataTransfer();
-    dt.items.add(new File([new Uint8Array(3_300_000)], 'Huge.pdf'));
     dt.items.add(new File(['x'], 'Letter.docx'));
-    const el = [...document.querySelectorAll('[data-files-of]')].find((e) => e.dataset.filesOf !== 'gm');
+    const el = document.querySelector('[data-files-of=gm]');
     el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await until('settings note', () => has(gm, '[data-files-of] [data-files-note]'), 5000);
@@ -75,6 +74,9 @@ try {
   const ann = await open(link + '&fake=1&auto=1', true);
   await until('Ann in', async () => (await phase(ann)) === 'in', 30000);
   await click(ann, '[data-act=files-toggle]');
+  await until('storage choice', () => has(ann, '[data-act=files-browser]'));
+  await shot(ann, '1-storage-choice');
+  await click(ann, '[data-act=files-browser]');
   await until('list', async () => (await listed(ann)) !== null, 15000);
   await shot(ann, '1-own-empty-wide');
   await click(ann, '[data-act=file-new-note]');
@@ -104,36 +106,35 @@ try {
   await click(ann, '[data-act=files-size]');
   await sleep(1500);
   await shot(ann, '6-pdf-wide');
-  // The GM reads Ann's note.
+  // Only an explicit copy of Ann’s note can appear in the GM’s list.
   await click(gm, '[data-act=files-toggle]');
-  await until('gm files', () => has(gm, '[data-files]'), 5000);
-  const annId = new URLSearchParams(new URL(link).hash.slice(1)).get('id');
-  await click(gm, `[data-files-person="${annId}"]`);
-  await until('ann list on gm', async () => (await listed(gm))?.includes('Character sheet of Ann the Brave.md'), 15000);
-  await click(gm, '[data-file="Character sheet of Ann the Brave.md"] [data-act=file-open]');
-  await until('formatted', () => has(gm, '[data-file-md] h1'), 10000);
-  await sleep(300);
-  await shot(gm, '7-gm-readonly-wide');
-  await click(gm, '[data-act=files-size]');
-  await sleep(400);
-  await shot(gm, '8-gm-readonly-side');
-  // Failed save.
+  await until('GM files', async () => (await listed(gm)) !== null);
+  if (await has(gm, '[data-files-person]:not([data-files-person=gm])')) throw new Error('GM can browse other files');
+  await shot(gm, '7-gm-own-files');
+  await click(ann, '[data-file="Character sheet of Ann the Brave.md"] [data-act=file-send-copy]');
+  await until('copy choices', () => has(ann, '[data-copy-recipient]'));
+  await shot(ann, '8-send-copy');
+  await ann.reload();
+  await until('Ann back', async () => (await phase(ann)) === 'in');
+  if (await attr(ann, '[data-act=files-toggle]', 'aria-pressed') !== 'true') await click(ann, '[data-act=files-toggle]');
+  await until('Ann’s local file', () => has(ann, '[data-file="Character sheet of Ann the Brave.md"]'));
   await click(ann, '[data-file="Character sheet of Ann the Brave.md"] [data-act=file-open]').catch(async () => { await click(ann, '[data-act=file-back]'); await sleep(300); await click(ann, '[data-file="Character sheet of Ann the Brave.md"] [data-act=file-open]'); });
   await until('editor', () => has(ann, '[data-file-text]'), 15000);
   await gm.close();
+  await until('Ann sees the GM leave', () => has(ann, '[data-gm-away]'));
   await type(ann, '[data-file-text]', '# Ann the Brave\n\nHP **9** / 14 · AC 15\n\nwritten while the GM was away');
-  await until('error', async () => (await attr(ann, '[data-file-save]', 'data-file-save')) === 'error', 60000);
+  await until('saved locally', async () => (await attr(ann, '[data-file-save]', 'data-file-save')) === 'saved', 15000);
   await sleep(500);
-  await shot(ann, '9-failed-wide');
+  await shot(ann, '9-local-wide');
   await click(ann, '[data-act=files-size]');
   await sleep(400);
-  await shot(ann, '10-failed-side');
-  await ann.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-  await ann.reload();
-  await until('Ann in', async () => (await phase(ann)) !== null, 30000);
+  await shot(ann, '10-local-side');
+  // Resize only. Changing touch emulation would reload the player while the GM is absent.
+  await ann.setViewport({ width: 390, height: 844 });
+  await until('phone layout', () => has(ann, '.table.phone'));
   await sleep(3000);
   if (await has(ann, '[data-act=files-toggle]')) { if ((await attr(ann, '[data-act=files-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=files-toggle]'); }
   await sleep(1500);
   await shot(ann, '11-phone');
-} catch (e) { console.log('STOPPED', e.message); }
+} catch (e) { console.log('STOPPED', e.message); process.exitCode = 1; }
 await browser.close();

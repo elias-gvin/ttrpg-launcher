@@ -23,7 +23,7 @@ The GM wants implementation and technical verification first. The GM will play a
 3. When a decision changes, retain the old wish ID, mark its replacement, link the dated rationale and update affected tests. Add an ID for new wishes. Record whose proposal it is. Avoid treating an agent recommendation as GM approval.
 4. For a build handoff, record the revision, affected IDs, changed behavior, checks actually run, remaining risks and next step. Keep product status separate from implementation evidence. Do not copy real credentials, session logs or private presets into these notes.
 
-**Example.** Q77 allowed the GM to read player files. F04 supersedes that permission. The old file picker still exists at the reviewed revision. A future implementation should follow F04 and include migration checks for existing data.
+**Example.** Q77 allowed the GM to read player files. F04 supersedes that permission. The old file picker exists at the reviewed revision. The local files pass below implements the new permission and tests the migration.
 
 **What has to work for a real game?** [The GM’s minimum](decisions.md#minimum-for-the-gms-games) includes conversation, chat, dice, music, showing visuals and recording the game through OBS. The goal is to make these work together with minimal intervention during play.
 
@@ -66,4 +66,14 @@ For future entries, record the date, speaker, choice, reason, tradeoff and any d
 - Q65. The new Music only link isolates music. Separate visual presets default to silent. Existing links retain their settings.
 - Q69. Failed log lines stay in the tab for retry. Closing a tab can still lose pending events. The GM is still the only archive writer.
 - E03–E05. [Project installation defaults](../app/DEPENDENCIES.md) and [repeatable browser checks](../app/test/isolated.mjs). Linux checks included 328 Vitest tests, a production build and isolated Chromium scenarios with simulated media and storage failures. No live OBS recording, field network test or mobile verification yet.
-- Next architectural work remains F01–F05 and T05–T09. Preserve access to existing GM-hosted files throughout migration. Do not equate transport retries with independent operation without the GM.
+- This pass was committed as `e00e38d`.
+
+## Local files and direct copies
+
+19 December 2026 · implementation after `e00e38d`, covering F01–F05 and the replacement of Q77. See [the operating guide](../app/README.md#files-and-notes-n11) and [the transfer protocol](../app/src/state/copies.ts).
+
+- Permanent players choose local storage on first opening Files. No installation, account, launch prompt or automatic replication. The GM’s own collection stays in the workspace. Older seat files are available for selective, read-only import while connected to the GM.
+- The sending browser keeps immutable copies until receipt or cancellation. The initial limits are 100 queued recipients per game and sender, 200 kB per note and 3.2 MB per picture or PDF. The receiver requests one part at a time. Clearing site data or changing devices can remove access to the queue and receipts.
+- Codex chose five local snapshots per Markdown filename with five minutes between routine snapshots. History stays with its original folder and filename. Restore makes a copy. Folder switches leave files where they are. These defaults are adjustable implementation choices.
+- Chromium checks use disposable OPFS storage, a local test admission harness and a real loopback WebRTC data channel. They cover a GM receiving a copy, legacy import, a sender reload, offline delivery, name collisions, acknowledged delivery after GM loss and version recovery. Real signalling, multiple machines, OS directory pickers and phones still need field tests.
+- Open risks include a crash between file write and receipt commit, external edits racing the final write and browser storage eviction. No automatic backup or independent first admission yet. Next architectural work separates the table from a running session and reconciles GM-issued access rules. Chat and dice still depend on the GM.

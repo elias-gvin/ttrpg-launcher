@@ -13,6 +13,7 @@
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
+import { NoteVersions } from './noteVersions';
 import { GM_FILES, sameName, validName, validPerson, type FileDisk, type FileEntry } from './files';
 
 export const APP_VERSION = '0.2.0';
@@ -517,6 +518,12 @@ export class Store {
   /** The files of one game as a FileDisk, for the session's FilesHost. */
   filesOf(gameId: string): FileDisk {
     return {
+      versions: async (p, name) => {
+        if (p !== GM_FILES) throw new Error('History belongs to the local owner.');
+        const dir = await this.filesDir(gameId, p, false);
+        if (!dir) throw new Error('Missing folder.');
+        return new NoteVersions(dir, name);
+      },
       list: (p) => this.listFiles(gameId, p),
       read: (p, n) => this.readFile(gameId, p, n),
       write: (p, n, b) => this.writeFile(gameId, p, n, b),

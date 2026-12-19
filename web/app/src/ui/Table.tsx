@@ -222,6 +222,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       alive = false;
       navigator.mediaDevices.removeEventListener('devicechange', refresh);
       onSession?.(null);
+      session.copies?.stop();
       void room.leave();
       stream.getTracks().forEach((t) => t.stop());
       rawMic.current?.stop();
@@ -493,13 +494,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     if (showing && !wasShowing.current) setFilesWide(false);
     wasShowing.current = showing;
   }, [showing]);
-  // A GM page that comes back first sends a list of people without this player, then lets
-  // them in again: for that moment the page is "waiting". The files stay as they are through
-  // it (the open note, its text and caret), showing "the GM is not reachable" meanwhile,
-  // rather than closing and opening again (the GM, 2026-12-19).
-  const hadFiles = useRef(false);
-  if (session.hasFiles) hadFiles.current = true;
-  const keepFiles = session.hasFiles || (hadFiles.current && phase === 'waiting');
+  const keepFiles = session.hasFiles;
   const filesOpen = panel === 'files' && keepFiles;
   const wideFiles = filesOpen && filesWide && !phone;
   // One element holds the files, moved between the middle and the side panel, so a size
@@ -519,6 +514,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // A note whose save failed: a red dot on the 📁 icon, seen even with the files closed (the GM: failures louder).
   const unsaved = unsavedOf(session);
   const filesTrouble = useSyncExternalStore(useCallback((fn: () => void) => unsaved.subscribe(fn), [unsaved]), () => unsaved.anyTroubled);
+
+  const [seenCopies, seen] = useState(0);
+  useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
+  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.historyWarning;
+  const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
+    : seenCopies < session.filesRevision ? 'New file received' : '');
+  const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 
   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
   const togglePanel = (name: PanelName) => {
@@ -578,8 +580,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         </button>
       )}
       {keepFiles && (
-        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} aria-label={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} onClick={() => togglePanel('files')}>
-          <FilesIcon />{filesTrouble && <span className="badge bad" data-files-trouble title="A note is NOT saved">!</span>}
+        <button className={'rail-btn' + (filesOpen ? ' on' : '')} data-act="files-toggle" aria-pressed={filesOpen} title={filesLabel} aria-label={filesLabel} onClick={() => togglePanel('files')}>
+          <FilesIcon />{filesHint && <span className={filesAlert ? 'badge bad' : 'badge'} data-files-trouble={filesAlert ? '1' : undefined} title={filesHint}>{filesAlert ? '!' : '↓'}</span>}
         </button>
       )}
       <span className="grow" />
@@ -622,7 +624,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {connected && phase === 'in' && !session.gmPresent && (
         // Says what goes on and what waits (the GM, 2026-12-19: what is happening must be obvious).
         <div className="banner" data-gm-away>
-          <b>⏸ The GM is not connected right now.</b> You still see and hear each other. Paused until the GM is back: chat, dice, files, music and the shared screen. Chat, dice, files and music come back by themselves when the GM returns, no reload needed; a shared screen comes back when the GM shares it again. New people can join then too.
+          <b>⏸ The GM is not connected right now.</b> You can still talk and see each other.{keepFiles && ' Your files work on this device.'} Chat, dice, music and new arrivals wait for the GM to return. The GM can then share their screen again.
         </div>
       )}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
