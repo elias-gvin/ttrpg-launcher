@@ -1183,6 +1183,21 @@ The GM: "just note all the stuff we discussed in the morning. Mb not everything 
 
 4. **The GM leaves, and the session in fact ends.** The GM: "When GM is leaving - player gets text: The GM is not connected right now. The call goes on; new people can join when the GM is back. and nothing works. So, Session factually ends. And GM should re-join and restart the session", and "I dunno how to handle this". Proposal, not decided: a GM drop pauses the session; the players keep the call; the things that need the GM's computer (files, saving, dice in the log, music) show one clear paused sign; the session resumes by itself when the GM is back, without Start session. The measured facts follow (to be filled by the measuring run below).
 
+#### Open question: a more decentralized table (2026-12-19 10:16)
+
+The GM, thinking aloud after the "GM leaves and nothing works" report: "I also thinking - should we take more decentralized approach? So the game could continue in some way even if Gm dropped. So the files are not uploaded to GM machine, but rather, every player has only local files. So that everyone writes the log and so on. I feel that this will make the system less fragile, but I not sure if I should take that approach - note that as well". Not decided, no code. His reason: less fragile; the game should not hang on one machine.
+
+For (Claude's notes): the call is already peer to peer; only the brain (who is let in, files, log, saving, the chat relay) sits on the GM's page, so moving more to each player removes the single point that stops everything. A player's own notes kept locally can never fail to save because the GM is away. A log written by everyone survives any one page closing.
+
+Against: it gives up earlier decisions he made for reasons (the GM sees players' files read-only and edits them through his file system; one game folder holds everything; player settings are saved on the GM's side so a player finds their things from another machine). Local-only files are lost with the browser's storage or a change of device. Several logs must be merged into one order, and rolls and private messages need care so nobody can alter their copy. Someone must still decide who may join, mute and remove. More moving parts, against his worry of 2026-12-17.
+
+Middle ways to weigh (Claude's, not decided):
+1. Keep the GM as the home of files and log, but every player's page keeps a local copy and a queue, so work goes on while the GM is away and syncs when he returns (pause, not end). Least change.
+2. Players' files local first, the GM's machine as a backup copy that also lets the GM read them.
+3. Full peer-to-peer state shared by everyone (a merge-friendly data structure). Most robust, most work, changes the architecture.
+
+To decide after the facts about what really breaks today when the GM leaves (point 4 of the morning notes).
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
