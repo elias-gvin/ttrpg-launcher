@@ -8,6 +8,7 @@ import { folderAccessSupported, Store, type OpenResult } from '../state/store';
 import { GameSettings } from './GameSettings';
 import { JoinScreen, type JoinResult } from './JoinScreen';
 import { Table } from './Table';
+import { claim, forgetLive, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
 
 /** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1, auto=1. */
 function flags() {
@@ -17,18 +18,9 @@ function flags() {
 
 type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean; board?: boolean };
 
-// A reload of the GM's page must not end the game (GM, 2026-12-17): this tab remembers
-// which session is running and since when, and goes back into it. It also remembers
-// whether that session writes its log (N3): absent, from before N3, means it does.
-const LIVE_KEY = 'table.gm.live';
-function rememberedLive(): { gameId: string; startedAt: number; view: 'settings' | 'table'; saveLog?: boolean; board?: boolean } | null {
-  try {
-    const v = JSON.parse(sessionStorage.getItem(LIVE_KEY) ?? 'null');
-    return v && typeof v.gameId === 'string' && typeof v.startedAt === 'number' ? v : null;
-  } catch {
-    return null;
-  }
-}
+// A reload of the GM's page must not end the game (GM, 2026-12-17), and since 2026-12-19
+// neither does closing it: the running session is remembered in the browser (gmLive.ts),
+// held by one tab at a time, and gone back into when the app is opened again.
 
 export function GmApp() {
   const f = useRef(flags()).current;
@@ -40,6 +32,9 @@ export function GmApp() {
   const [view, setView] = useState<'settings' | 'table'>('settings');
   const [live, setLive] = useState<Live | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  /** The running session is held by another tab of this browser, or was just taken over by one. */
+  const [blocked, setBlocked] = useState<'other' | 'taken' | null>(null);
+  const hold = useRef<Hold | null>(null);
   const gamesRef = useRef<Game[]>([]);
   gamesRef.current = games;
 
@@ -49,25 +44,56 @@ export function GmApp() {
     Store.restore(f.testStore).then(setOpened).catch((e: Error) => setError(e.message));
   }, [f.testStore]);
 
+  /** This tab now holds the session; if another tab takes it over, this one leaves the table (without ending it). */
+  const adopt = (h: Hold) => {
+    hold.current = h;
+    void h.lost.then(() => {
+      if (hold.current !== h) return;
+      hold.current = null;
+      setLive(null);
+      setSession(null);
+      setView('settings');
+      setBlocked('taken');
+    });
+  };
+
+  /** Go back into a remembered session, as after a reload. */
+  const resume = async (s: Store, was: LiveRecord, view: 'settings' | 'table') => {
+    // The chat so far comes back from the session's log. A session without a log
+    // (N3) starts again with an empty chat on this page: there is nothing to read.
+    const saveLog = was.saveLog !== false;
+    const history = saveLog ? chatFromLog(await s.readLog(was.gameId, logName(was.startedAt))) : [];
+    // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
+    setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog, board: was.board === true });
+    setCurrentId(was.gameId);
+    setView(view);
+  };
+
   useEffect(() => {
     if (!store) return;
     setLoaded(false);
     store.listGames().then(async (list) => {
       setGames(list);
-      const was = rememberedLive();
+      const was = readLive();
       if (was && list.some((g) => g.id === was.gameId)) {
-        // The chat so far comes back from the session's log. A session without a log
-        // (N3) starts again with an empty chat on this page: there is nothing to read.
-        const saveLog = was.saveLog !== false;
-        const history = saveLog ? chatFromLog(await store.readLog(was.gameId, logName(was.startedAt))) : [];
-        // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
-        setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog, board: was.board === true });
-        setCurrentId(was.gameId);
-        setView(was.view === 'table' ? 'table' : 'settings');
+        const h = hold.current ?? await claim();
+        if (h) {
+          if (!hold.current) adopt(h);
+          await resume(store, was, was.view === 'table' ? 'table' : 'settings');
+        } else setBlocked('other');
       }
       setLoaded(true);
     }).catch((e: Error) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
+
+  // The other tab ended its session (End session): nothing runs elsewhere any more.
+  useEffect(() => {
+    if (!blocked) return;
+    const onStorage = (e: StorageEvent) => { if (e.key === LIVE_KEY && e.newValue === null) setBlocked(null); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [blocked]);
 
   useEffect(() => {
     if (currentId) localStorage.setItem('table.gm.game', currentId);
@@ -129,10 +155,12 @@ export function GmApp() {
   const boardOn = useBoardOn(session);
 
   useEffect(() => {
-    if (!live || !session || session.startedAt === null) return;
-    try {
-      sessionStorage.setItem(LIVE_KEY, JSON.stringify({ gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn }));
-    } catch { /* the reload then simply starts fresh */ }
+    if (!live || !session || session.startedAt === null || !hold.current) return;
+    const record: LiveRecord = { gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn };
+    writeLive(record);
+    // A sign of life now and then, so a session left long ago is not picked up again (gmLive.STALE_MS).
+    const t = setInterval(() => { if (hold.current) writeLive(record); }, ALIVE_EVERY_MS);
+    return () => clearInterval(t);
   }, [live, session, view, boardOn]);
 
   // Game settings changed while the table is open: let the session re-check everyone.
@@ -187,6 +215,33 @@ export function GmApp() {
     );
   }
 
+  if (blocked) {
+    const take = async () => {
+      const h = await takeOver();
+      adopt(h);
+      setBlocked(null);
+      const was = readLive();
+      if (was && games.some((g) => g.id === was.gameId)) await resume(opened.store, was, 'table');
+    };
+    return blocked === 'other' ? (
+      <Gate
+        title="The table is open in another tab"
+        text="This session is running in another tab or window of this browser, and only one of them can be the GM. Go back to that tab, or take the session over here: the other tab then leaves the table, and the players see you again after a moment. The session goes on either way."
+        action="Take the session over here"
+        act="take-over"
+        onAction={() => void take()}
+      />
+    ) : (
+      <Gate
+        title="The table moved to another tab"
+        text="This session was taken over in another tab or window of this browser, so this tab left the table. The session goes on there."
+        action="Take it back here"
+        act="take-back"
+        onAction={() => void take()}
+      />
+    );
+  }
+
   const liveGame = live ? games.find((g) => g.id === live.gameId) ?? null : null;
   // The two-part switch at the table (GM, 2026-12-19 09:15: "I didn't mean remove the toggle").
   // On Game settings it does not come back to the workspace line: there "Go to the table" in the game's row is the way.
@@ -197,14 +252,22 @@ export function GmApp() {
     </div>
   );
 
-  const openTable = () => {
+  const openTable = async () => {
     if (!current) return;
-    if (!live) setLive({ gameId: current.id, joined: null });
+    if (!live) {
+      // A session can run in one tab only: Start session in a second tab offers to take that one over instead.
+      const h = hold.current ?? await claim(1);
+      if (!h) return setBlocked('other');
+      if (!hold.current) adopt(h);
+      setLive({ gameId: current.id, joined: null });
+    }
     setView('table');
   };
 
   const sessionOver = () => {
-    sessionStorage.removeItem(LIVE_KEY);
+    forgetLive();
+    hold.current?.release();
+    hold.current = null;
     setLive(null);
     setSession(null);
     setView('settings');
@@ -272,7 +335,7 @@ export function GmApp() {
             setOpened({ state: 'open', store: next });
             setCurrentId(null);
           }}
-          onOpenTable={openTable}
+          onOpenTable={() => void openTable()}
           onEndSession={() => {
             // Before the table has opened there is no session to end yet, only the wish to start one.
             if (session) void session.end();
@@ -294,6 +357,8 @@ function Gate(p: {
   title: string;
   text?: string;
   action?: string;
+  /** For automated checks: data-act of the action button. */
+  act?: string;
   onAction?: () => void;
   alt?: string;
   onAlt?: () => void;
@@ -305,7 +370,7 @@ function Gate(p: {
         <h1>{p.title}</h1>
         {p.text && <p className="dim">{p.text}</p>}
         {p.error && <div className="warn">{p.error}</div>}
-        {p.action && <button className="primary" onClick={p.onAction}>{p.action}</button>}
+        {p.action && <button className="primary" data-act={p.act} onClick={p.onAction}>{p.action}</button>}
         {p.alt && <button className="quiet" onClick={p.onAlt}>{p.alt}</button>}
       </div>
     </div>

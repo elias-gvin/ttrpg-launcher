@@ -512,6 +512,44 @@ try {
     if (after < before) throw new Error(`the timer went back from ${before} s to ${after} s`);
   });
 
+  await check('closing the GM page keeps the session: opened again, the GM is at the table by himself, same timer, nobody reloads', async () => {
+    const secs = async (p) => { const m = (await text(p, '.timer')).match(/(\d+):(\d\d):(\d\d)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : -1; };
+    const before = await secs(gm);
+    await ann.evaluate(() => { window.__notReloaded = true; });
+    await gm.close();
+    await until('Ann sees the GM is away', () => ann.evaluate(() => [...document.querySelectorAll('.banner')].some((b) => b.textContent.includes('GM'))), 15000);
+    const t0 = Date.now();
+    gm = await open('gm (opened again)', `${BASE}#store=test&fake=1&auto=1`, false);
+    await until('GM is at the table again without pressing anything', () => has(gm, '.table[data-status=connected]'), 60000);
+    const atTable = Date.now() - t0;
+    await until('GM sees Ann again', () => sees(gm, 'Ann'), 60000);
+    await until('Ann is in again and sees the GM', async () => (await phase(ann)) === 'in' && (await sees(ann, 'Master')), 60000);
+    const seen = Date.now() - t0;
+    if (!(await ann.evaluate(() => window.__notReloaded === true))) throw new Error("Ann's page was reloaded");
+    const after = await secs(gm);
+    if (after < before) throw new Error(`the timer went back from ${before} s to ${after} s`);
+    return `GM at the table ${atTable} ms, Ann sees him ${seen} ms after opening; timer ${before} s -> ${after} s`;
+  });
+
+  await check('a second GM tab says the session runs in another tab and takes it over only when asked; the session goes on', async () => {
+    const gm2 = await open('gm (second tab)', `${BASE}#store=test&fake=1&auto=1`, false);
+    let keep = false;
+    try {
+      await until('the second tab says where the session is', () => has(gm2, '[data-act=take-over]'), 15000);
+      if (await has(gm2, '.table')) throw new Error('the second tab opened the table as well');
+      if (!(await has(gm, '.table[data-status=connected]'))) throw new Error('the first tab left the table by itself');
+      await click(gm2, '[data-act=take-over]');
+      await until('the first tab says the table moved', () => has(gm, '[data-act=take-back]'), 10000);
+      await until('the second tab is at the table', () => has(gm2, '.table[data-status=connected]'), 60000);
+      await until('Ann sees the GM again', async () => (await phase(ann)) === 'in' && (await sees(ann, 'Master')), 60000);
+      await until('the second tab sees Ann', () => sees(gm2, 'Ann'), 60000);
+      if ((await left(ann)) === 'ended') throw new Error('the session ended for Ann');
+      keep = true;
+    } finally {
+      if (keep) { await gm.close(); gm = gm2; } else await gm2.close();
+    }
+  });
+
   await check('the GM removes a player from the session; their link stays out until the next session', async () => {
     await click(gm, '[data-act=go-table]').catch(() => undefined);
     const tile = await gm.evaluateHandle(() => [...document.querySelectorAll('.tile')].find((t) => t.querySelector('.nameplate')?.textContent.includes('Ann')));
@@ -533,6 +571,14 @@ try {
     await until('GM is back on Game settings', () => has(gm, '[data-section=players]'), 10000);
     if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed');
     return ms + ' ms';
+  });
+
+  await check('after End session, opening the GM page again shows Start session, not the old session', async () => {
+    await gm.close();
+    gm = await open('gm (after end)', `${BASE}#store=test&fake=1&auto=1`, false);
+    await until('Game settings with Start session', () => has(gm, '[data-act=start-session]'), 20000);
+    await sleep(1500);
+    if (await has(gm, '.table[data-status=connected]')) throw new Error('the ended session came back');
   });
 
   await check('End session in Game settings asks first, then ends the session for everyone', async () => {
@@ -602,6 +648,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 28;
+const TOTAL = 31;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
