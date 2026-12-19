@@ -46,6 +46,7 @@ interface IO {
   peers(): string[];
   streams(): Streams;
   saveData(): boolean;
+  congested?(): boolean;
   send(to: string, msg: CaptureBody): boolean;
   changed(): void;
 }
@@ -105,7 +106,7 @@ export class Capture {
   constructor(scope: string, readonly me: string, private host: string, private io: IO) {
     this.gm = me === host;
     this.store = new LocalData('recordings', scope);
-    this.transfers = new Transfers((to, block) => this.send(to, block));
+    this.transfers = new Transfers((to, block) => this.send(to, block), io.congested);
   }
   load() {
     return this.loaded ??= this.store.list().then(clips => {

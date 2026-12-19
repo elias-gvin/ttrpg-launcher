@@ -9,6 +9,7 @@ import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
+import { priority, type Priority } from '../rtc/bandwidth';
 import { isQuality, videoRequest, type VideoRequest, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
@@ -81,6 +82,7 @@ export interface RosterMsg extends Base {
   quality?: Exclude<Quality, 'auto'>;
   /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
   recCall?: true;
+  priority?: Priority;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
   /** This session writes no log (the GM's "Save full game log" was off when it started, N3). */
@@ -312,6 +314,7 @@ export function parse(data: unknown): Parsed {
       if (d.noLog !== true) delete d.noLog;
       if (d.logSpectators !== true) delete d.logSpectators;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+      if (priority(d.priority) === 'proportional') delete d.priority;
       if (d.recCall !== true) delete d.recCall;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;

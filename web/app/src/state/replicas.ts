@@ -32,6 +32,7 @@ interface IO {
   send(id: string, body: SyncBody): boolean;
   ready(): boolean;
   savingData(): boolean;
+  congested?(): boolean;
   list(): Promise<FileEntry[]>;
   read(name: string): Promise<Blob>;
   save(name: string, blob: Blob): Promise<string>;
@@ -77,7 +78,7 @@ export class Replicas {
     this.settings = prefs.key;
     this.flags = prefs.flags;
     this.bases = new LocalData('replica-bases', scope);
-    this.transfers = new Transfers((id, body) => this.active && io.send(id, body));
+    this.transfers = new Transfers((id, body) => this.active && io.send(id, body), io.congested);
   }
   private copies(owner: string) { return new LocalData<Replica>('replicas', JSON.stringify([this.scope, owner])); }
   private base(peer: string, file: Version) { return JSON.stringify([peer, file.name]); }

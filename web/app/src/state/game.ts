@@ -68,6 +68,7 @@ export interface Game {
    */
   bigAvatars?: boolean;
   /** Room video quality (N1): how much each camera sends to each viewer. Absent: auto. */
+  priority?: import('../rtc/bandwidth').Priority;
   quality?: Exclude<Quality, 'auto'>;
   /**
    * The picture recording links get (GM, 2026-12-18). Absent: the best every camera can

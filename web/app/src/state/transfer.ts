@@ -22,7 +22,7 @@ type Download = {
 export class Transfers {
   private sending = new Map<string, { token: string; blob: Blob; expires: number }>();
   private getting = new Map<string, Download>();
-  constructor(private send: (id: string, body: Block) => boolean) {}
+  constructor(private send: (id: string, body: Block) => boolean, private congested?: () => boolean) {}
 
   offer(peer: string, blob: Blob) {
     const token = crypto.randomUUID();
@@ -48,6 +48,7 @@ export class Transfers {
       const file = this.sending.get(peer);
       if (file?.token !== b.token || b.i * BLOCK >= file.blob.size || file.expires < Date.now()) return;
       file.expires = Date.now() + 60_000;
+      if (this.congested?.()) await new Promise(resolve => setTimeout(resolve, 750));
       const data = await blobToBase64(file.blob.slice(b.i * BLOCK, (b.i + 1) * BLOCK));
       if (this.sending.get(peer) === file) this.send(peer, { op: 'data', token: b.token, i: b.i, data });
       return;

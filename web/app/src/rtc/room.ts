@@ -1,3 +1,7 @@
+import { features } from '../config';
+import { loadPrefs } from '../state/prefs';
+import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
+import type { Cap } from './quality';
 // The only file that talks to the VDO.Ninja SDK.
 //
 // Why one place: the SDK is young and may change (PRD §5.1); a change is then fixed
@@ -105,6 +109,8 @@ export class Room {
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly onPageHide = () => this.sayBye();
   /** Room video quality, as the GM set it (N1). */
+  priority: Priority = 'proportional';
+  readonly budget = features.adaptiveBitrate ? new UploadBudget(upload(loadPrefs().uploadKbps)) : null;
   private quality: Quality = 'auto';
   /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
   private recorders: ReadonlySet<string> = new Set();
@@ -248,6 +254,19 @@ export class Room {
    * this page sends to it. That ID is the one Peer.uuid holds, also on the screen-share
    * SDK object, because the other page views both with the same SDK object of its own.
    */
+  connections() {
+    const list: { pc: RTCPeerConnection; out: boolean; uuid: string; source: string }[] = [];
+    for (const [source, sdk] of [['camera',this.sdk],['screen',this.screenSdk],['music',this.musicSdk]] as const) {
+      for (const [uuid, conn] of sdk?.connections ?? []) {
+        for (const side of ['publisher','viewer'] as const) {
+          const pc = (conn[side] as Publisher | undefined)?.pc;
+          if (pc && pc.connectionState !== 'closed' && pc.connectionState !== 'failed') list.push({pc,uuid,source,out:side === 'publisher'});
+        }
+      }
+    }
+    return list;
+  }
+
   private applyCaps(): void {
     const recUuids = new Set<string>();
     const requests = new Map<string, VideoRequest>();
@@ -264,8 +283,18 @@ export class Room {
       if (uuid) bigUuids.add(uuid);
     }
     try {
-      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids, bigUuids, requests);
-      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids, new Set(), requests);
+      const plans: Plan[] = [];
+      if (this.sdk && !this.opts.watch) videoPlans(plans, this.sdk, 'camera', this.quality, recUuids, bigUuids, requests);
+      if (this.screenSdk) videoPlans(plans, this.screenSdk, 'screen', this.quality, recUuids, new Set(), requests);
+      if (this.budget && plans.length) {
+        const obs = new Set([...this.allRecorders].map(id => this.peers.get(id)?.uuid));
+        const audio = this.connections().filter(c => c.out && c.pc.getSenders().some(s => s.track?.kind === 'audio'));
+        const reserve = 100 + audio.reduce((sum,c) => sum + (c.source === 'music' ? 160 : 80),0);
+        const available = Math.max(0, this.budget.current - reserve);
+        const rates = allocate(plans.map(p => ({kbps:p.cap.kbps, recording:obs.has(p.uuid)})), available, this.priority);
+        plans.forEach((p,i) => { p.cap = { ...p.cap, kbps: Math.max(1, rates[i]), keepSize: rates[i] >= 800 ? p.cap.keepSize : undefined }; });
+      }
+      for (const plan of plans) configureSender(plan);
     } catch {
       // The SDK's insides changed shape: the call goes on uncapped rather than stopping the pings.
     }
@@ -542,6 +571,7 @@ export class Room {
       }
     }
     if (changed) this.onChange();
+    if (this.budget) void this.budget.observe(this.connections().filter(c => c.out).map(c => c.pc));
     this.tellBig();
     this.applyCaps();
     this.onTick();
@@ -850,7 +880,8 @@ interface Publisher { pc?: RTCPeerConnection }
 /** The degradation preference last asked of each sender (see capSenders). */
 const triedPref = new WeakMap<RTCRtpSender, RTCDegradationPreference>();
 
-function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>, requests: ReadonlyMap<string, VideoRequest>): void {
+interface Plan { uuid: string; sender: RTCRtpSender; kind: 'camera' | 'screen'; cap: Cap }
+function videoPlans(plans: Plan[], sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>, requests: ReadonlyMap<string, VideoRequest>): void {
   const out: { uuid: string; pc: RTCPeerConnection }[] = [];
   for (const [uuid, conn] of sdk.connections ?? []) {
     const pc = (conn.publisher as Publisher | undefined)?.pc;
@@ -861,27 +892,29 @@ function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUu
     c.pc.getSenders().some(sender => sender.track?.kind === 'video' && sender.track.readyState !== 'ended')).length;
   for (const { uuid, pc } of out) {
     const cap = limitCap(capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid)), kind, requests.get(uuid));
-    // For a camera only: the screen's sharpness comes from its content hint ("detail").
-    const pref: RTCDegradationPreference | undefined = kind === 'camera' ? (cap.keepSize ? 'maintain-resolution' : 'balanced') : undefined;
     for (const sender of pc.getSenders()) {
-      if (sender.track?.kind !== 'video') continue;
-      const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: RTCDegradationPreference };
-      const enc = params.encodings?.[0];
-      // No encodings yet: the connection is still being set up; the next tick gets it.
-      if (!enc) continue;
-      const bps = cap.kbps * 1000;
-      // A browser that does not know the preference never reads it back (Firefox, at the time
-      // of writing): asked once per sender and value, not again every tick.
-      const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref || triedPref.get(sender) === pref;
-      if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) continue;
-      enc.maxBitrate = bps;
-      enc.maxFramerate = cap.fps;
-      if (pref && (params.degradationPreference ?? 'balanced') !== pref) {
-        params.degradationPreference = pref;
-        triedPref.set(sender, pref);
-      }
-      // Fails while the SDK changes the same sender; the next tick tries again.
-      void sender.setParameters(params).catch(() => undefined);
+      if (sender.track?.kind === 'video' && sender.track.readyState !== 'ended') plans.push({uuid, sender, kind, cap});
     }
   }
+}
+
+function configureSender({sender, kind, cap}: Plan) {
+  const pref: RTCDegradationPreference | undefined = kind === 'camera' ? (cap.keepSize ? 'maintain-resolution' : 'balanced') : undefined;
+  const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: RTCDegradationPreference };
+  const enc = params.encodings?.[0];
+  // No encodings yet: the connection is still being set up; the next tick gets it.
+  if (!enc) return;
+  const bps = cap.kbps * 1000;
+  // A browser that does not know the preference never reads it back (Firefox, at the time
+  // of writing): asked once per sender and value, not again every tick.
+  const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref || triedPref.get(sender) === pref;
+  if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) return;
+  enc.maxBitrate = bps;
+  enc.maxFramerate = cap.fps;
+  if (pref && (params.degradationPreference ?? 'balanced') !== pref) {
+    params.degradationPreference = pref;
+    triedPref.set(sender, pref);
+  }
+  // Fails while the SDK changes the same sender; the next tick tries again.
+  void sender.setParameters(params).catch(() => undefined);
 }

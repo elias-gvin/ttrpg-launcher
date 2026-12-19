@@ -5,6 +5,7 @@
 
 export interface Prefs {
   cameraHeight?: 360 | 720 | 1080;
+  uploadKbps?: number;
   sendLimit?: 'low' | 'balanced' | 'high';
   receiveLimit?: 'low' | 'balanced' | 'high';
   clipRate?: 500 | 950 | 2000;

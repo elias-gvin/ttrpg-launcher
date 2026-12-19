@@ -4,6 +4,7 @@
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
+import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
@@ -225,6 +226,7 @@ export class Session {
           .filter(id => this.connected(id) && this.seatConnection(id)),
         streams: () => ({ personal: this.room.outgoing, screen: this.room.localScreen, music: this.room.localMusic }),
         saveData: () => this.saveData,
+        congested: () => this.room.budget?.reduced ?? false,
         send: (id, body) => {
           const uuid = this.seatConnection(id);
           return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 &&
@@ -238,6 +240,7 @@ export class Session {
       if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), mobile, {
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
+        congested: () => this.room.budget?.reduced ?? false,
         peers: () => this.copyRecipients().filter(p => p.online).map(p => p.id),
         list: () => this.fileList(),
         read: async name => (await this.fileRead(name)).blob,
@@ -1969,7 +1972,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
+    if (changed || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || priority(game.priority) !== this.room.priority || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -2032,6 +2035,7 @@ export class Session {
     this.customTheme = custom;
     this.bigAvatars = big;
     this.quality = quality ?? 'auto';
+    this.room.priority = priority(this.opts.gm.game()?.priority);
     this.recCall = this.opts.gm.game()?.recQuality === 'call';
     this.applyCaps();
     const roster = make<RosterMsg>(this.opts.id, {
@@ -2043,6 +2047,7 @@ export class Session {
       ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
+      ...(features.adaptiveBitrate && { priority: this.room.priority }),
       ...(this.recCall ? { recCall: true as const } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
       ...(this.saveLog ? {} : { noLog: true as const }),
@@ -2337,6 +2342,7 @@ export class Session {
       this.customTheme = msg.custom;
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
+      this.room.priority = priority(msg.priority);
       this.recCall = msg.recCall === true;
       this.showPrivate = !!msg.showPrivate;
       this.noLog = !!msg.noLog;

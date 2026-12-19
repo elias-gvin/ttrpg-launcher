@@ -1,0 +1,54 @@
+export type Priority = 'call' | 'recording' | 'proportional';
+export const priority = (p: unknown): Priority => p === 'call' || p === 'recording' ? p : 'proportional';
+export const upload = (v: unknown) => v === 1000 || v === 2500 || v === 10000 ? v : 5000;
+
+interface Demand { kbps: number; recording: boolean }
+
+/** Divide the available video budget after reserving audio. Prefer one group
+ * with a 3:1 weight. Redistribute unused capacity once a group is satisfied. */
+export function allocate(demand: Demand[], budget: number, policy: Priority): number[] {
+  const sums = [0, 0];
+  for (const d of demand) sums[Number(d.recording)] += d.kbps;
+  const [call, obs] = sums;
+  if (budget >= call + obs) return demand.map(d => d.kbps);
+  const a = call * (policy === 'call' ? 3 : 1);
+  const b = obs * (policy === 'recording' ? 3 : 1);
+  const first = Math.max(budget - obs, Math.min(call, budget * a / (a + b)));
+  return demand.map(d => Math.floor(d.kbps * (d.recording ? (budget - first) / obs : first / call)));
+}
+
+/** Back off after two bad samples, recover slowly after three good samples.
+ * These are operating limits. They do not measure the speed of the uplink. */
+export class UploadBudget {
+  private bad = 0;
+  private good = 0;
+  private sampling = false;
+  current: number;
+  constructor(readonly limit: number) { this.current = limit; }
+  get reduced() { return this.current < this.limit; }
+  sample(strained: boolean) {
+    this.bad = strained ? this.bad + 1 : 0;
+    this.good = strained ? 0 : this.good + 1;
+    if (this.bad >= 2) {
+      this.current = Math.max(300, Math.floor(this.current * 0.75));
+      this.bad = 0;
+    } else if (this.good >= 3) {
+      this.current = Math.min(this.limit, this.current + Math.ceil(this.limit / 20));
+      this.good = 0;
+    }
+  }
+  async observe(pcs: RTCPeerConnection[]) {
+    if (this.sampling || !pcs.length) return;
+    this.sampling = true;
+    try {
+      const results = await Promise.allSettled(pcs.map(async pc => {
+        let strained = false;
+        (await pc.getStats()).forEach(s => {
+          if (s.type === 'remote-inbound-rtp' && (s.fractionLost > 0.05 || s.roundTripTime > 0.45)) strained = true;
+        });
+        return strained;
+      }));
+      if (results.some(r => r.status === 'fulfilled')) this.sample(results.some(r => r.status === 'fulfilled' && r.value));
+    } finally { this.sampling = false; }
+  }
+}

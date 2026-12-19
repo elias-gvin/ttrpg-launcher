@@ -7,6 +7,8 @@
 // picture, microphone, camera, sound, layout and theme use the same components as the
 // settings panel at the table (ui/Pickers.tsx), so the two look and behave alike.
 
+import { features } from '../config';
+import { priority } from '../rtc/bandwidth';
 import { MediaSettings, ActiveRecordings } from './MediaSettings';
 import { SyncOptions } from './FileSharing';
 import { useEffect, useRef, useState } from 'react';
@@ -962,6 +964,12 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
         </div>
       </div>
       <div className="faint small">{QUALITY_WHAT[q]} The shared screen always stays sharper than a camera.</div>
+      {features.adaptiveBitrate && <label>When upload is limited
+        <select value={priority(p.game.priority)} disabled={p.readOnly} onChange={e => void p.onSave({...p.game,priority:priority(e.target.value)})}>
+          <option value="proportional">Reduce all video proportionally</option>
+          <option value="call">Favor the call</option><option value="recording">Favor OBS</option>
+        </select>
+      </label>}
       <div className="faint small" data-quality-big>{bigWhat(q)}</div>
     </section>
   );

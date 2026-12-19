@@ -21,6 +21,11 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
           <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
         </select>
       </label>)}
+    {!watch && features.adaptiveBitrate && <label>Shared upload budget on next join
+      <select value={prefs.uploadKbps ?? 5000} onChange={e => save({uploadKbps:Number(e.target.value)})}>
+        {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
+      </select>
+    </label>}
     <small>Camera changes apply when reopened. Connection limits apply next join. Save data still takes priority.</small>
     {!watch && features.distributedRecording && <>
       <label>Local video per source
