@@ -1,0 +1,571 @@
+From d7e6b1170d07af0df09aa483e24863b9db9a7df6 Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 02:14:54 +0000
+Subject: [PATCH 2/4] Phone layout for players, first pass (N13)
+
+On players' and spectators' pages under 700 px wide or 480 px high (never the
+GM's page): panels cover the screen with a close button, the rail moves into
+the bottom bar, the bottom bar shows icons only, the faces fill the screen in
+one or two columns (phonePlan/fillGrid in layout.ts), and a share or the board
+sits on top (at the left when sideways). Also: the stage measures again when it
+switches between placed tiles and the flex layout; N12's labels no longer use
+the settings page's "label" class. Browser check added to test/share.mjs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md             | 10 ++++-
+ web/app/src/styles.css        | 54 +++++++++++++++++++++++++
+ web/app/src/ui/Music.tsx      |  6 +--
+ web/app/src/ui/Stage.tsx      | 17 +++++---
+ web/app/src/ui/Table.tsx      | 74 +++++++++++++++++++++++++----------
+ web/app/src/ui/layout.test.ts | 48 ++++++++++++++++++++++-
+ web/app/src/ui/layout.ts      | 53 +++++++++++++++++++++++++
+ web/app/test/share.mjs        | 45 +++++++++++++++++++++
+ web/docs/DEV-PLAN.md          |  2 +
+ 9 files changed, 278 insertions(+), 31 deletions(-)
+
+diff --git a/web/app/README.md b/web/app/README.md
+index f407ea4..358435c 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -317,6 +317,14 @@ except from a tab, which plays itself. ☕ Away silences the music for the perso
+ GM away sends silence until back. Title, cover and play/pause come later with an optional
+ helper on the GM's machine (MPRIS over a localhost WebSocket).
+ 
++## On a phone (N13)
++
++Players' and spectators' pages switch to a phone layout under 700 px wide or 480 px high
++(`PHONE_QUERY` in `src/ui/Table.tsx`, class `.table.phone`; never the GM's page): panels
++cover the screen with a ✕, the rail moves into the bottom bar, the bottom bar shows icons
++only, the faces fill the screen in one or two columns (`phonePlan` in `src/ui/layout.ts`),
++and a share or the board sits on top of them (at the left when the phone is sideways).
++
+ ## Checks
+ 
+     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
+@@ -324,7 +332,7 @@ helper on the GM's machine (MPRIS over a localhost WebSocket).
+     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
+     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
+     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
+-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
++    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board; N13: phone layout
+     node test/files.mjs                    # N11: files and notes
+     node test/music.mjs                    # N12: music from an input or a tab, the music bar
+ 
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 8bba131..e091736 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -492,5 +492,59 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .music-bar input[type=range] { width: 96px; padding: 0; accent-color: var(--accent); }
+ .music-bar .music-level { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0; color: var(--dim); }
+ .music-bar .sep { width: 1px; align-self: stretch; background: var(--line); }
++.music-bar .music-mute { white-space: nowrap; }
+ .music-bar .music-mute.on { color: var(--bad); }
+ .music-bar .danger { color: var(--bad); }
++
++/* N13: the phone layout, on players' and spectators' pages only (`.table.phone`, set from
++   Table.tsx when "(max-width: 700px), (max-height: 480px)" matches; never on the GM's page).
++   The panels cover the table with a ✕ to go back, the rail moves into the bottom bar, the
++   bottom bar shows icons only, and the faces fill the screen (phonePlan in layout.ts). */
++.leave .icon { display: none; }
++.panel-close { display: none; }
++.table.phone .topbar { height: 44px; gap: 8px; padding: 0 8px; }
++.table.phone .topbar .game { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
++.table.phone .banner { margin: 0 6px 6px; padding: 6px 10px; font-size: 13px; }
++.table.phone .stage-inner { inset: 0 6px; }
++.table.phone .stage-inner.phone.top { flex-direction: column; }
++.table.phone .stage-inner.phone.side { flex-direction: row; }
++.table.phone .middle > aside.chat {
++  position: fixed; inset: 0; z-index: 30; width: auto !important; max-width: none;
++  border: 0; border-radius: 0;
++  padding-bottom: env(safe-area-inset-bottom);
++}
++.table.phone .middle > aside.chat .chat-resize { display: none; }
++/* Room for the ✕ at the right of every panel's head. */
++.table.phone .middle > aside.chat .chat-head { padding-right: 56px; min-height: 48px; align-items: center; flex-wrap: wrap; }
++.table.phone .panel-close {
++  display: block; position: fixed; top: 6px; right: 8px; z-index: 31;
++  width: 40px; height: 40px; padding: 0; border-radius: 8px; font-size: 18px;
++}
++.table.phone .bottombar { height: 56px; gap: 6px; padding: 0 6px; padding-bottom: env(safe-area-inset-bottom); justify-content: center; }
++.table.phone .bottombar .wide-only { display: none; }
++.table.phone .bottombar .side { flex: 0 0 auto; }
++.table.phone .bottombar .side.right { display: none; }
++.table.phone .bottombar .side:empty { display: none; }
++.table.phone .split-main { padding: 9px 10px; }
++.table.phone .split-arrow { padding: 9px 6px; }
++.table.phone .away-btn { padding: 9px 10px; }
++.table.phone .leave { padding: 9px 10px; }
++.table.phone .leave .icon { display: inline; }
++.table.phone .spectator { padding: 6px 8px; }
++/* The rail, laid flat in the bottom bar. */
++.table.phone .bottombar .rail { width: auto; flex-direction: row; gap: 2px; padding: 0; border: 0; }
++.table.phone .bottombar .rail .grow { display: none; }
++.table.phone .bottombar .rail-btn { width: 38px; height: 40px; }
++.table.phone .bottombar .rail-btn.on { box-shadow: inset 0 -2px 0 var(--accent); }
++/* Menus that open upwards stay on the screen. */
++.table.phone .popover.up { max-width: calc(100vw - 12px); }
++.table.phone .popover .item { white-space: normal; }
++/* The music bar: the note only, its slider shorter. */
++.table.phone .music-bar { gap: 6px; padding: 2px 6px; }
++.table.phone .topbar .wide-only { display: none; }
++.table.phone .topbar > span { white-space: nowrap; }
++.table.phone .music-bar input[type=range] { width: 70px; }
++/* Tiles have no hover on a touch screen: their ⋯ menu stays visible. */
++@media (hover: none) { .table.phone .tile-menu { opacity: 1; } }
++/* The join screen on a phone: less padding around its card. */
++@media (max-width: 480px) { .center { padding: 8px; } .card { padding: 20px 16px; } }
+diff --git a/web/app/src/ui/Music.tsx b/web/app/src/ui/Music.tsx
+index 9a668ba..3fdf5b2 100644
+--- a/web/app/src/ui/Music.tsx
++++ b/web/app/src/ui/Music.tsx
+@@ -123,7 +123,7 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
+         aria-expanded={p.open}
+         title="Music for everyone: from a sound device or a browser tab"
+         onClick={p.onOpen}
+-      >🎵<span className="label"> {on ? 'Music' : 'Music…'} ▾</span></button>
++      >🎵<span className="wide-only"> {on ? 'Music' : 'Music…'} ▾</span></button>
+       {p.open && (
+         <div className="popover up music-menu" data-menu="music" role="menu">
+           <span className="small dim menu-head">Music source</span>
+@@ -193,7 +193,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean;
+   const fromTab = session.isGm && session.musicSource === 'tab';
+   return (
+     <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
+-      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="label"> Music</span></span>
++      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="wide-only"> Music</span></span>
+       {fromTab ? (
+         <span className="small dim" data-music-from-tab>from a tab · you hear the tab itself</span>
+       ) : (
+@@ -223,7 +223,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean;
+               setMuted(!muted);
+               savePrefs({ musicMuted: !muted });
+             }}
+-          >{muted ? '🔇 Unmute' : 'Mute for me'}</button>
++          >{muted ? '🔇' : '🔈'}<span className="wide-only">{muted ? ' Unmute' : ' Mute for me'}</span></button>
+           {stream && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
+         </>
+       )}
+diff --git a/web/app/src/ui/Stage.tsx b/web/app/src/ui/Stage.tsx
+index 7081da0..0abe53d 100644
+--- a/web/app/src/ui/Stage.tsx
++++ b/web/app/src/ui/Stage.tsx
+@@ -4,7 +4,7 @@
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+ import { createPortal } from 'react-dom';
+ import { canPickSpeakers } from '../rtc/media';
+-import { FILL, place, plan, type LayoutPref } from './layout';
++import { FILL, phonePlan, place, plan, type LayoutPref } from './layout';
+ 
+ interface Props {
+   /** The shared screen, if any. */
+@@ -27,9 +27,11 @@ interface Props {
+    * fills the space the faces leave, since it has no picture size of its own.
+    */
+   board?: ReactNode;
++  /** A player's page on a phone (N13): the faces fill the screen, a share sits on top of them. */
++  phone?: boolean;
+ }
+ 
+-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board }: Props) {
++export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone }: Props) {
+   const box = useRef<HTMLElement>(null);
+   const [size, setSize] = useState({ w: 0, h: 0 });
+   const [aspect, setAspect] = useState(16 / 9);
+@@ -42,7 +44,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+     const ro = new ResizeObserver(measure);
+     ro.observe(el);
+     return () => ro.disconnect();
+-  }, []);
++    // The measured element is another one when the page switches between placed tiles
++    // ("Speaker big") and the flex layout, e.g. a phone turned to the phone layout (N13).
++  }, [layout === 'speaker' && !phone]);
+ 
+   // "Speaker big" animates tiles that move, but not on the first render, when every size
+   // is still 0 and they would fly in from the corner. Once the real places are in the DOM,
+@@ -71,13 +75,14 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+   const boardHere = !share && board ? createPortal(board, boardHome) : null;
+ 
+   const shown = !!share || !!board;
+-  const p = plan(layout, shown, tiles.length, size.w, size.h, share ? aspect : board ? FILL : 16 / 9);
++  const shareAspect = share ? aspect : board ? FILL : 16 / 9;
++  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect) : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
+   /** The middle: the shared screen, or the place of the board. */
+   const middle = (style?: CSSProperties, tile?: boolean) => share
+     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
+     : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style} ref={holdBoard} />;
+ 
+-  if (layout === 'speaker') {
++  if (layout === 'speaker' && !phone) {
+     // Every tile is placed by hand in one parent, so a tile that moves between the strip and
+     // the big place stays the same element: its video and sound go on without a break.
+     const bigTile = p.speaker ? (tiles.find((t) => t.key === bigKey) ?? tiles[0]) : undefined;
+@@ -112,7 +117,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+ 
+   return (
+     <main className="stage-area">
+-      <section className={'stage-inner ' + p.mode} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
++      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+         {big && middle({ width: p.share!.w, height: p.share!.h })}
+         <div className="faces" style={facesStyle}>
+           {shown && !big && middle(undefined, true)}
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index d56b3a1..16f00b4 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -53,6 +53,25 @@ function savedPanel(): PanelName | null {
+   return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
+ }
+ 
++/**
++ * A narrow screen (N13): a phone upright (under about 700 px wide) or sideways (under 480 px
++ * high). Players' pages then use the phone layout; the GM's page never does (it needs a
++ * desktop browser for the game folder anyway).
++ */
++export const PHONE_QUERY = '(max-width: 700px), (max-height: 480px)';
++function useNarrow(): boolean {
++  const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches);
++  useEffect(() => {
++    if (typeof matchMedia !== 'function') return;
++    const mq = matchMedia(PHONE_QUERY);
++    const on = () => setNarrow(mq.matches);
++    on();
++    mq.addEventListener('change', on);
++    return () => mq.removeEventListener('change', on);
++  }, []);
++  return narrow;
++}
++
+ /** Re-render whenever the session reports a change. */
+ export function useSession(session: Session | null): number {
+   const store = useMemo(() => {
+@@ -86,7 +105,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null>(null);
+   const [copied, setCopied] = useState(false);
+   const [, bump] = useState(0);
+-  const [panel, setPanel] = useState<PanelName | null>(savedPanel);
++  // On a phone a panel covers the whole table (N13), so a player there starts at the table.
++  const [panel, setPanel] = useState<PanelName | null>(() => (!gm && typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches ? null : savedPanel()));
+   const [chatSeen, setChatSeen] = useState(0);
+   const [speakerId, setSpeakerId] = useState(joined.speakerId);
+   const [layout, setLayout] = useState<LayoutPref>(() => loadPrefs().layout ?? 'auto');
+@@ -94,6 +114,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   const [scale, setScale] = useState(() => clampScale(loadPrefs().scale ?? 1));
+   const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
+   const [gate, setGate] = useState(() => loadPrefs().gate);
++  const phone = useNarrow() && !gm;
+   const stream = joined.stream;
+   // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
+   // `beforeAway` is what "I'm back" gives back.
+@@ -427,6 +448,22 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   const gmMusic = useGmMusic(session, away, link.fake);
+   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
+ 
++  // The icon rail: beside the panels on a wide screen, in the bottom bar on a phone (N13).
++  const rail = (
++    <nav className="rail">
++      {hasChat && (
++        <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
++          💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
++        </button>
++      )}
++      {session.hasFiles && (
++        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
++      )}
++      <span className="grow" />
++      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
++    </nav>
++  );
++
+   let hint: string | null = null;
+   if (room.status === 'connecting' && !error) hint = 'Connecting…';
+   else if (connected && phase === 'waiting') {
+@@ -434,10 +471,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
+ 
+   return (
+-    <div className="table" data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
++    <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
+       <header className="topbar">
+         <span className="game">{link.game ?? 'Table'}</span>
+-        {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
++        {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></span>}
+         {(session.isGm || phase === 'in') && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
+         <span className="grow" />
+         {topSlot}
+@@ -497,6 +534,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+         shareMuted={session.isGm || away}
+         speakerId={speakerId}
+         layout={layout}
++        phone={phone}
+         big={bigId}
+         hint={hint && <div className="hint">{hint}</div>}
+         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
+@@ -527,6 +565,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+         ]}
+       />
+       </div>
++      {/* On a phone a panel covers the table (N13); this closes it again. */}
++      {phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || session.hasFiles) && (
++        <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table" onClick={() => togglePanel(panel)}>✕</button>
++      )}
+       {chatOpen && <Chat session={session} me={id} watch={watch} />}
+       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
+       {panel === 'files' && session.hasFiles && <Files session={session} />}
+@@ -564,27 +606,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
+         />
+       )}
+-      <nav className="rail">
+-        {hasChat && (
+-          <button className={'rail-btn' + (chatOpen ? ' on' : '')} data-act="chat-toggle" aria-pressed={chatOpen} title={chatOpen ? 'Hide the chat' : 'Show the chat'} onClick={() => togglePanel('chat')}>
+-            💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
+-          </button>
+-        )}
+-        {session.hasFiles && (
+-          <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
+-        )}
+-        <span className="grow" />
+-        <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+-      </nav>
++      {!phone && rail}
+       </div>
+ 
+       <footer className="bottombar">
+         <span className="side">
+-          {watch && <span className="spectator" title="You came in through a spectator link">👁 Spectator · you see and hear the table; nobody sees or hears you</span>}
++          {watch && <span className="spectator" title="You came in through a spectator link: you see and hear the table; nobody sees or hears you">👁<span className="wide-only"> Spectator · you see and hear the table; nobody sees or hears you</span></span>}
+         </span>
+         {!watch && (
+           <DeviceButton
+-            label={hasMic ? (micOn ? '🎤 Mic' : '🎤 Mic off') : '🎤 No mic'}
++            label={<>🎤<span className="wide-only"> {hasMic ? (micOn ? 'Mic' : 'Mic off') : 'No mic'}</span></>}
+             on={micOn && hasMic}
+             disabled={!hasMic || away}
+             onToggle={() => toggle('mic')}
+@@ -598,7 +629,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+         )}
+         {!watch && (
+           <DeviceButton
+-            label={hasCam ? (camOn ? '📷 Camera' : '📷 Camera off') : '📷 No camera'}
++            label={<>📷<span className="wide-only"> {hasCam ? (camOn ? 'Camera' : 'Camera off') : 'No camera'}</span></>}
+             on={camOn && hasCam}
+             disabled={!hasCam || away}
+             onToggle={() => toggle('cam')}
+@@ -674,7 +705,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+             )}
+           </div>
+         ) : (
+-          <button className="leave" onClick={leave}>Leave</button>
++          <>
++            {phone && rail}
++            <button className="leave" title="Leave the table" aria-label="Leave" onClick={leave}><span className="icon" aria-hidden>🚪</span><span className="wide-only">Leave</span></button>
++          </>
+         )}
+         <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
+       </footer>
+@@ -705,7 +739,7 @@ function Timer({ since }: { since: number }) {
+ }
+ 
+ function DeviceButton(p: {
+-  label: string;
++  label: ReactNode;
+   on: boolean;
+   disabled: boolean;
+   onToggle: () => void;
+diff --git a/web/app/src/ui/layout.test.ts b/web/app/src/ui/layout.test.ts
+index 5ba9ffd..5601a34 100644
+--- a/web/app/src/ui/layout.test.ts
++++ b/web/app/src/ui/layout.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { fitGrid, GAP, place, plan, type Rect } from './layout';
++import { FILL, fillGrid, fitGrid, GAP, phonePlan, place, plan, type Rect } from './layout';
+ 
+ const fits = (n: number, W: number, H: number) => {
+   const f = fitGrid(n, W, H);
+@@ -117,3 +117,49 @@ describe('"Speaker big" (N6)', () => {
+     expect(g.tiles[0]).toEqual({ x: 0, y: 75, w: 800, h: 450 });
+   });
+ });
++
++describe('the phone layout (N13)', () => {
++  const inside = (f: { cols: number; rows: number; w: number; h: number }, n: number, W: number, H: number) => {
++    expect(f.cols * f.rows).toBeGreaterThanOrEqual(n);
++    expect(f.cols * f.w + GAP * (f.cols - 1)).toBeLessThanOrEqual(W);
++    expect(f.rows * f.h + GAP * (f.rows - 1)).toBeLessThanOrEqual(H);
++  };
++  it('fills an upright phone with one or two columns, and a sideways one with one or two rows', () => {
++    for (let n = 1; n <= 8; n++) {
++      const up = fillGrid(n, 378, 740);
++      inside(up, n, 378, 740);
++      expect(up.cols).toBeLessThanOrEqual(2);
++      const side = fillGrid(n, 830, 290);
++      inside(side, n, 830, 290);
++      expect(side.rows).toBeLessThanOrEqual(2);
++    }
++    // Three people upright: one column; four or five: two.
++    expect(fillGrid(3, 378, 740).cols).toBe(1);
++    expect(fillGrid(4, 378, 740).cols).toBe(2);
++    expect(fillGrid(5, 378, 740).cols).toBe(2);
++    // The tiles use the whole height (not 16:9).
++    const f = fillGrid(2, 378, 740);
++    expect(f.rows * f.h + GAP * (f.rows - 1)).toBeGreaterThan(730);
++  });
++  it('puts a share on top when upright, at the left when sideways, and the faces in what is left', () => {
++    const up = phonePlan(true, 4, 378, 740, 16 / 9);
++    expect(up.mode).toBe('top');
++    expect(up.share!.w).toBe(378);
++    expect(up.share!.h + GAP + up.faces.h).toBeLessThanOrEqual(740);
++    inside(up.tile, 4, up.faces.w, up.faces.h);
++    // The board (no size of its own) takes just over half the height.
++    const board = phonePlan(true, 4, 378, 740, FILL);
++    expect(board.share!.h).toBe(Math.floor(740 * 0.55));
++    const side = phonePlan(true, 4, 830, 290, 16 / 9);
++    expect(side.mode).toBe('side');
++    expect(side.faces.w + GAP + side.share!.w).toBeLessThanOrEqual(830);
++    inside(side.tile, 4, side.faces.w, side.faces.h);
++    expect(phonePlan(false, 3, 378, 740).mode).toBe('grid');
++    expect(phonePlan(true, 0, 378, 740).share!.w).toBe(378);
++  });
++  it('survives an empty stage', () => {
++    expect(fillGrid(0, 300, 300).w).toBe(0);
++    expect(fillGrid(3, 0, 0).w).toBe(0);
++    expect(phonePlan(true, 3, 0, 0).tile.w).toBe(0);
++  });
++});
+diff --git a/web/app/src/ui/layout.ts b/web/app/src/ui/layout.ts
+index ee6bcc3..a081d16 100644
+--- a/web/app/src/ui/layout.ts
++++ b/web/app/src/ui/layout.ts
+@@ -148,3 +148,56 @@ export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; t
+   const big = { x: Math.round((W - s.w) / 2), y: Math.round(y0 + (strip ? p.faces.h + GAP : 0)), w: s.w, h: s.h };
+   return { big, tiles: strip ? grid(0, y0, W, p.faces.h) : [] };
+ }
++
++/**
++ * A phone (N13): n tiles that fill the box, in the number of columns that makes them
++ * closest to square. Tiles are not kept at 16:9 here: the video is cropped to the tile,
++ * and on a small screen a bigger face is worth more than the whole picture. A tall box
++ * (a phone held upright) gets one or two columns, a wide one (held sideways) one or two rows.
++ */
++export function fillGrid(n: number, W: number, H: number, gap = GAP): Fit {
++  if (n <= 0 || W <= 0 || H <= 0) return { cols: 1, rows: 1, w: 0, h: 0 };
++  const tall = H >= W;
++  let best: Fit | null = null;
++  let score = Infinity;
++  for (let cols = 1; cols <= n; cols++) {
++    const rows = Math.ceil(n / cols);
++    if (tall ? cols > 2 : rows > 2) continue;
++    // A column or row left empty would only waste room.
++    if (cols > 1 && rows * cols - n >= rows) continue;
++    const w = (W - gap * (cols - 1)) / cols;
++    const h = (H - gap * (rows - 1)) / rows;
++    if (w <= 0 || h <= 0) continue;
++    const s = Math.abs(Math.log(w / h));
++    if (s < score) {
++      score = s;
++      best = { cols, rows, w: Math.floor(w), h: Math.floor(h) };
++    }
++  }
++  return best ?? { cols: 1, rows: n, w: Math.floor(W), h: Math.max(0, Math.floor((H - gap * (n - 1)) / n)) };
++}
++
++/**
++ * The phone layout (N13), for players' pages on a narrow screen. Nothing shared: the faces
++ * fill the stage. A shared screen or the board: on top of the faces when the phone is held
++ * upright (the faces fill what is left below), at the left when it is held sideways (the
++ * faces in a column beside it). The person's own layout choice does not apply here: a
++ * phone has room for one way only.
++ */
++export function phonePlan(hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT): Plan {
++  if (!hasShare) return { mode: 'grid', faces: { w: W, h: H }, tile: fillGrid(n, W, H) };
++  if (n === 0) return { mode: 'top', faces: { w: 0, h: 0 }, tile: fillGrid(0, 0, 0), share: contain(W, H, shareAspect) };
++  if (H >= W) {
++    // Upright: the share's picture as wide as the screen, at most 60 % of the height
++    // (the board takes 55 %), so the faces keep a useful size below it.
++    const share = contain(W, Math.floor(H * (shareAspect > 0 ? 0.6 : 0.55)), shareAspect);
++    const left = Math.max(0, H - share.h - GAP);
++    return { mode: 'top', faces: { w: W, h: left }, tile: fillGrid(n, W, left), share };
++  }
++  // Sideways: the faces in one column (two with many people), about a quarter of the width.
++  const cols = n > 3 ? 2 : 1;
++  const stripW = Math.floor(clamp(W * (cols === 2 ? 0.34 : 0.24), 110, 320));
++  const rows = Math.ceil(n / cols);
++  const tile = { cols, rows, w: Math.floor((stripW - GAP * (cols - 1)) / cols), h: Math.max(0, Math.floor((H - GAP * (rows - 1)) / rows)) };
++  return { mode: 'side', faces: { w: stripW, h: H }, tile, share: contain(W - stripW - GAP, H, shareAspect) };
++}
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index 6b11df3..9da3af9 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -738,6 +738,51 @@ try {
+     return `the rectangle within ${ms} ms`;
+   });
+ 
++  await check('a player on a phone (N13): faces fill the screen, panels cover it with a ✕, the rail sits in the bottom bar', async () => {
++    const phone = (page) => page.evaluate(() => document.querySelector('.table').classList.contains('phone'));
++    const covers = (page) => page.evaluate(() => {
++      const r = document.querySelector('.middle > aside.chat')?.getBoundingClientRect();
++      return !!r && r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight;
++    });
++    const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.bottombar').scrollWidth <= innerWidth);
++    try {
++      for (const [w, h] of [[390, 844], [844, 390]]) {
++        for (const p of [ann, eye]) await p.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
++        await sleep(800);
++        for (const p of [ann, eye]) {
++          if (!(await phone(p))) throw new Error(`not the phone layout at ${w}x${h}`);
++          if (!(await has(p, '.bottombar .rail [data-act=chat-toggle]'))) throw new Error('the rail is not in the bottom bar');
++          if (!(await noScroll(p))) throw new Error(`something sticks out at ${w}x${h}`);
++          const a = await allInside(p);
++          if (a.outside || a.parts < 3) throw new Error(`${w}x${h}: ` + JSON.stringify(a));
++        }
++        if (!(await ann.evaluate(() => [...document.querySelectorAll('.bottombar .wide-only')].every((el) => getComputedStyle(el).display === 'none')))) throw new Error('the bottom bar shows words');
++        for (const panel of ['chat', 'settings', 'files']) {
++          await click(ann, `[data-act=${panel}-toggle]`);
++          await until(panel + ' covers the table', () => covers(ann), 3000);
++          await click(ann, '[data-act=panel-close]');
++          await until(panel + ' closed', async () => !(await has(ann, '.middle > aside.chat')), 3000);
++        }
++      }
++      // A share on top of the faces when the phone is upright.
++      await ann.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
++      await toggleShare();
++      await until('the share on top', async () => {
++        const s = await share(ann);
++        const y = await ann.evaluate(() => Math.min(...[...document.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect().top)));
++        const top = await ann.evaluate(() => document.querySelector('[data-share-view]').getBoundingClientRect().bottom);
++        return s?.playing && s.kind === 'big' && top <= y;
++      }, 30000);
++      await toggleShare();
++      // The GM's page keeps the desktop layout, also in a narrow window.
++      await gm.setViewport({ width: 600, height: 760 });
++      await sleep(500);
++      if (await phone(gm)) throw new Error('the GM page turned into the phone layout');
++    } finally {
++      for (const p of [ann, eye, gm]) await view(p);
++    }
++  });
++
+   await check('ending the session during a share ends it cleanly', async () => {
+     await toggleShare();
+     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 4166e04..48a9e03 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -312,6 +312,8 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N12 as built.** As decided in OPEN-QUESTIONS 75: the app plays no music; the GM picks **one input** or, as the fallback, **a browser tab**. *The menu:* 🎵 in the GM's bottom bar ("🎵 Music… ▾", `data-act=music-menu`, `data-music=off|device|tab`), menu `data-menu=music`: "MUSIC SOURCE", every audio input (listed again each time the menu opens, so a device made a minute ago is there; one whose name holds "TTRPG Music" first and marked, the input used last wins over it, `pickMusicDevice`), "🌐 Music from a browser tab…", a note when no "TTRPG Music" device exists, and while music plays the level sent to everyone and "⏹ Stop music". A click on another input or tab while music plays switches the source without a stop. *Sending* (`src/rtc/music.ts`, `room.ts`): a device is opened with echo cancelling, noise suppression and automatic volume off and `channelCount` ideal 2; a tab with `getDisplayMedia({video: true, audio: …})`, its picture track stopped at once. The input goes through a Web Audio gain (`MusicMix`, the level sent, saved on the GM's machine as `musicLevel`) into a two-channel destination whose track is published by a **third SDK object** as `<gmId>_music`, sound only. *Bitrate and stereo:* the SDK takes `audioBitrate` on `publish` (it sets `maxBitrate` on the audio sender: 128 kbps), but a cap alone does not raise Chrome's Opus, which aims at about 32 kbps mono. The SDK has no hook for the session description, so `room.ts` wraps `_createConnection` **on the music SDK object only** and edits every answer it receives (`musicSdp`: `stereo=1;sprop-stereo=1;maxaveragebitrate=128000` on Opus, unit-tested); if the SDK changes shape the wrap does nothing and the music goes out mono at the default rate. *Receiving:* the roster says `music: true` (optional; **no PROTOCOL bump**, an older page simply plays no music); players' pages, spectators and recording pages fetch `<gmId>_music` only then (`Room.watchMusic`, retried like the screen). Recording pages play it wherever sound is on, not for a one-person link (`recWant` now has `music`). *The music bar* (`src/ui/Music.tsx`) in the top bar while music plays: "🎵 Music", own volume (starts at 70 %, under the voices) and "Mute for me", both in this browser's prefs (`musicVolume`, `musicMuted`), played through the chosen speakers; the GM's bar also has "Sent to everyone" and "⏹ Stop". Players have neither (V1-SCOPE v1.2). *Choices of mine:* (1) the GM hears **what is sent** (after the level) through the page, because a null sink is silent on its own; from a tab the GM's page plays nothing (the tab plays itself; playing it again would double it), and the bar says so. (2) ☕ Away: the person away hears no music; **the GM away sends silence** (the track is disabled), as the GM's screen-share sound already is (review of N5). If music during a break is wanted, that is a one-line change. (3) After a reload of the GM's page the music does not start again by itself (the source is chosen again with one click). (4) The log gets `music` lines (on with its source, off). **Not done:** titles, cover, play/pause (the MPRIS helper, by day); a level meter for the music in the menu. **The GM sets up by day** (once per login, or in the launcher later): `pactl load-module module-null-sink sink_name=ttrpg_music sink_properties=device.description="TTRPG Music"`, then routes the player program to "TTRPG Music" (pavucontrol or the desktop's sound settings). The browser lists the sink's monitor as an input named **"Monitor of TTRPG Music"**, which the 🎵 menu offers first. To hear the music without the table page, `pactl load-module module-loopback source=ttrpg_music.monitor` plays it to the speakers too (then the GM's own "Mute for me" avoids hearing it twice). **To check by ear:** that the music is stereo and clean at the players (no pumping, no cut-outs while people talk: the voice clean-up must not touch it); `chrome://webrtc-internals` on the GM's machine: the music connections' outbound audio near 128 kbps and the codec line with `stereo=1`; that 70 % default volume sits well under the voices; the level slider has no clicks; a tab's music through the fallback (tick "Share tab audio" in Chrome's picker); that the GM's mic does not pick the music back up from the speakers (echo cancelling should take it out, since the page plays it). Browser check `test/music.mjs` (10 checks: only the GM has the menu; an input reaches players, spectator and recording page and is heard; stereo and the 128 kbps cap on the music connections only; own volume and Mute for me kept after a reload, no Stop for players; Away; the sent level at 0 is silence; the tab fallback and back; Stop and the log; ending the session while music plays); not run here (no network to the signalling server). Tried here headless on the GM page alone, with a stand-in signalling server that answers the room join: the menu, an input started (bar, page plays it at 70 %), the level saved, the tab fallback (bar says the tab plays itself, nothing played), Stop, and Away (sent track disabled, own sound muted). Unit tests in `music.test.ts`, `session.test.ts` (start, switch, stop, players cannot, a room that refuses, a late joiner, end of session), `protocol.test.ts`.
+ 
++**N13 as built.** Players' and spectators' pages only; the GM's page never changes (`!gm` in `Table.tsx`). *When:* `matchMedia('(max-width: 700px), (max-height: 480px)')`, so a phone held sideways (844 × 390) gets it too: there a 52 px top bar, 64 px bottom bar and a 330 px panel beside the table would leave almost nothing. The page then has the class `.table.phone`, and the CSS keys on that class rather than on the media query itself, so the GM's page stays out whatever its width. *What changes:* (1) **Panels** (chat, settings, files) cover the whole screen (`position: fixed`, their dragged width ignored) with a ✕ at the top right (`data-act=panel-close`) that goes back to the table; a player's page on a phone starts with no panel open, whatever was open last. (2) **The rail** (💬 📁 ⚙) moves into the bottom bar, laid flat, between ☕ and Leave. (3) **The bottom bar shows icons only:** 🎤▾ 📷▾ ☕ 💬 📁 ⚙ 🚪 (Leave is a 🚪 with its name as tooltip and label for screen readers; the mic and camera keep their red "off" look, which now carries "off" alone); the timer is left out; a spectator's long note becomes 👁. (4) **The faces fill the stage** (`phonePlan` / `fillGrid` in `layout.ts`, unit-tested): tiles are no longer 16:9 but cut to the space (the video is cropped, as tiles already crop), in the number of columns that makes them closest to square, at most two columns upright (1–3 people: one column, 4–6: two) and at most two rows sideways. (5) **A share or the board** sits on top, as wide as the screen and at most 60 % of the height (the board 55 %), the faces fill the rest below; sideways it goes left with the faces in one column (two with more than three people) at the right. The person's layout choice (Auto, Side, Top, Grid, Speaker big) does not apply on a phone. (6) The top bar is lower, the game name is cut with "…", the spectator count is "👁 2", the music bar shows 🎵, the slider and 🔈/🔇. Tiles' ⋯ menus stay visible on touch screens (no hover). The join screen's card has less padding below 480 px. *Also fixed here:* the stage measured its size on the first element only, so switching between "Speaker big" (placed tiles) and the flex layout, which now also happens when a phone is turned, measured a removed element; it now measures again when that switch happens. N12's labels used a class name (`label`) that the settings page already styles; they are `wide-only` now. **Not done:** the GM's page (out of scope: it needs a desktop browser for the folder); safe-area padding is only at the bottom (`env(safe-area-inset-bottom)`, no `viewport-fit=cover` set, so it is 0 today); Excalidraw's own controls on a phone (players only view the board, and it shows its compact menu). **Tried here headless** with a stand-in signalling server in the try script (the pages' WebSocket went to a small router that follows the protocol the SDK documents; ICE on host candidates), GM at 1280 × 760, Ann at 390 × 844 and 844 × 390 (touch), a spectator at 390 × 844, Bob and Cid on desktop sizes: three and five people, chat, settings and files full screen with ✕, a share and the board on top (upright) and at the left (sideways), the music bar, Away; nothing sticks out sideways; the GM's page and Bob's stay as they were. Screenshots looked right to me; **to check on a real phone by day:** that everything can be reached with a thumb, the on-screen keyboard over the chat (the input should stay visible), the 700 px / 480 px thresholds (a small tablet upright is 768 px wide and keeps the desktop layout), and that a phone browser lets the page keep the camera and sound going (iOS Safari is the one to try). Browser check added to `test/share.mjs` (Ann and the spectator at both sizes: the phone layout, rail in the bottom bar, no words in it, nothing sticks out, each panel covers the screen and ✕ closes it; a share on top of the faces; the GM's page in a 600 px window keeps the desktop layout); not run here. Unit tests in `layout.test.ts`.
++
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+ Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
+-- 
+2.43.0
+

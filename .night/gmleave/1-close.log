@@ -1,0 +1,6 @@
+CONTROL (GM present): note still open after chat and back to files: false
+BEFORE flows Ann {"GM":{"audioKbps":25,"videoKbps":213}} chat counts {"gm":1,"Ann":1}
+NOTICE after ms {"Ann":14} banners Ann: ["The GM is not connected right now. The call goes on; new people can join when the GM is back."]
+AWAY {"t":19,"annSeesPlaying":"","annFlows":{},"dice":{"send":"input disabled","rollShownOnAnn":false,"annNote":null},"filesList":"loading","noteStillOpen":false,"openErr":"no element [data-file=\"Sheet.md\"] [data-act=file-open]","noteOpensAgain":false,"noteSave":{"state":null,"says":""},"music":false,"share":false}
+BACK {"gmLandsOn":"game settings","startButton":true,"goTable":false,"annBannersAfter8s":["The GM is not connected right now. The call goes on; new people can join when the GM is back."],"pressed":"Start session","gmInAfterMs":8338,"gmPageAt":"table","AnnNoticeGoneMs":8840,"AnnSeesGmMs":9594,"AnnPhase":"in","annFlows":{"GM":{"audioKbps":25,"videoKbps":138}},"music":false,"share":false,"gmMusicState":"off","filesList":"Sheet.md","noteOpen":false,"noteText":null,"noteSave":{"state":null,"says":""},"noteOpenAfterClick":{"open":true,"text":"before"},"chatCounts":{"gm":0,"Ann":1},"gmHasHelloBefore":false,"annHasHelloBefore":true,"chatAfter":{"send":"sent","gmGotIt":true},"diceAfter":true,"timer":"⏱ 0:00:17"}
+page errors: []

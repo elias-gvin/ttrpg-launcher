@@ -1,0 +1,739 @@
+From e8d0d31271bc85857586b5dea1abdf13138ebf0c Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 01:30:16 +0000
+Subject: [PATCH 7/9] Fixes from review of N5/N7
+
+- Bell: wait at most 300 ms for a suspended sound engine, else skip the sound;
+  every ring shows a banner (everyone / you, optional `all` on ring) until clicked
+  or back from Away, the click resumes audio; speakers remembered only when set.
+- A GM mute is not saved as the person's mic choice.
+- GM away: the screen share's sound track is paused until back; said on the card.
+- Colours: accent checked on tiles, hover and banner backgrounds, faint on every
+  surface with words; dark faint and light accent adjusted to pass; tests extended.
+- Game settings colour pickers: save on the latest game, flush on close, no reset
+  of the draft by a save landing mid-drag.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                     | 12 ++++--
+ web/app/src/protocol/messages.ts      |  8 +++-
+ web/app/src/protocol/protocol.test.ts |  5 +++
+ web/app/src/rtc/bell.test.ts          | 36 +++++++++++++++-
+ web/app/src/rtc/bell.ts               | 48 ++++++++++++++++++---
+ web/app/src/state/session.test.ts     |  3 ++
+ web/app/src/state/session.ts          | 11 +++--
+ web/app/src/styles.css                |  4 +-
+ web/app/src/ui/GameSettings.tsx       | 62 ++++++++++++++++++++++-----
+ web/app/src/ui/Table.tsx              | 29 ++++++++++++-
+ web/app/src/ui/colors.test.ts         | 36 +++++++++++++---
+ web/app/src/ui/colors.ts              | 29 ++++++++++---
+ web/app/test/share.mjs                | 11 +++++
+ web/docs/DEV-PLAN.md                  |  4 +-
+ 14 files changed, 252 insertions(+), 46 deletions(-)
+
+diff --git a/web/app/README.md b/web/app/README.md
+index 1e34698..b2961dd 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -176,8 +176,9 @@ gets the base) plus `custom: { accent, tint }` in the roster (`themeCustom` in t
+ file), each exactly `#rrggbb` or dropped by `parse()`. `src/ui/colors.ts` works the colours
+ out against the base's values (`BASES`, kept equal to `styles.css` by a unit test): text
+ colours always come from the base; the tint is mixed into the surfaces only as far as text
+-and dim text keep 4.5:1 (faint text 3:1 on the page and panels); an accent that would not
+-read as words at 4.5:1 is moved towards the base's text colour; words on accent-coloured
++and dim text keep 4.5:1 and faint text 3:1 on every surface with words; an accent that would
++not read as words at 4.5:1 on the page, panels, raised parts, tiles, hover and the warning
++and error banners is moved towards the base's text colour; words on accent-coloured
+ buttons are black or white. A person's own accent goes through the same check, and the
+ GM's theme (any of the three) overrides it while it is set. `ui/theme.ts` sets the results
+ as inline CSS variables on `<html>` (`data-theme-custom` = `custom` or `accent`).
+@@ -221,7 +222,12 @@ person's tile shows "🔔 Ring" on the GM's page; coming back from Away the GM g
+ turns its own mic off and says "The GM muted you"; the person can turn it on again. A page
+ acts on `ring` and `mute` only when they come over the connection the GM's roster came
+ over (`Session.rosterUuid`), and only once let in. The session counts them (`rang`,
+-`mutedByGm`); the table plays or acts when the count goes up.
++`mutedByGm`); the table plays or acts when the count goes up. Every ring also shows a banner
++("🔔 The GM is calling everyone back" / "🔔 The GM is calling you", from the optional `all`
++on `ring`) until it is clicked or the person comes back from Away: a page reloaded and not
++clicked since may not be allowed to make sound (the bell waits at most 300 ms for the sound
++engine to start, then stays quiet), and the click lets it start for the next ring. While the
++GM is away, the GM's screen share keeps its picture but its sound track is disabled.
+ 
+ ## Checks
+ 
+diff --git a/web/app/src/protocol/messages.ts b/web/app/src/protocol/messages.ts
+index e13ac71..78bc4d0 100644
+--- a/web/app/src/protocol/messages.ts
++++ b/web/app/src/protocol/messages.ts
+@@ -74,8 +74,10 @@ export interface EndMsg extends Base { t: 'end' }
+ /**
+  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
+  * over the connection of the GM page that let them in. An older page ignores it as unknown.
++ * `all` (optional, review of N5): the ring is for everyone, so the page's banner can say
++ * "calling everyone back" rather than "calling you". Older pages ignore it.
+  */
+-export interface RingMsg extends Base { t: 'ring' }
++export interface RingMsg extends Base { t: 'ring'; all?: true }
+ /** GM to one page (N5): "turn your microphone off". The person can turn it on again. */
+ export interface MuteMsg extends Base { t: 'mute' }
+ 
+@@ -149,10 +151,12 @@ export function parse(data: unknown): Parsed {
+       if (d.avatar !== undefined && !validAvatar(d.avatar)) delete d.avatar;
+       if (d.away !== true) delete d.away;
+       return { ok: true, msg: d as unknown as MediaMsg };
++    case 'ring':
++      if (d.all !== true) delete d.all;
++      return { ok: true, msg: d as unknown as RingMsg };
+     case 'bye':
+     case 'ping':
+     case 'end':
+-    case 'ring':
+     case 'mute':
+     case 'bget':
+       return { ok: true, msg: d as unknown as Msg };
+diff --git a/web/app/src/protocol/protocol.test.ts b/web/app/src/protocol/protocol.test.ts
+index b286724..e33426d 100644
+--- a/web/app/src/protocol/protocol.test.ts
++++ b/web/app/src/protocol/protocol.test.ts
+@@ -87,6 +87,11 @@ describe('messages', () => {
+     const r = parse({ ...m, away: 'yes' });
+     expect(r.ok && (r.msg as MediaMsg).away).toBeUndefined();
+     expect(parse(make<RingMsg>('gm', { t: 'ring' })).ok).toBe(true);
++    // "For everyone" is kept only as exactly true.
++    const all = parse(make<RingMsg>('gm', { t: 'ring', all: true }));
++    expect(all.ok && all.msg.t === 'ring' && all.msg.all).toBe(true);
++    const odd = parse({ ...make<RingMsg>('gm', { t: 'ring' }), all: 'yes' });
++    expect(odd.ok && odd.msg.t === 'ring' && 'all' in odd.msg).toBe(false);
+     expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
+   });
+   it('a custom theme in the roster: two strict "#rrggbb" colours over a base, or nothing (N7)', () => {
+diff --git a/web/app/src/rtc/bell.test.ts b/web/app/src/rtc/bell.test.ts
+index b56e6f2..56a4132 100644
+--- a/web/app/src/rtc/bell.test.ts
++++ b/web/app/src/rtc/bell.test.ts
+@@ -27,7 +27,7 @@ describe('the bell', () => {
+     const { playBell, BELL_NOTES } = await import('./bell');
+     expect(BELL_NOTES).toHaveLength(2);
+     expect(BELL_NOTES[1].hz).toBeLessThan(BELL_NOTES[0].hz);
+-    await playBell('spk-1');
++    expect(await playBell('spk-1')).toBe(true);
+     expect(made.sinks).toEqual(['spk-1']);
+     expect(made.resumed).toBe(1);
+     // A tone and an overtone per note.
+@@ -42,6 +42,38 @@ describe('the bell', () => {
+     vi.resetModules();
+     vi.stubGlobal('AudioContext', class { constructor() { throw new Error('no audio'); } });
+     const { playBell } = await import('./bell');
+-    await expect(playBell()).resolves.toBeUndefined();
++    await expect(playBell()).resolves.toBe(false);
++  });
++
++  it('a sound engine that never starts (a reload, no click yet) does not hang the ring: no sound, false', async () => {
++    vi.resetModules();
++    vi.useFakeTimers();
++    let notes = 0;
++    vi.stubGlobal('AudioContext', class extends FakeCtx {
++      resume() { return new Promise<void>(() => undefined); }
++      createOscillator() { notes++; return super.createOscillator(); }
++    });
++    const { playBell, RESUME_WAIT_MS } = await import('./bell');
++    const p = playBell();
++    await vi.advanceTimersByTimeAsync(RESUME_WAIT_MS + 10);
++    await expect(p).resolves.toBe(false);
++    expect(notes).toBe(0);
++    vi.useRealTimers();
++  });
++
++  it('speakers that could not be set are tried again on the next ring', async () => {
++    vi.resetModules();
++    const tries: string[] = [];
++    let fail = true;
++    vi.stubGlobal('AudioContext', class extends FakeCtx {
++      state = 'running';
++      async setSinkId(id: string) { tries.push(id); if (fail) throw new Error('not allowed'); }
++    });
++    const { playBell } = await import('./bell');
++    expect(await playBell('spk-2')).toBe(true);
++    fail = false;
++    await playBell('spk-2');
++    await playBell('spk-2');
++    expect(tries).toEqual(['spk-2', 'spk-2']);
+   });
+ });
+diff --git a/web/app/src/rtc/bell.ts b/web/app/src/rtc/bell.ts
+index 1011d3f..4ec72b9 100644
+--- a/web/app/src/rtc/bell.ts
++++ b/web/app/src/rtc/bell.ts
+@@ -16,22 +16,58 @@ type Ctx = AudioContext & { setSinkId?: (id: string) => Promise<void> };
+ let ctx: Ctx | null = null;
+ let sink: string | undefined;
+ 
++/** How long a ring waits for a suspended sound engine to start before it gives up on the sound. */
++export const RESUME_WAIT_MS = 300;
++
++/**
++ * Start the sound engine if the browser lets it. `resume()` on a page that has not been
++ * clicked since it was loaded (a reload) may never settle, so it is raced with a short wait;
++ * a ring must not hang, and rings must not pile up behind it.
++ */
++async function running(c: Ctx): Promise<boolean> {
++  if (c.state === 'suspended') {
++    await Promise.race([
++      c.resume().catch(() => undefined),
++      new Promise((r) => setTimeout(r, RESUME_WAIT_MS)),
++    ]);
++  }
++  return c.state === 'running';
++}
++
+ /**
+  * Play the bell once. `speakerId` is the output chosen in Settings, if any. Never throws:
+- * a page that cannot make sound just stays quiet.
++ * a page that cannot make sound just stays quiet. Resolves true when the sound was played;
++ * false when the page could not make sound (e.g. not clicked since a reload: the table then
++ * shows the bell banner, and a click on it starts the sound engine for the next ring).
+  */
+-export async function playBell(speakerId?: string): Promise<void> {
++export async function playBell(speakerId?: string): Promise<boolean> {
+   try {
+     ctx ??= new AudioContext() as Ctx;
+     const c = ctx;
+     if (speakerId && speakerId !== sink && c.setSinkId) {
+-      await c.setSinkId(speakerId).catch(() => undefined);
+-      sink = speakerId;
++      // Remembered only when it worked, so a failed choice is tried again next time.
++      try {
++        await c.setSinkId(speakerId);
++        sink = speakerId;
++      } catch {
++        /* stays on the speakers it had */
++      }
+     }
+-    // Suspended when the page has not been clicked since it was made; it was (Join).
+-    if (c.state === 'suspended') await c.resume().catch(() => undefined);
++    if (!(await running(c))) return false;
+     const start = c.currentTime + 0.02;
+     for (const n of BELL_NOTES) note(c, n.hz, start + n.at, n.length);
++    return true;
++  } catch {
++    /* no sound engine here */
++    return false;
++  }
++}
++
++/** Call from a click: lets the sound engine start, so the next ring is heard. Never throws. */
++export function wakeBell(): void {
++  try {
++    ctx ??= new AudioContext() as Ctx;
++    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+   } catch {
+     /* no sound engine here */
+   }
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index fe9c385..388cd4e 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -938,6 +938,8 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
+     t.gm.ring();
+     await settle();
+     expect([t.gm.rang, t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 1, 1, 1]);
++    // Each page knows it was for everyone (its banner says "calling everyone back").
++    expect([t.gm.rangAll, t.a.rangAll, t.b.rangAll, t.w.rangAll]).toEqual([true, true, true, true]);
+   });
+ 
+   it('the GM rings one person: only that page rings', async () => {
+@@ -945,6 +947,7 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
+     t.gm.ring(t.ann.id);
+     await settle();
+     expect([t.a.rang, t.b.rang, t.w.rang]).toEqual([1, 0, 0]);
++    expect(t.a.rangAll).toBe(false);
+   });
+ 
+   it('"call everyone back" is a chat line from the GM and a ring for everyone', async () => {
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index 1ab4435..b5659c5 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -871,6 +871,8 @@ export class Session {
+    * up; a number rather than an event, so a test can count it and a render cannot lose it.
+    */
+   rang = 0;
++  /** Whether the last ring was for everyone (true) or for this page only (false). */
++  rangAll = false;
+   /** How many times the GM turned this page's microphone off; the table acts when it goes up. */
+   mutedByGm = 0;
+ 
+@@ -880,7 +882,7 @@ export class Session {
+    */
+   ring(id?: string): void {
+     if (!this.opts.gm) return;
+-    const msg = make<RingMsg>(this.opts.id, { t: 'ring' });
++    const msg = make<RingMsg>(this.opts.id, id ? { t: 'ring' } : { t: 'ring', all: true });
+     if (id) {
+       const uuid = this.roster.has(id) ? this.room.peers.get(id)?.uuid : undefined;
+       if (!uuid) return;
+@@ -888,6 +890,7 @@ export class Session {
+     } else {
+       this.room.send(msg);
+     }
++    this.rangAll = !id;
+     this.rang++;
+     this.emit();
+   }
+@@ -1114,8 +1117,10 @@ export class Session {
+       // Only the GM page that let this page in may ring it or mute it: the connection the
+       // roster came over (the room already checks that "from" matches the connection).
+       if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
+-      if (msg.t === 'ring') this.rang++;
+-      else if (!this.opts.watch) this.mutedByGm++;
++      if (msg.t === 'ring') {
++        this.rangAll = msg.all === true;
++        this.rang++;
++      } else if (!this.opts.watch) this.mutedByGm++;
+       this.emit();
+     } else if (msg.t === 'denied') {
+       this.phase = msg.reason === 'removed' ? 'removed' : 'denied';
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 1749ff3..91e73a1 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -7,7 +7,7 @@
+   --line-strong: #3a3d46;
+   --text: #e8e6e3;
+   --dim: #a3a7b0;
+-  --faint: #6f737c;
++  --faint: #80848d;
+   --accent: #e0a64a;
+   --bad: #e5484d;
+   --good: #7cc08a;
+@@ -38,7 +38,7 @@
+   --text: #14161b;
+   --dim: #454a54;
+   --faint: #5f6570;
+-  --accent: #1d5fcc;
++  --accent: #1955bb;
+   --bad: #c0212b;
+   --good: #1e7a3a;
+   --tile: #d4d8df;
+diff --git a/web/app/src/ui/GameSettings.tsx b/web/app/src/ui/GameSettings.tsx
+index 5daa83d..1839926 100644
+--- a/web/app/src/ui/GameSettings.tsx
++++ b/web/app/src/ui/GameSettings.tsx
+@@ -1,7 +1,7 @@
+ // Game settings: one page per game with its password, players, links and guest links
+ // (mockup V1Players.dc.html; reasons in V1-SCOPE.md items 8 and 9, PRD §5.10).
+ 
+-import { useEffect, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
+ import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
+ import { randomId, type RecChoices, type RecShow } from '../protocol/link';
+ import { isQuality, QUALITIES } from '../rtc/quality';
+@@ -137,7 +137,8 @@ export function GameSettings(p: Props) {
+             <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
+             <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
+             <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
+-            <Look game={game} readOnly={readOnly} onSave={p.onSave} />
++            {/* Keyed by game: a colour pick still waiting to be saved goes to its own game when another is opened. */}
++            <Look key={game.id} game={game} readOnly={readOnly} onSave={p.onSave} />
+             <Trying game={game} readOnly={readOnly} onSave={p.onSave} />
+             {!readOnly && <ResetLinks live={liveHere} onReset={() => p.onResetLinks(game)} />}
+           </>
+@@ -565,13 +566,54 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
+   // A colour picker reports every step of a drag: show each at once, write the game file
+   // only once the picking pauses.
+   const [draft, setDraft] = useState(custom);
+-  useEffect(() => setDraft(custom), [custom?.accent, custom?.tint]); // eslint-disable-line react-hooks/exhaustive-deps
++  // Review of N5/N7: the save works on the latest game (not the one of the render that
++  // started the drag, which would undo other saves made in between); a pick still waiting
++  // when Game settings closes is saved then, not dropped; and the draft is not reset from
++  // the game while a pick waits or a save is on its way (a save landing mid-drag would make
++  // the picker jump back).
++  const gameRef = useRef(p.game);
++  gameRef.current = p.game;
++  const saveRef = useRef(p.onSave);
++  saveRef.current = p.onSave;
++  const draftRef = useRef(draft);
++  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
++  const inFlight = useRef(0);
++  /** Goes up when a save is done, so the draft is brought in line with the game again. */
++  const [settled, setSettled] = useState(0);
+   useEffect(() => {
+-    if (!draft || !custom || (draft.accent === custom.accent && draft.tint === custom.tint)) return;
+-    const t = setTimeout(() => void p.onSave({ ...p.game, themeCustom: draft }), 400);
+-    return () => clearTimeout(t);
+-  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
++    if (timer.current || inFlight.current > 0) return;
++    draftRef.current = custom;
++    setDraft(custom);
++  }, [custom?.accent, custom?.tint, settled]); // eslint-disable-line react-hooks/exhaustive-deps
++  const send = () => {
++    timer.current = null;
++    const g = gameRef.current;
++    const d = draftRef.current;
++    // Custom was switched off meanwhile: nothing to save.
++    if (!d || !g.theme || !g.themeCustom) return;
++    if (d.accent === g.themeCustom.accent && d.tint === g.themeCustom.tint) return;
++    inFlight.current++;
++    void saveRef.current({ ...g, themeCustom: d }).finally(() => {
++      inFlight.current--;
++      setSettled((n) => n + 1);
++    });
++  };
++  const change = (d: { accent: string; tint: string }) => {
++    draftRef.current = d;
++    setDraft(d);
++    if (timer.current) clearTimeout(timer.current);
++    timer.current = setTimeout(send, 400);
++  };
++  // Closing Game settings (or opening another game) saves a pick that is still waiting.
++  useEffect(() => () => {
++    if (!timer.current) return;
++    clearTimeout(timer.current);
++    send();
++  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+   const pick = (v: string) => {
++    // A pick still waiting would undo this choice when it lands.
++    if (timer.current) clearTimeout(timer.current);
++    timer.current = null;
+     if (v === 'custom') {
+       const base = p.game.theme ?? 'dark';
+       void p.onSave({ ...p.game, theme: base, themeCustom: p.game.themeCustom ?? DEFAULT_CUSTOM[base] });
+@@ -606,10 +648,10 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
+             </select>
+           </label>
+           <label className="inline small">Accent
+-            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, accent: e.target.value.toLowerCase() })} />
++            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => change({ ...draft, accent: e.target.value.toLowerCase() })} />
+           </label>
+           <label className="inline small">Background tint
+-            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, tint: e.target.value.toLowerCase() })} />
++            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => change({ ...draft, tint: e.target.value.toLowerCase() })} />
+           </label>
+         </span>
+       )}
+@@ -620,7 +662,7 @@ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<v
+ /** Where "Custom" starts: a blue accent and a faint blue-grey tint over the base. */
+ const DEFAULT_CUSTOM = {
+   dark: { accent: '#6aa3ff', tint: '#2d4a70' },
+-  light: { accent: '#1d5fcc', tint: '#b4c6e0' },
++  light: { accent: '#1955bb', tint: '#b4c6e0' },
+ } as const;
+ 
+ /**
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index d7f85d8..981b2e4 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+ import { buildLink, type JoinLink } from '../protocol/link';
+-import { playBell } from '../rtc/bell';
++import { playBell, wakeBell } from '../rtc/bell';
+ import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
+ import { Voices } from '../rtc/voices';
+ import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
+@@ -101,6 +101,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   const [gmMuted, setGmMuted] = useState(false);
+   /** GM: just back from Away, so the app offers to call everyone back (N5). */
+   const [offerCallBack, setOfferCallBack] = useState(false);
++  /**
++   * The GM's bell rang (review of N5): a banner that says so, until clicked or until the
++   * person comes back from Away. Shown on every ring, because the sound may not play: a page
++   * reloaded and not clicked since may not make sound at all. A click on it lets the sound
++   * engine start, so the next ring is heard.
++   */
++  const [bellBanner, setBellBanner] = useState<'all' | 'you' | null>(null);
+ 
+   // The microphone as the device gives it: what the level bar and the speaking outline
+   // listen to. Without a sensitivity threshold this is also the track that is sent. With
+@@ -257,6 +264,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+     } else {
+       applyMedia(beforeAway.current, false, false);
+       if (beforeAway.current.mic) setGmMuted(false);
++      setBellBanner(null);
+       // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
+       if (session.isGm) setOfferCallBack(true);
+     }
+@@ -270,6 +278,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+     if (session.rang === rang.current) return;
+     rang.current = session.rang;
+     void playBell(speakerId);
++    // The GM's own page rang because the GM rang: no banner there.
++    if (!session.isGm) setBellBanner(session.rangAll ? 'all' : 'you');
+   });
+ 
+   // The GM turned this page's microphone off (N5). While away it is off already; it then
+@@ -280,7 +290,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+     mutes.current = session.mutedByGm;
+     setGmMuted(true);
+     if (away) beforeAway.current = { ...beforeAway.current, mic: false };
+-    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, true);
++    // Not saved as a device choice: a reload comes back with the mic as the person last set it.
++    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, false);
+   });
+ 
+   /** Open a microphone and put it where the old one was. */
+@@ -401,6 +412,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+     setPanel(next);
+   };
+   const share = session.screenStream;
++  // The GM away with a screen share running (review of N5): the picture stays (the table
++  // keeps its map or handout), but the share's sound (a tab's music, a video) is paused
++  // until the GM is back, as everything else of the GM is. Also for a share started while away.
++  useEffect(() => {
++    if (!session.isGm || !share) return;
++    for (const t of share.getAudioTracks()) t.enabled = !away;
++  }, [away, share, session.isGm]);
+   // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
+   // own person: only the others count, and the GM is big before anyone speaks.
+   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
+@@ -431,6 +449,12 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+       {gmMuted && !micOn && (
+         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
+       )}
++      {bellBanner && (
++        <div className="banner" data-bell-banner={bellBanner} onClick={() => { wakeBell(); setBellBanner(null); }}>
++          {bellBanner === 'all' ? '🔔 The GM is calling everyone back' : '🔔 The GM is calling you'}{' '}
++          <button className="quiet" data-act="bell-ok">OK</button>
++        </div>
++      )}
+       {offerCallBack && !away && (
+         <div className="banner" data-call-back-offer>
+           Welcome back. Call everyone back?{' '}
+@@ -455,6 +479,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+           <div className="away-card">
+             <b>☕ You're away</b>
+             <span>Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat.</span>
++            {session.isGm && share && <span>Your screen share stays on, without its sound, until you are back.</span>}
+             <button className="primary" data-act="back" onClick={() => goAway(false)}>I'm back</button>
+             <span className="small dim">Mic and camera return to how they were.</span>
+           </div>
+diff --git a/web/app/src/ui/colors.test.ts b/web/app/src/ui/colors.test.ts
+index 75970a2..4f2e6f6 100644
+--- a/web/app/src/ui/colors.test.ts
++++ b/web/app/src/ui/colors.test.ts
+@@ -1,7 +1,7 @@
+ // The themes' colour sums (N7): custom colours never make text hard to read.
+ 
+ import { describe, expect, it } from 'vitest';
+-import { accentVars, BASES, contrast, customVars, isHex, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
++import { accentVars, BASES, contrast, customVars, isHex, MIN_FAINT_CONTRAST, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
+ import { themeVars } from './theme';
+ 
+ // The stylesheet as text, read from disk: vitest hands a CSS import over empty. Through a
+@@ -19,7 +19,7 @@ function cssBlock(selector: string): Record<string, string> {
+   for (const m of body.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/gi)) out[m[1]] = m[2].toLowerCase();
+   return out;
+ }
+-const CSS_OF = { bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong', text: '--text', dim: '--dim', faint: '--faint', accent: '--accent', onAccent: '--on-accent' } as const;
++const CSS_OF = { bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong', text: '--text', dim: '--dim', faint: '--faint', accent: '--accent', onAccent: '--on-accent', warnBg: '--warn-bg', badBg: '--bad-bg' } as const;
+ 
+ // A spread of picks, the nasty ones included: white, black, pure primaries, mid greys.
+ const PICKS: string[] = ['#ffffff', '#000000', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#808080', '#777777', '#3d5a80', '#e0a64a', '#123456', '#fedcba'];
+@@ -54,6 +54,18 @@ describe('colours', () => {
+     expect(contrast(l.onAccent, l.accent)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+   });
+ 
++  it('both plain themes: the accent reads on every surface it is written on, faint text at 3:1 on every surface with words', () => {
++    for (const base of ['dark', 'light'] as const) {
++      const b = BASES[base];
++      for (const s of [b.bg, b.panel, b.raised, b.tile, b.hover, b.warnBg, b.badBg]) {
++        expect(`${base} accent on ${s}: ${contrast(b.accent, s) >= MIN_TEXT_CONTRAST}`).toBe(`${base} accent on ${s}: true`);
++      }
++      for (const s of [b.bg, b.panel, b.raised, b.tile, b.hover]) {
++        expect(`${base} faint on ${s}: ${contrast(b.faint, s) >= MIN_FAINT_CONTRAST}`).toBe(`${base} faint on ${s}: true`);
++      }
++    }
++  });
++
+   it('a custom theme keeps text, dim text and the accent at 4.5:1 or more, whatever is picked', () => {
+     for (const base of ['dark', 'light'] as const) {
+       const b = BASES[base];
+@@ -64,8 +76,12 @@ describe('colours', () => {
+             expect(isHex(s)).toBe(true);
+             expect(contrast(b.text, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+             expect(contrast(b.dim, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++            expect(contrast(b.faint, s)).toBeGreaterThanOrEqual(MIN_FAINT_CONTRAST);
++          }
++          // Accent words: links and quiet buttons on every surface, also in the (untinted) banners.
++          for (const s of [v['--bg'], v['--panel'], v['--raised'], v['--tile'], v['--hover'], b.warnBg, b.badBg]) {
++            expect(contrast(v['--accent'], s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+           }
+-          for (const s of [v['--bg'], v['--panel'], v['--raised']]) expect(contrast(v['--accent'], s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+           expect(contrast(v['--on-accent'], v['--accent'])).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+         }
+       }
+@@ -82,19 +98,25 @@ describe('colours', () => {
+     const v = customVars(BASES.dark, '#6aa3ff', '#2d4a70');
+     expect(v['--bg']).not.toBe(BASES.dark.bg);
+     expect(v['--accent']).toBe('#6aa3ff');
+-    expect(customVars(BASES.light, '#1d5fcc', '#b4c6e0')['--accent']).toBe('#1d5fcc');
++    expect(customVars(BASES.light, '#1955bb', '#b4c6e0')['--accent']).toBe('#1955bb');
+   });
+ 
+   it('a readable accent is kept as picked; an unreadable one is moved towards the text colour', () => {
+-    expect(accentVars(BASES.dark, '#4c8dff')['--accent']).toBe('#4c8dff');
++    expect(accentVars(BASES.dark, '#6aa3ff')['--accent']).toBe('#6aa3ff');
+     const yellowOnLight = accentVars(BASES.light, '#ffff00')['--accent'];
+     expect(yellowOnLight).not.toBe('#ffff00');
+-    expect(contrast(yellowOnLight, BASES.light.raised)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++    for (const s of [BASES.light.raised, BASES.light.tile, BASES.light.hover, BASES.light.warnBg, BASES.light.badBg]) {
++      expect(contrast(yellowOnLight, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++    }
++    // An accent that read on the page but not on tiles (the old light accent: 4.1:1 there) is moved too.
++    const nearly = accentVars(BASES.light, '#1d5fcc')['--accent'];
++    expect(nearly).not.toBe('#1d5fcc');
++    expect(contrast(nearly, BASES.light.tile)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+     for (const c of PICKS) expect(contrast(onAccent(c), c)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+   });
+ 
+   it('the GM\'s theme wins over the person\'s own accent; a plain one sets no colours', () => {
+-    expect(themeVars('dark', undefined, '#4c8dff')['--accent']).toBe('#4c8dff');
++    expect(themeVars('dark', undefined, '#6aa3ff')['--accent']).toBe('#6aa3ff');
+     expect(themeVars('dark', { base: 'dark' }, '#4c8dff')).toEqual({});
+     expect(themeVars('light', { base: 'light', custom: { accent: '#ff0000', tint: '#00ff00' } }, '#4c8dff')['--accent']).not.toBe('#4c8dff');
+     expect(themeVars('dark', undefined, 'red')).toEqual({});
+diff --git a/web/app/src/ui/colors.ts b/web/app/src/ui/colors.ts
+index 9cae722..4e1f8f3 100644
+--- a/web/app/src/ui/colors.ts
++++ b/web/app/src/ui/colors.ts
+@@ -49,17 +49,23 @@ export const MIN_TEXT_CONTRAST = 4.5;
+ export interface Palette {
+   bg: string; panel: string; raised: string; tile: string; hover: string; line: string; lineStrong: string;
+   text: string; dim: string; faint: string; accent: string; onAccent: string;
++  /** Banner backgrounds (warning, error): not tinted, but accent words (quiet buttons) sit on them. */
++  warnBg: string; badBg: string;
+ }
+ 
+ export const BASES: Record<'dark' | 'light', Palette> = {
+   dark: {
+     bg: '#15161a', panel: '#1b1c21', raised: '#24262d', tile: '#2b2e36', hover: '#2f323b', line: '#2e313a', lineStrong: '#3a3d46',
+-    text: '#e8e6e3', dim: '#a3a7b0', faint: '#6f737c', accent: '#e0a64a', onAccent: '#15161a',
++    // faint was #6f737c until the review of N7: under 3:1 on tiles and hover.
++    text: '#e8e6e3', dim: '#a3a7b0', faint: '#80848d', accent: '#e0a64a', onAccent: '#15161a',
++    warnBg: '#3a2f1c', badBg: '#3a1f21',
+   },
+   // Redone in N7: neutral greys instead of warm paper, darker text, a blue accent.
+   light: {
+     bg: '#eceef2', panel: '#f7f8fa', raised: '#ffffff', tile: '#d4d8df', hover: '#e3e6eb', line: '#d2d6de', lineStrong: '#a9b0bc',
+-    text: '#14161b', dim: '#454a54', faint: '#5f6570', accent: '#1d5fcc', onAccent: '#ffffff',
++    // accent was #1d5fcc until the review of N7: 4.1:1 on tiles.
++    text: '#14161b', dim: '#454a54', faint: '#5f6570', accent: '#1955bb', onAccent: '#ffffff',
++    warnBg: '#fdf0d2', badBg: '#fce3e4',
+   },
+ };
+ 
+@@ -68,8 +74,8 @@ const SURFACES = { bg: 0.3, panel: 0.24, raised: 0.16, tile: 0.3, hover: 0.26, l
+ type Surface = keyof typeof SURFACES;
+ /** Surfaces that words are written on. */
+ const READ_ON: Surface[] = ['bg', 'panel', 'raised', 'tile', 'hover'];
+-/** Surfaces that faint words (hints, times) are written on: the page and the panels. */
+-const FAINT_ON: Surface[] = ['bg', 'panel'];
++/** Surfaces that faint words (hints, times, group titles) are written on: all of them (review of N7). */
++const FAINT_ON: Surface[] = READ_ON;
+ 
+ function surfaces(base: Palette, tint: string, strength: number): Record<Surface, string> {
+   const out = {} as Record<Surface, string>;
+@@ -82,7 +88,7 @@ export const MIN_FAINT_CONTRAST = 3;
+ 
+ /**
+  * Whether the base's text colours stay readable on these surfaces: text and dim text at
+- * least 4.5:1 everywhere, faint text at least 3:1 on the page and the panels.
++ * least 4.5:1, faint text at least 3:1, on every surface with words.
+  */
+ function readable(base: Palette, s: Record<Surface, string>): boolean {
+   for (const k of READ_ON) {
+@@ -108,6 +114,15 @@ export function tintStrength(base: Palette, tint: string): number {
+   return lo;
+ }
+ 
++/**
++ * Every surface the accent is written on as words: links and quiet buttons on the page,
++ * panels, raised parts, tiles and hover, and quiet buttons in warning and error banners
++ * (and the spectator note) (review of N7).
++ */
++function accentOn(base: Palette, s: Record<Surface, string>): string[] {
++  return [s.bg, s.panel, s.raised, s.tile, s.hover, base.warnBg, base.badBg];
++}
++
+ /**
+  * An accent colour that reads as words on all these surfaces: the picked colour itself
+  * when it does, else moved towards the base's text colour just far enough.
+@@ -144,7 +159,7 @@ export const VAR_NAMES = [...Object.values(CSS_NAME), '--accent', '--on-accent']
+ 
+ /** Only an accent colour (a person's own, N7) over a base theme. */
+ export function accentVars(base: Palette, accent: string): ThemeVars {
+-  const a = readableAccent(accent, [base.bg, base.panel, base.raised], base.text);
++  const a = readableAccent(accent, accentOn(base, base), base.text);
+   return { '--accent': a, '--on-accent': onAccent(a) };
+ }
+ 
+@@ -153,7 +168,7 @@ export function customVars(base: Palette, accent: string, tint: string): ThemeVa
+   const s = surfaces(base, tint, tintStrength(base, tint));
+   const out: ThemeVars = {};
+   for (const k of Object.keys(CSS_NAME) as Surface[]) out[CSS_NAME[k]] = s[k];
+-  const a = readableAccent(accent, [s.bg, s.panel, s.raised], base.text);
++  const a = readableAccent(accent, accentOn(base, s), base.text);
+   out['--accent'] = a;
+   out['--on-accent'] = onAccent(a);
+   return out;
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index ede6f25..3cd00bb 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -593,10 +593,18 @@ try {
+     await gm.evaluate((peer) => document.querySelector(`.tile[data-peer="${peer}"] [data-act=ring]`).click(), (await tileBy(gm, 'Ann')).peer);
+     await until('Ann\'s page rings', async () => (await rang(ann)) === a0 + 1, 5000);
+     if ((await rang(bob)) !== b0) throw new Error('Bob rang too');
++    // Every ring also shows a banner (review of N5): the sound may not play on a page not clicked since a reload.
++    const bellBanner = (page) => page.evaluate(() => document.querySelector('[data-bell-banner]')?.dataset.bellBanner ?? null);
++    await until('Ann\'s bell banner', async () => (await bellBanner(ann)) === 'you', 5000);
++    if ((await bellBanner(bob)) !== null) throw new Error('Bob has a bell banner');
+     // "Break's over": a chat line and a ring for everyone, Ann included while away.
+     await click(gm, '[data-act=away-menu]');
+     await click(gm, '[data-act=call-back]');
+     await until('everyone rings', async () => (await rang(ann)) === a0 + 2 && (await rang(bob)) === b0 + 1, 5000);
++    for (const p of [ann, bob]) await until('the "everyone" bell banner', async () => (await bellBanner(p)) === 'all', 5000);
++    if ((await bellBanner(gm)) !== null) throw new Error('the GM\'s own page shows the bell banner');
++    await click(bob, '[data-act=bell-ok]');
++    await until('Bob\'s banner goes on a click', async () => (await bellBanner(bob)) === null, 5000);
+     await until('the chat line reaches Ann', () => ann.evaluate(() => {
+       if (!document.querySelector('.chat')) document.querySelector('[data-act=chat-toggle]').click();
+       return document.querySelector('.chat')?.textContent.includes("Break's over");
+@@ -604,6 +612,7 @@ try {
+     // I'm back: mic and camera as before, sound back.
+     await click(ann, '[data-act=back]');
+     await until('Ann is back', async () => !(await has(ann, '[data-away-veil]')) && !(await tileBy(ann, 'Bob')).muted, 5000);
++    if ((await bellBanner(ann)) !== null) throw new Error('the bell banner stays after "I\'m back"');
+     const after = await own(ann);
+     if (after.mic !== before.mic || after.cam !== before.cam) throw new Error(`not restored: ${JSON.stringify({ before, after })}`);
+     await until('the GM sees Ann back', async () => !(await tileBy(gm, 'Ann')).away, 5000);
+@@ -614,6 +623,8 @@ try {
+     await click(gm, `.tile[data-peer="${bobPeer}"] [data-act=mute]`);
+     await until('Bob is muted and told', async () => (await own(bob)).mic === '0' && (await has(bob, '[data-gm-muted]')), 5000);
+     await until('the GM sees Bob muted', async () => (await tileBy(gm, 'Bob')).mic === '0', 5000);
++    // A GM mute is not Bob's own device choice (review of N5): a reload brings his mic back as he set it.
++    if ((await bob.evaluate(() => JSON.parse(localStorage.getItem('table.prefs.v1') ?? '{}').micOn)) === false) throw new Error('the GM mute was saved as Bob\'s choice');
+     await click(bob, '.split[data-kind=mic] .split-main');
+     await until('Bob can unmute', async () => (await own(bob)).mic === '1' && !(await has(bob, '[data-gm-muted]')), 5000);
+     // The GM comes back from Away: one click calls everyone back.
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index c9a0cde..4c2a6b4 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -302,9 +302,9 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N6 as built.** A fifth layout `speaker` ("Speaker big", icon: a person in the big box with the faces beside it) in `layout.ts` and Settings; the Settings line under the icons no longer says "without a shared screen the faces fill the space" for it. *Without a share* and with at least two tiles, `plan()` gives one tile the big place and the other n − 1 the strip, at the side or on top, whichever leaves the big tile larger (as Auto does for a share); one tile alone is the grid. *With a share* it is exactly Auto. *Who is big:* `nextSpeaker` in `src/ui/speaker.ts`, a pure function with unit tests, fed from `voices.speaking` in `Table.tsx` through the hook `useSpeaker`: only the others shown count (this page's own person is never made big, and their talking is ignored); the GM is big first (or the first person on the GM's page and where the GM is absent); someone else becomes big after `SWITCH_MS` = 1500 ms of speaking without a break (a pause longer than the outline's 0.5 s hold starts the count again); while the big person is still talking nobody takes over; when only you talk the last other speaker stays; when the big person leaves, the GM (or the first) is big at once. Voices reports only changes, so the hook sets a timer for the moment a switch is due. *A choice of mine:* in this layout `Stage` places every tile itself, by boxes from a new pure `place()` (same places as the flex layout, unit-tested: inside the stage, no overlaps), all as children of one element. *Why:* moving a tile between the strip and the big place in two different parent elements would make React build it anew, with a short cut in that person's video and sound at every switch. Tiles slide to their new places in 0.25 s (none with "reduce motion"). Pages and the recording link are unchanged; nothing travels between pages: **no PROTOCOL change**. **To check by eye and ear with real people:** that 1.5 s feels right (not too slow, no jumping), and that the big tile's sound does not drop at a switch. Browser check added to `test/share.mjs` (the big tile is never your own, faces keep playing, a share turns it into Auto and back); unit tests in `speaker.test.ts` and `layout.test.ts`. *Fix from review:* the slide is switched on (class `moving`) only after the first measurement, so tiles no longer fly in from the top left corner on the first render; switching to or from Speaker in Settings still builds the tiles anew once (a one-time cut in video and sound), which is accepted.
+ 
+-**N5 as built.** As decided in V1-SCOPE v1.1: one Away mode, no timers, no away minutes. *Away:* the ☕ in the bottom bar (players: one button; the GM: ☕ ▾, whose main half steps away and whose menu has "☕ Step away" and "🔔 Break's over: call everyone back" with the line "Posts in the chat and plays a sound for everyone, even people who are away", as in the mockup V11GM). Going away turns the mic and camera off (the same way as the Mic and Camera buttons), mutes every tile and the shared screen, and lays a dim veil with the card "☕ You're away · Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat. · I'm back" (mockup V11Player) over the faces; the chat panel beside it is untouched. "I'm back" restores the mic and camera as they were; while away the Mic and Camera buttons are disabled (their device menus still work), so the restore cannot be crossed. Going away and back is not saved as a device choice, so a reload while away comes back with mic and camera as before. The state is an optional `away: true` on the `media` message (`Peer.away` in `room.ts`): every page shows "☕ Away" on that tile (dimmed), the chat's "To" list says "· ☕ Away", the recording link shows the badge too (hidden with names off). *The bell:* `src/rtc/bell.ts`, two sine notes (880 Hz, then 698 Hz 0.32 s later, each with a quiet overtone, fading over about 1.5 s), in its own `AudioContext`, so it plays on an away page whose tiles are all muted, and on the chosen speakers through `AudioContext.setSinkId` where the browser has it (Chrome, Edge; elsewhere the default output). New messages `ring` (GM to everyone, or to one page) and `mute` (GM to one page); a page acts on them only when let in and only when they come over the connection the GM's roster came over (`rosterUuid`), on top of the room's check that `from` matches the connection, so a player cannot ring or mute anyone (unit-tested with a forged `from`). "Break's over" is a chat line from the GM ("🔔 Break's over: back to the table, please!", `BELL_TEXT`) sent through `say` like any GM message (so it is logged), plus a ring for everyone. An away person's tile on the GM's page has "🔔 Ring". After "I'm back" the GM's page shows a banner "Welcome back. Call everyone back? 🔔 Call everyone back · Not now" (one click). The GM's own page plays the bell too when it rings, so the GM hears what went out. *Mute:* "🔇 Mute (they can unmute)" in the GM's tile menu above "Remove from session…", shown while that person's mic is on, for players only; that page turns its mic off and shows "The GM muted you. You can turn your mic on again when you need it." until OK or the mic is on again; if the person is away, the mic simply stays off after "I'm back". Optional field and two new message types that older pages drop as unknown: **no PROTOCOL bump** (an older page would only miss the bell, the mute and the badge). *Choices of mine:* the session counts rings and mutes (`rang`, `mutedByGm`) and the table acts when the count goes up, so tests can count them (`data-rang` on `.table`); no "Maria stepped away" chat line (shown in the mockup's chat, but not in the decided list; the tile and "To" say it); spectators and free rooms have no ☕ (they send nothing / have no GM to ring). **Not done:** no keyboard shortcut. **To check by ear and eye:** whether the chime is pleasant and loud enough next to voices, that it comes out of the chosen speakers, the dimming, and the wording of the card, the banner and the mute note. Browser check added to `test/share.mjs` (Ann away: veil, mic and camera off, all her tiles muted, the others see ☕, only the GM gets "Ring"; ring to Ann only; "call everyone back" rings both and the line reaches Ann's chat; I'm back restores; the GM mutes Bob, he is told and can unmute; the GM's away and back offers the call, one click rings everyone); unit tests in `session.test.ts`, `protocol.test.ts`, `bell.test.ts`. Tried alone on the GM's page headless: menu, away card, offer and the chat line work, and the bell makes its four oscillators.
++**N5 as built.** As decided in V1-SCOPE v1.1: one Away mode, no timers, no away minutes. *Away:* the ☕ in the bottom bar (players: one button; the GM: ☕ ▾, whose main half steps away and whose menu has "☕ Step away" and "🔔 Break's over: call everyone back" with the line "Posts in the chat and plays a sound for everyone, even people who are away", as in the mockup V11GM). Going away turns the mic and camera off (the same way as the Mic and Camera buttons), mutes every tile and the shared screen, and lays a dim veil with the card "☕ You're away · Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat. · I'm back" (mockup V11Player) over the faces; the chat panel beside it is untouched. "I'm back" restores the mic and camera as they were; while away the Mic and Camera buttons are disabled (their device menus still work), so the restore cannot be crossed. Going away and back is not saved as a device choice, so a reload while away comes back with mic and camera as before. The state is an optional `away: true` on the `media` message (`Peer.away` in `room.ts`): every page shows "☕ Away" on that tile (dimmed), the chat's "To" list says "· ☕ Away", the recording link shows the badge too (hidden with names off). *The bell:* `src/rtc/bell.ts`, two sine notes (880 Hz, then 698 Hz 0.32 s later, each with a quiet overtone, fading over about 1.5 s), in its own `AudioContext`, so it plays on an away page whose tiles are all muted, and on the chosen speakers through `AudioContext.setSinkId` where the browser has it (Chrome, Edge; elsewhere the default output). New messages `ring` (GM to everyone, or to one page) and `mute` (GM to one page); a page acts on them only when let in and only when they come over the connection the GM's roster came over (`rosterUuid`), on top of the room's check that `from` matches the connection, so a player cannot ring or mute anyone (unit-tested with a forged `from`). "Break's over" is a chat line from the GM ("🔔 Break's over: back to the table, please!", `BELL_TEXT`) sent through `say` like any GM message (so it is logged), plus a ring for everyone. An away person's tile on the GM's page has "🔔 Ring". After "I'm back" the GM's page shows a banner "Welcome back. Call everyone back? 🔔 Call everyone back · Not now" (one click). The GM's own page plays the bell too when it rings, so the GM hears what went out. *Mute:* "🔇 Mute (they can unmute)" in the GM's tile menu above "Remove from session…", shown while that person's mic is on, for players only; that page turns its mic off and shows "The GM muted you. You can turn your mic on again when you need it." until OK or the mic is on again; if the person is away, the mic simply stays off after "I'm back". Optional field and two new message types that older pages drop as unknown: **no PROTOCOL bump** (an older page would only miss the bell, the mute and the badge). *Choices of mine:* the session counts rings and mutes (`rang`, `mutedByGm`) and the table acts when the count goes up, so tests can count them (`data-rang` on `.table`); no "Maria stepped away" chat line (shown in the mockup's chat, but not in the decided list; the tile and "To" say it); spectators and free rooms have no ☕ (they send nothing / have no GM to ring). **Not done:** no keyboard shortcut. **To check by ear and eye:** whether the chime is pleasant and loud enough next to voices, that it comes out of the chosen speakers, the dimming, and the wording of the card, the banner and the mute note. Browser check added to `test/share.mjs` (Ann away: veil, mic and camera off, all her tiles muted, the others see ☕, only the GM gets "Ring"; ring to Ann only; "call everyone back" rings both and the line reaches Ann's chat; I'm back restores; the GM mutes Bob, he is told and can unmute; the GM's away and back offers the call, one click rings everyone); unit tests in `session.test.ts`, `protocol.test.ts`, `bell.test.ts`. Tried alone on the GM's page headless: menu, away card, offer and the chat line work, and the bell makes its four oscillators. *Fixes from review:* the bell no longer waits without end for a sound engine the browser keeps suspended (a page reloaded and not clicked): it waits at most 300 ms, then skips the sound, so rings cannot pile up. Every ring now also shows a banner on the person's page, "🔔 The GM is calling everyone back" or "🔔 The GM is calling you" (from an optional `all: true` on `ring`, which older pages ignore: no PROTOCOL bump), until it is clicked or the person comes back from Away; the click also lets the sound engine start; the GM's own page shows none. A GM mute is no longer saved as the person's own mic choice, so a reload brings the mic back as they last set it. While the GM is away, the screen share keeps its picture but its sound track is disabled (re-enabled on "I'm back"), and the GM's away card says "Your screen share stays on, without its sound, until you are back.": I chose pause over leaving it on because Away promises silence from the GM, and over stopping the share because the table usually still needs the map. The bell's speakers are remembered only when `setSinkId` worked, so a failed choice is tried again at the next ring. To check by ear: a ring on a reloaded, unclicked page shows the banner and stays quiet; after clicking the banner the next ring is heard.
+ 
+-**N7 as built.** *Light theme redone* (`styles.css`): neutral greys (page `#eceef2`, panels `#f7f8fa`, raised `#ffffff`, tiles `#d4d8df`), darker text (`#14161b`, dim `#454a54`, faint `#5f6570`: all at least 4.5:1 on the page, panels and raised surfaces, unit-tested), a blue accent `#1d5fcc` with white words on it, and slightly stronger warning and error colours. *A discrepancy for the GM:* the plan says "a blue accent as in the dark theme", but the dark theme's accent is amber (`#e0a64a`); its only blue is the speaking outline (`#4c8dff`). I made the light accent blue (a darker shade of that outline, so it reads as words on white) and left the dark theme as it is; if the GM wants dark blue too, it is one line (`--accent` in `:root` and `BASES.dark.accent`). The private-message background now follows the accent (`color-mix`) instead of a fixed amber. *Custom for everyone:* Game settings "For everyone" gains "Custom" with Base (Dark / Light), Accent and Background tint (colour pickers; a drag is shown in the picker at once and saved 0.4 s after it pauses, so the game file is not written at every step). Starting colours: dark `#6aa3ff` on tint `#2d4a70`, light `#1d5fcc` on `#b4c6e0`. Stored as `theme` (the base) plus `themeCustom: { accent, tint }`; `normalize` drops a `themeCustom` that is not two `#rrggbb`. In the roster the base goes as the plain `theme` and the colours as optional `custom: { accent, tint }`, which `parse()` keeps only with a base and with both colours exactly `#` + six hex digits (rebuilt, so no other field rides along; unit-tested with near misses). An older page ignores `custom` and still shows the base: **no PROTOCOL bump**. *Readable whatever is picked* (`src/ui/colors.ts`): text colours always come from the base. The tint is mixed into the surfaces (page 30 %, panels 24 %, raised 16 %, tiles 30 %, hover 26 %, lines 34 %) at the highest strength, found by halving, at which text and dim text keep at least 4.5:1 on every surface with words and faint text 3:1 on the page and panels (faint was already below 4.5:1 in the dark theme, so 4.5 there would forbid any tint). The accent is kept as picked when it reads at 4.5:1 on the page, panels and raised surfaces, else moved towards the base's text colour just far enough; words on accent buttons are black or white, whichever reads better. Unit test: both bases, 110 tints, 14 accents (white, black, primaries, greys): every pair keeps 4.5:1. *Own accent:* Settings → Appearance "Accent colour" (colour picker and "Default"), `prefs.accent`, a device setting checked the same way against the base; while the GM sets any theme for everyone it is overridden (picker greyed out). The note in Settings says "The GM set a custom dark theme for everyone". The results are inline CSS variables on `<html>`; `data-theme-custom` says `custom` or `accent` (tests use it). *What this means in practice:* a light accent on the light base (yellow, say) is darkened to olive, and a strong tint is held back to a faint one; the picker still shows the GM's own pick. **Not done:** no preview in Game settings before the change goes to the table (the change itself is the preview); the recording link keeps its plain dark look. **For the GM to judge by eye:** the new light theme, the starting colours of Custom, and whether held-back tints are still visible enough. Browser check added to `test/share.mjs` (Ann's own accent; the GM's Custom on a light base with a black tint and a yellow accent reaches every page, with text and dim text at 4.5:1 or more and Ann's picker greyed out; back to her own accent, then Default); unit tests in `colors.test.ts`, `protocol.test.ts`, `session.test.ts`, `game.test.ts`.
++**N7 as built.** *Light theme redone* (`styles.css`): neutral greys (page `#eceef2`, panels `#f7f8fa`, raised `#ffffff`, tiles `#d4d8df`), darker text (`#14161b`, dim `#454a54`, faint `#5f6570`: all at least 4.5:1 on the page, panels and raised surfaces, unit-tested), a blue accent `#1d5fcc` with white words on it, and slightly stronger warning and error colours. *A discrepancy for the GM:* the plan says "a blue accent as in the dark theme", but the dark theme's accent is amber (`#e0a64a`); its only blue is the speaking outline (`#4c8dff`). I made the light accent blue (a darker shade of that outline, so it reads as words on white) and left the dark theme as it is; if the GM wants dark blue too, it is one line (`--accent` in `:root` and `BASES.dark.accent`). The private-message background now follows the accent (`color-mix`) instead of a fixed amber. *Custom for everyone:* Game settings "For everyone" gains "Custom" with Base (Dark / Light), Accent and Background tint (colour pickers; a drag is shown in the picker at once and saved 0.4 s after it pauses, so the game file is not written at every step). Starting colours: dark `#6aa3ff` on tint `#2d4a70`, light `#1d5fcc` on `#b4c6e0`. Stored as `theme` (the base) plus `themeCustom: { accent, tint }`; `normalize` drops a `themeCustom` that is not two `#rrggbb`. In the roster the base goes as the plain `theme` and the colours as optional `custom: { accent, tint }`, which `parse()` keeps only with a base and with both colours exactly `#` + six hex digits (rebuilt, so no other field rides along; unit-tested with near misses). An older page ignores `custom` and still shows the base: **no PROTOCOL bump**. *Readable whatever is picked* (`src/ui/colors.ts`): text colours always come from the base. The tint is mixed into the surfaces (page 30 %, panels 24 %, raised 16 %, tiles 30 %, hover 26 %, lines 34 %) at the highest strength, found by halving, at which text and dim text keep at least 4.5:1 on every surface with words and faint text 3:1 on the page and panels (faint was already below 4.5:1 in the dark theme, so 4.5 there would forbid any tint). The accent is kept as picked when it reads at 4.5:1 on the page, panels and raised surfaces, else moved towards the base's text colour just far enough; words on accent buttons are black or white, whichever reads better. Unit test: both bases, 110 tints, 14 accents (white, black, primaries, greys): every pair keeps 4.5:1. *Own accent:* Settings → Appearance "Accent colour" (colour picker and "Default"), `prefs.accent`, a device setting checked the same way against the base; while the GM sets any theme for everyone it is overridden (picker greyed out). The note in Settings says "The GM set a custom dark theme for everyone". The results are inline CSS variables on `<html>`; `data-theme-custom` says `custom` or `accent` (tests use it). *What this means in practice:* a light accent on the light base (yellow, say) is darkened to olive, and a strong tint is held back to a faint one; the picker still shows the GM's own pick. **Not done:** no preview in Game settings before the change goes to the table (the change itself is the preview); the recording link keeps its plain dark look. **For the GM to judge by eye:** the new light theme, the starting colours of Custom, and whether held-back tints are still visible enough. Browser check added to `test/share.mjs` (Ann's own accent; the GM's Custom on a light base with a black tint and a yellow accent reaches every page, with text and dim text at 4.5:1 or more and Ann's picker greyed out; back to her own accent, then Default); unit tests in `colors.test.ts`, `protocol.test.ts`, `session.test.ts`, `game.test.ts`. *Fixes from review:* the accent is now checked at 4.5:1 also on tiles, hover and the warning and error banner backgrounds (it is used there for quiet buttons and the spectator note), and faint text at 3:1 on every surface with words, also for custom tints and own accents (unit-tested over the same picks). To pass, the plain themes changed slightly: the dark faint text `#6f737c` became `#80848d` (2.7:1 on hover before; a little lighter than needed so the default Custom tint still goes in fully), and the light accent `#1d5fcc` became `#1955bb` (4.1:1 on tiles before; also the light starting accent of Custom); an own accent such as `#4c8dff` on dark is now lightened a little, as it reads only 4.0:1 on hover. The colour pickers' delayed save now works on the latest game (it no longer undoes a save made in the 0.4 s), a pick still waiting is saved when Game settings closes or another game is opened, and the picker is not reset by a save landing mid-drag (tried headless on the GM page). For the GM to judge by eye: the slightly lighter dark faint text and the slightly darker light accent.
+ 
+ **N10 as built.** *The menu:* the GM's share button is now "Show… ▾" / "Board ▾" / "Sharing screen ▾" (`data-act=show-menu`, `data-showing=nothing|board|screen`) and opens a small menu (`data-menu=show`): ✏️ Board (`board-open`), 🖥 Share screen / Stop sharing the screen (`share`, kept), ∅ Nothing (`show-nothing`), with the line "One at a time. Players see it and cannot draw." Opening the board stops a share; starting a share closes the board (in the same roster). The roster says `board: true` (never with `screen`; `parse()` drops it if both come). *Excalidraw* (`@excalidraw/excalidraw` 0.18.1, MIT) lives in `src/ui/Board.tsx`, loaded lazily through `BoardSlot.tsx` (`React.lazy`, a "Loading the board…" line, and "The board could not be loaded. Reload the page…" if the chunk fails), its CSS imported in that chunk. The board takes the shared screen's place in `Stage` and fills the space the faces leave (`FILL` in `layout.ts`; Auto now picks the strip by area, the same as by width for a fixed aspect). Layouts, "Speaker big" (as Auto) and the recording link ("everything players see" and "shared screen only" show the board, Excalidraw's own controls hidden, always following) work as with a share. *Sync* (`src/state/board.ts`, pure, unit-tested): pages that show the board send `bget`; the GM's page (`BoardHost`) answers with the whole scene, then sends only elements whose `version` changed since the last send, plus the IDs of elements gone from the scene (Excalidraw's "Open" replaces everything) and the background colour, 150 ms after the GM's last change; pictures (Excalidraw files) go once per file and page, at most 3.2 MB each. Everything travels as JSON text cut into `board` pieces of `PART_CHARS` (at most 640 pieces, about 10 MB), through one queue so a page gets payloads in order; a page (`BoardClient`) puts them together, checks every element (known type, ID, integer version; no `embeddable`/`iframe`, which would make every viewer load a web page somebody chose) and picture (PNG/JPEG/WebP/GIF data URL, no SVG, as in the chat), lets newer versions win, and hands them to Excalidraw through `restoreElements` (Excalidraw's own repair of every field). Pieces are accepted only from the GM page that let the page in (`rosterUuid`), like `ring`. A page asks again when the GM's page comes back on another connection, and when no whole scene came within 15 s. *Follow the GM:* the GM's page sends `bview` = the centre and the visible width and height in board units, 200 ms after the view stops moving. **Differs from the plan:** not the centre and zoom, but the visible area, which each page fits into its own board (zoom = the GM's zoom times a fixed factor), so a smaller window sees the same part, smaller, instead of a cut-out of it. A person who zooms or pans themselves (a view change within 0.8 s of their own pointer, wheel, key or touch on the board) stops following and gets "Follow the GM" (`data-act=board-follow`). *Saving:* the GM's page saves `games/<id>/board.excalidraw` (`serializeAsJSON`, type "local", so pictures are inside the file) one second after the last change and when the board is closed, through new `Store.saveBoard`/`loadBoard` (reads go in turn with writes), and loads it when the board is opened. **This happens whatever "Save full game log" says:** the board is game content, like the player list, not a record of the session. A board that was shown stays shown after a reload of the GM's page (`board` in `table.gm.live`); a screen share cannot (the browser asks first). The log gets `board` lines (on/off). *The GM's menu in Excalidraw:* Open, Export, Save as image, Clear, background, Help (no theme switch: the board follows the page's dark or light theme; no "save to file", the folder is the save). Viewers get Help only. **PROTOCOL 5 → 6:** a page from before would ignore the board messages and show an empty middle while the GM believes everyone sees the board, so it gets the "newer version, reload" banner instead. *Fonts:* Excalidraw fetches its fonts from a CDN by default; `vite.config.ts` copies them next to the build (`excalidraw-assets/`, 520 kB, served in dev too) and `Board.tsx` points Excalidraw there, so a page at the table loads nothing from third parties; only the 13 MB Chinese/Japanese/Korean font (Xiaolai) is left out, for which Excalidraw falls back to its CDN when such characters are drawn. *Size:* the table's own script grows from 503 to 516 kB (151 to 155 kB compressed); opening a board loads about 1.35 MB more (the board chunk 1.13 MB, 371 kB compressed; its CSS 145 kB; three UI fonts), checked in the browser. Excalidraw's diagram and Mermaid chunks are built (the site folder grows to about 9.6 MB) but are loaded only if someone uses those features. `npm audit` reports advisories in Excalidraw's dependencies (nanoid, lodash-es, katex); none was fixed here. **Not done:** players drawing (out of scope, as planned); a live pointer of the GM; files dropped on the board are not also kept in `media/`. **To check by eye:** the menu's wording and icons, the board in the dark theme, a large map picture dropped on the board reaching players (the 3.2 MB limit), the feel of "Follow the GM" (whether 0.8 s is right), and that the Excalidraw UI is usable in a narrow board next to the chat (it switches to its compact layout). Browser check added to `test/share.mjs` (the GM opens the board, draws a rectangle with Excalidraw's tool, everyone sees it view only; the GM zooms, players follow; Ann zooms herself, stops following, gets the button, follows again; the recording link shows it; Ann's and the GM's reloads keep it; `board.excalidraw` holds it; a share replaces it; "Nothing" clears it; log lines); the earlier share checks now go through the menu. Not run here (no network to the signalling server). Tried here headless: the GM page alone (menu, board loads lazily with no request outside the site, a drawn rectangle saved, kept after a reload, "Nothing"), and a two-board page wired GM-to-viewer in memory (a rectangle reaches the viewer in 160 ms, the follow ratio holds, the viewer's own zoom stops following and the button brings it back, deleting everything empties the viewer, a dropped PNG reaches the viewer). Unit tests in `board.test.ts`, `session.test.ts`, `protocol.test.ts`.
+ 
+-- 
+2.43.0
+

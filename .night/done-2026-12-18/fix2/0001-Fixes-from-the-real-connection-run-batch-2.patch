@@ -1,0 +1,133 @@
+From 4300b4b76f47d49f09bd9b2f438293760b948952 Mon Sep 17 00:00:00 2001
+From: Oleksandr Detilie <al.detillier@gmail.com>
+Date: Fri, 18 Dec 2026 02:23:34 +0000
+Subject: [PATCH] Fixes from the real-connection run (batch 2)
+
+share.mjs failed on the real connection; two causes in the test, one in the app.
+
+- Board.tsx (app): after a player reloaded with the board shown, their board stayed
+  empty about one run in three. Excalidraw gives out its API before it loads its first
+  scene, and that load replaces the scene with an empty one (no initialData). After a
+  reload the GM's board arrives quickly, was drawn from the API callback, and was then
+  wiped; nothing new came, so it stayed empty. Both boards now pass Excalidraw an
+  initialData function (called inside that load) and only put a scene in once that load
+  is done. On the GM's page this also closes the same window there: had the start wiped
+  the loaded board, the empty one would have been sent to everyone and saved over
+  board.excalidraw.
+- share.mjs (test): the N5 check looked for the chat as `.chat`, but the Settings and
+  Files panels share that class; Ann's Settings was still open, so the check read the
+  Settings panel and never opened the chat. It now uses `[data-chat]`. Because of that
+  failure Ann was still "Away" in the board check, so her zoom hit the away card.
+- share.mjs (test): TOTAL was 20 with 21 checks, so the file could never exit 0.
+
+share.mjs now passes 21 of 21, four runs in a row; vitest 224, files.mjs 10 of 10.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/src/ui/Board.tsx | 28 +++++++++++++++++++++++++---
+ web/app/test/share.mjs   |  7 ++++---
+ 2 files changed, 29 insertions(+), 6 deletions(-)
+
+diff --git a/web/app/src/ui/Board.tsx b/web/app/src/ui/Board.tsx
+index 253a304..586533d 100644
+--- a/web/app/src/ui/Board.tsx
++++ b/web/app/src/ui/Board.tsx
+@@ -47,6 +47,18 @@ function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] |
+   if (app) box.dataset.zoom = app.zoom.value.toFixed(3);
+ }
+ 
++/**
++ * Excalidraw hands out its API before it loads its first scene, and that load then replaces
++ * whatever was put in meanwhile (with an empty scene: no initialData is given). It calls
++ * `initialData` inside that load, and the scene is in place by the next task: `ready`
++ * resolves then. Until it does, nothing is put on the board.
++ */
++function sceneGate(): { ready: Promise<void>; initialData: () => null } {
++  let open = () => undefined as void;
++  const ready = new Promise<void>((r) => { open = r; });
++  return { ready, initialData: () => { setTimeout(open, 0); return null; } };
++}
++
+ export default function Board({ session, follow }: { session: Session; follow?: 'always' }) {
+   return session.isGm ? <GmBoard session={session} /> : <ViewBoard session={session} always={follow === 'always'} />;
+ }
+@@ -55,6 +67,7 @@ export default function Board({ session, follow }: { session: Session; follow?:
+ function GmBoard({ session }: { session: Session }) {
+   const theme = usePageTheme();
+   const api = useRef<ExcalidrawImperativeAPI | null>(null);
++  const [gate] = useState(sceneGate);
+   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
+   const ready = useRef(false);
+   const seen = useRef({ version: -1, files: 0, bg: '' });
+@@ -89,6 +102,8 @@ function GmBoard({ session }: { session: Session }) {
+   // Load the board saved with the game, then let changes through.
+   const start = async (a: ExcalidrawImperativeAPI) => {
+     let text: string | null = null;
++    // Else Excalidraw's own start could wipe the loaded board, and the empty one be saved over it.
++    await gate.ready;
+     try {
+       text = await session.loadBoardFile();
+       if (text) {
+@@ -202,6 +217,7 @@ function GmBoard({ session }: { session: Session }) {
+           api.current = a;
+           void start(a);
+         }}
++        initialData={gate.initialData}
+         onChange={report}
+         theme={theme}
+         validateEmbeddable={false}
+@@ -231,6 +247,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
+   const theme = usePageTheme();
+   const client = session.boardClient;
+   const api = useRef<ExcalidrawImperativeAPI | null>(null);
++  const [gate] = useState(sceneGate);
+   const [following, setFollowing] = useState(true);
+   const followRef = useRef(true);
+   followRef.current = following;
+@@ -324,10 +341,15 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
+       <Excalidraw
+         excalidrawAPI={(a) => {
+           if (api.current) return;
+-          api.current = a;
+-          drawnRev.current = -1;
+-          draw();
++          // Not before Excalidraw's own start: it would wipe a scene that had already come
++          // (a reload while the board is shown).
++          void gate.ready.then(() => {
++            api.current = a;
++            drawnRev.current = -1;
++            draw();
++          });
+         }}
++        initialData={gate.initialData}
+         onChange={onChange}
+         viewModeEnabled
+         theme={theme}
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index 1751de9..6b11df3 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -606,8 +606,9 @@ try {
+     await click(bob, '[data-act=bell-ok]');
+     await until('Bob\'s banner goes on a click', async () => (await bellBanner(bob)) === null, 5000);
+     await until('the chat line reaches Ann', () => ann.evaluate(() => {
+-      if (!document.querySelector('.chat')) document.querySelector('[data-act=chat-toggle]').click();
+-      return document.querySelector('.chat')?.textContent.includes("Break's over");
++      // [data-chat], not .chat: the settings and files panels share the .chat look.
++      if (!document.querySelector('[data-chat]')) document.querySelector('[data-act=chat-toggle]').click();
++      return document.querySelector('[data-chat]')?.textContent.includes("Break's over");
+     }), 5000);
+     // I'm back: mic and camera as before, sound back.
+     await click(ann, '[data-act=back]');
+@@ -756,6 +757,6 @@ try {
+   await browser.close();
+ }
+ 
+-const TOTAL = 20;
++const TOTAL = 21;
+ console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
+ process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
+-- 
+2.56.1
+

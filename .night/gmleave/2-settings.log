@@ -1,0 +1,6 @@
+CONTROL (GM present): note still open after chat and back to files: false
+BEFORE flows Ann {"GM":{"audioKbps":25,"videoKbps":213},"Bob":{"audioKbps":24,"videoKbps":216}} chat counts {"gm":1,"Ann":1,"Bob":1}
+NOTICE after ms {} banners Ann: []
+AWAY {"t":20167,"annSeesPlaying":"GM,Bob","annFlows":{"GM":{"audioKbps":25,"videoKbps":471},"Bob":{"audioKbps":24,"videoKbps":471}},"bobSeesPlaying":"GM,Ann","chatAnnToBob":{"send":"sent","bobGotIt":true,"annShowsOwn":true,"annNote":null},"dice":{"send":"sent","rollShownOnAnn":true,"annNote":null},"filesList":"Sheet.md","noteStillOpen":false,"noteOpensAgain":true,"noteSave":{"state":"saved","says":"✓ Saved · 10:48 AM"},"music":true,"share":true}
+BACK {"gmInAfterMs":9,"gmPageAt":"table","AnnNoticeGoneMs":10,"AnnSeesGmMs":11,"AnnPhase":"in","BobNoticeGoneMs":11,"BobSeesGmMs":12,"BobPhase":"in","annFlows":{"GM":{"audioKbps":25,"videoKbps":650},"Bob":{"audioKbps":24,"videoKbps":657}},"music":true,"share":true,"gmMusicState":"device","filesList":"no list","noteOpen":true,"noteText":"typed while the GM was away","noteSave":{"state":"saved","says":"✓ Saved · 10:48 AM"},"noteOpenAfterClick":"was open","chatCounts":{"gm":3,"Ann":3,"Bob":3},"gmHasHelloBefore":true,"annHasHelloBefore":true,"chatAfter":{"send":"sent","gmGotIt":true,"bobGotIt":true},"diceAfter":true,"timer":"⏱ 0:01:03"}
+page errors: []

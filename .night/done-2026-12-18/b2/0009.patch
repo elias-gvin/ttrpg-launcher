@@ -1,0 +1,2751 @@
+From 11cf9e596138c6caadeab83113a675bb409a280c Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 01:54:45 +0000
+Subject: [PATCH 9/9] =?UTF-8?q?Files=20and=20notes:=20a=20=F0=9F=93=81=20p?=
+ =?UTF-8?q?anel,=20everyone's=20own=20files=20on=20the=20GM's=20side=20(N1?=
+ =?UTF-8?q?1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Players keep Markdown notes and pictures, the GM also .excalidraw files
+(open on the board) and music (listed); the GM reads players' files read
+only. Stored in games/<id>/files/<person>/, reached by players through
+the GM's page (freq/fres/fpart, PROTOCOL 7), authorized by connection.
+Autosave with a "changed in the folder" warning; a small safe Markdown
+reader; "Save to my files" on chat pictures; deletes moved aside.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                     |  53 ++-
+ web/app/src/protocol/messages.ts      |  78 +++-
+ web/app/src/protocol/protocol.test.ts |  31 ++
+ web/app/src/state/files.test.ts       | 123 ++++++
+ web/app/src/state/files.ts            | 314 +++++++++++++++
+ web/app/src/state/session.test.ts     | 147 ++++++-
+ web/app/src/state/session.ts          | 281 ++++++++++++-
+ web/app/src/state/store.ts            | 119 ++++++
+ web/app/src/styles.css                |  44 +++
+ web/app/src/ui/Board.tsx              |  24 ++
+ web/app/src/ui/Chat.tsx               |  12 +-
+ web/app/src/ui/Files.tsx              | 542 ++++++++++++++++++++++++++
+ web/app/src/ui/GmApp.tsx              |   2 +
+ web/app/src/ui/Table.tsx              |  10 +-
+ web/app/src/ui/links.ts               |   4 +-
+ web/app/src/ui/markdown.test.ts       |  37 ++
+ web/app/src/ui/markdown.ts            | 191 +++++++++
+ web/app/test/files.mjs                | 355 +++++++++++++++++
+ web/docs/DEV-PLAN.md                  |   2 +
+ 19 files changed, 2356 insertions(+), 13 deletions(-)
+ create mode 100644 web/app/src/state/files.test.ts
+ create mode 100644 web/app/src/state/files.ts
+ create mode 100644 web/app/src/ui/Files.tsx
+ create mode 100644 web/app/src/ui/markdown.test.ts
+ create mode 100644 web/app/src/ui/markdown.ts
+ create mode 100644 web/app/test/files.mjs
+
+diff --git a/web/app/README.md b/web/app/README.md
+index 5a7cb73..c38b53d 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -25,6 +25,9 @@ The storage folder (chosen by the GM, changeable in Game settings):
+     games/<game-id>/game.json   name, room, room secret, players with link keys, shared links
+     games/<game-id>/logs/<start time>.jsonl   one log per session (see below)
+     games/<game-id>/board.excalidraw   the game's board (N10), a normal Excalidraw file
++    games/<game-id>/files/gm/          the GM's own files and notes (N11)
++    games/<game-id>/files/<player-id>/ each listed player's files and notes (N11)
++    games/<game-id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
+     removed/<game-id>-<time>/   games removed with "Remove game" (moved, not erased)
+ 
+ The folder holds room secrets and link keys: keep it private. A folder written by a
+@@ -235,14 +238,59 @@ clicked since may not be allowed to make sound (the bell waits at most 300 ms fo
+ engine to start, then stays quiet), and the click lets it start for the next ring. While the
+ GM is away, the GM's screen share keeps its picture but its sound track is disabled.
+ 
++## Files and notes (N11)
++
++The 📁 button in the rail opens the Files panel (in the chat's and settings' place, one panel
++at a time). Everyone has their own list of files, kept on the GM's side in the game's folder
++as plain files (see "What is stored where"), which the GM can also open and change outside
++the app. **In the app everyone changes only their own** (OPEN-QUESTIONS 77):
++
++- **Players** (with their own link): Markdown notes (＋ Note, edit, rename, delete) and
++  pictures (＋ Add picture, a drop on the panel, or "📁 Save to my files" on a chat picture),
++  PNG, JPEG, WebP or GIF; a still over 3.2 MB is made smaller (long side 3000 px) first. A
++  character sheet is just a note. **Guests, spectators and recording pages have no files**
++  (a guest link is shared, so its files would be nobody's). The panel tells players their
++  files are kept on the GM's computer and that the GM can read them.
++- **The GM**: the same, plus `.excalidraw` files ("Open on the board": it replaces what is
++  on the board, which is then saved as the game's board as usual; the file itself stays as
++  it is; one undo takes it back) and music (`.mp3 .ogg .oga .opus .wav .flac .m4a .aac`),
++  which is listed but not played: playing needs the helper app, which comes later. The GM's
++  panel has a tab per listed player that shows that player's list and opens their notes
++  (formatted, or as text) and pictures **read only**; the GM changes them in the folder.
++
++Limits: a note 200 kB, a picture 3.2 MB, 100 files per person; names at most 100 characters.
++Names are made safe (`cleanName` in `src/state/files.ts`): one plain name with no folders,
++no control or direction-changing characters, nothing Windows refuses, a known extension.
++
++Notes are edited as text with a Preview switch, and saved one second after the last key
++("Saved" / "Saving…" / "Not saved"); closing the note saves what is waiting, and leaving
++the page with unsaved text asks first. Last write wins, except that a note changed in the
++game's folder since it was opened here is not written over without asking ("Keep mine" or
++"Load theirs"): each save carries the time the writer last read or saved the file, and the
++GM's page compares it with the file's time on disk. A save that fails because the GM's page
++is away keeps the text and is tried again every 5 s. The preview is our own small Markdown
++reader (`src/ui/markdown.ts`): headings, paragraphs, lists and task boxes, quotes, code,
++emphasis, links (plain http(s) only), drawn as React elements, so no HTML is ever made from
++a note.
++
++A player's page reaches its files through the GM's page (`freq` requests: list, read, write,
++rename, delete; `fres` answers; the bytes in `fpart` pieces, like chat pictures), so files
++can be reached only while the GM's page is open. The GM's page decides whose files by the
++connection the request came on: only a listed player, let in, on that connection, and only
++their own folder; the request names no person. `src/state/files.ts` (`FilesHost`) holds the
++rules (kinds, sizes, count, names, "changed since you opened it") for the GM's own files and
++every player request alike. Pictures are checked to start like a PNG, JPEG, GIF or WebP, and
++notes to be UTF-8 text.
++
+ ## Checks
+ 
+-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync)
++    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown)
+     npm run build && npm run preview &     # serve the built site on :5173
+     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
+     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
+     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
+     node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
++    node test/files.mjs                    # N11: files and notes
+ 
+ ## Layout
+ 
+@@ -250,7 +298,8 @@ GM is away, the GM's screen share keeps its picture but its sound track is disab
+   camera/microphone handling (`media.ts`).
+ - `src/protocol/`: the join link and every message pages send each other, versioned.
+ - `src/state/`: games and the rules for letting people in (`game.ts`), the storage folder
+-  (`store.ts`), the running session (`session.ts`), this browser's choices (`prefs.ts`).
++  (`store.ts`), the running session (`session.ts`), this browser's choices (`prefs.ts`),
++  the rules for everyone's files (`files.ts`).
+ - `src/ui/`: the screens.
+ - `spike/`: the M0 test page. Throwaway; kept until M1 has been tried by hand.
+ 
+diff --git a/web/app/src/protocol/messages.ts b/web/app/src/protocol/messages.ts
+index 78bc4d0..eff2967 100644
+--- a/web/app/src/protocol/messages.ts
++++ b/web/app/src/protocol/messages.ts
+@@ -10,12 +10,15 @@ import { isQuality, type Quality } from '../rtc/quality';
+ import { validAvatar } from '../ui/avatar';
+ import { isHex } from '../ui/colors';
+ import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
++import { FILE_ERRORS, MAX_PICTURE_BYTES, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+ 
+ // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
+ // chat messages with one in it, so it is told to reload instead.
+ // 6 (N10): the board. A page from before would show an empty middle while the GM thinks
+ // everyone sees the board, so it is told to reload instead.
+-export const PROTOCOL = 6;
++// 7 (N11): files and notes. An older GM page would drop every file request, and the player's
++// files panel would wait in vain with no hint to reload, so pages are told to reload instead.
++export const PROTOCOL = 7;
+ 
+ interface Base {
+   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
+@@ -120,10 +123,27 @@ export interface BoardMsg extends Base { t: 'board'; id: string; i: number; n: n
+ export interface BoardViewMsg extends Base, BoardView { t: 'bview' }
+ /** To the GM only (N10): "send me the whole board, and its changes from now on". */
+ export interface BoardGetMsg extends Base { t: 'bget' }
++/**
++ * Player to GM only (N11): a request about the player's own files. The GM's page knows whose
++ * files from the connection it came on, never from anything in the request. `id` is the
++ * asker's own number for the request; the answer ("fres") and any pieces carry it.
++ * write: `bytes` long, its pieces follow as "fpart"; `base` is when the file was last read or
++ * saved by the asker (absent: a new file); `force` writes over a change made meanwhile.
++ */
++export interface FileReqMsg extends Base {
++  t: 'freq'; id: string; op: 'list' | 'read' | 'write' | 'rename' | 'delete';
++  name?: string; to?: string; bytes?: number; base?: number; force?: true;
++}
++/** GM to one page (N11): the answer to "freq". After a read that went through, `entry.bytes` arrive as "fpart" pieces. */
++export interface FileResMsg extends Base {
++  t: 'fres'; id: string; ok: boolean; error?: FileError; files?: FileEntry[]; entry?: FileEntry;
++}
++/** One piece of a file's bytes, as base64 text (N11): to the GM for a write, from the GM for a read. */
++export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
+ /** GM to one page: messages and rolls this page may see (new ones, or the history). */
+ export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
+ 
+-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg;
++export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg;
+ type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
+ 
+ export function make<M extends Msg>(from: string, body: Body<M>): M {
+@@ -234,6 +254,60 @@ export function parse(data: unknown): Parsed {
+       // Rebuilt, so nothing else rides along.
+       if (!validView(d)) return { ok: false, reason: 'malformed' };
+       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'bview', x: d.x, y: d.y, w: d.w, h: d.h } as BoardViewMsg };
++    case 'freq': {
++      // Rebuilt from checked fields only, so nothing else rides along.
++      const ops = ['list', 'read', 'write', 'rename', 'delete'];
++      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.op !== 'string' || !ops.includes(d.op)) return { ok: false, reason: 'malformed' };
++      const op = d.op as FileReqMsg['op'];
++      const out: FileReqMsg = { app: 'table', v: d.v, from: d.from, t: 'freq', id: d.id, op };
++      if (op !== 'list') {
++        if (!validName(d.name)) return { ok: false, reason: 'malformed' };
++        out.name = d.name;
++      }
++      if (op === 'rename') {
++        if (!validName(d.to)) return { ok: false, reason: 'malformed' };
++        out.to = d.to;
++      }
++      if (op === 'write') {
++        const bytes = d.bytes;
++        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > MAX_PICTURE_BYTES) return { ok: false, reason: 'malformed' };
++        out.bytes = bytes;
++        if (d.base !== undefined) {
++          if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };
++          out.base = d.base;
++        }
++        if (d.force === true) out.force = true;
++      }
++      return { ok: true, msg: out };
++    }
++    case 'fres': {
++      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.ok !== 'boolean') return { ok: false, reason: 'malformed' };
++      const out: FileResMsg = { app: 'table', v: d.v, from: d.from, t: 'fres', id: d.id, ok: d.ok };
++      if (!d.ok) {
++        if (!FILE_ERRORS.includes(d.error as FileError)) return { ok: false, reason: 'malformed' };
++        out.error = d.error as FileError;
++      }
++      if (d.files !== undefined) {
++        if (!Array.isArray(d.files) || d.files.length > 1000 || !d.files.every(validEntry)) return { ok: false, reason: 'malformed' };
++        out.files = (d.files as FileEntry[]).map((e) => ({ name: e.name, bytes: e.bytes, at: e.at }));
++      }
++      if (d.entry !== undefined) {
++        if (!validEntry(d.entry)) return { ok: false, reason: 'malformed' };
++        const e = d.entry;
++        out.entry = { name: e.name, bytes: e.bytes, at: e.at };
++      }
++      return { ok: true, msg: out };
++    }
++    case 'fpart': {
++      const n = d.n;
++      const i = d.i;
++      const good = typeof d.id === 'string' && d.id.length > 0 && d.id.length <= 40
++        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= partsFor(MAX_PICTURE_BYTES)
++        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
++        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
++      if (!good) return { ok: false, reason: 'malformed' };
++      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'fpart', id: d.id as string, i, n, data: d.data as string } as FilePartMsg };
++    }
+     case 'chat':
+       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
+       return { ok: true, msg: d as unknown as ChatMsg };
+diff --git a/web/app/src/protocol/protocol.test.ts b/web/app/src/protocol/protocol.test.ts
+index e33426d..8637db7 100644
+--- a/web/app/src/protocol/protocol.test.ts
++++ b/web/app/src/protocol/protocol.test.ts
+@@ -133,3 +133,34 @@ describe('messages', () => {
+     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
+   });
+ });
++
++describe('file messages (N11)', () => {
++  const base = { app: 'table', v: PROTOCOL, from: 'p_1' };
++  it('takes a well-formed request and rebuilds it from checked fields only', () => {
++    const r = parse({ ...base, t: 'freq', id: 'f1', op: 'write', name: 'Sheet.md', bytes: 10, base: 5, force: true, person: 'gm', extra: 'x' });
++    expect(r).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'write', name: 'Sheet.md', bytes: 10, base: 5, force: true } });
++    expect(parse({ ...base, t: 'freq', id: 'f1', op: 'list', name: '../x.md' })).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'list' } });
++  });
++  it('refuses names with folders, unknown kinds, unknown operations and oversized writes', () => {
++    for (const bad of [
++      { op: 'read', name: '../gm/secret.md' },
++      { op: 'read', name: 'a/b.md' },
++      { op: 'read', name: 'page.html' },
++      { op: 'read' },
++      { op: 'rename', name: 'a.md', to: '..\\b.md' },
++      { op: 'chmod', name: 'a.md' },
++      { op: 'write', name: 'a.md', bytes: 99_000_000 },
++      { op: 'write', name: 'a.md' },
++      { op: 'write', name: 'a.md', bytes: 1, base: 'x' },
++    ]) expect(parse({ ...base, t: 'freq', id: 'f1', ...bad })).toEqual({ ok: false, reason: 'malformed' });
++  });
++  it('checks answers and pieces', () => {
++    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: 'a.md', bytes: 1, at: 2 }] }).ok).toBe(true);
++    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'changed', entry: { name: 'a.md', bytes: 1, at: 2 } }).ok).toBe(true);
++    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'nope' }).ok).toBe(false);
++    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: '../a.md', bytes: 1, at: 2 }] }).ok).toBe(false);
++    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 2, data: 'AAAA' }).ok).toBe(true);
++    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 2, n: 2, data: 'AAAA' }).ok).toBe(false);
++    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 100_000, data: 'AAAA' }).ok).toBe(false);
++  });
++});
+diff --git a/web/app/src/state/files.test.ts b/web/app/src/state/files.test.ts
+new file mode 100644
+index 0000000..cd5e22d
+--- /dev/null
++++ b/web/app/src/state/files.test.ts
+@@ -0,0 +1,123 @@
++import { describe, expect, it } from 'vitest';
++import { allowed, cleanName, FilesHost, freeName, kindOf, MAX_FILES, MAX_NOTE_BYTES, memoryDisk, validName, validPerson } from './files';
++
++const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
++const png = () => new Blob([PNG], { type: 'image/png' });
++const md = (t: string) => new Blob([t], { type: 'text/plain' });
++
++describe('file names', () => {
++  it('keeps one plain name: no folders, no control or direction characters, nothing Windows refuses', () => {
++    expect(cleanName('../../game.json')).toBe('game.json');
++    expect(cleanName('..\\..\\secrets.md')).toBe('secrets.md');
++    expect(cleanName('a/b/../c.md')).toBe('c.md');
++    expect(cleanName('Note\u202Edm.exe')).toBe('Notedm.exe');
++    expect(cleanName('What? <now>.md')).toBe('What_ _now_.md');
++    expect(cleanName(' .hidden.md. ')).toBe('hidden.md');
++    expect(cleanName('con.md')).toBe('_con.md');
++    expect(cleanName('x'.repeat(300) + '.md')).toHaveLength(100);
++    expect(cleanName('x'.repeat(300) + '.md').endsWith('.md')).toBe(true);
++    for (const raw of ['../a.md', 'con.md', ' a .md ', 'x'.repeat(300) + '.md']) expect(cleanName(cleanName(raw))).toBe(cleanName(raw));
++  });
++
++  it('names only kinds the app keeps, and only clean names', () => {
++    expect(validName('Sheet.md')).toBe(true);
++    expect(validName('map.PNG')).toBe(true);
++    expect(validName('../Sheet.md')).toBe(false);
++    expect(validName('sub/Sheet.md')).toBe(false);
++    expect(validName('.md')).toBe(false);
++    expect(validName('page.html')).toBe(false);
++    expect(validName('icon.svg')).toBe(false);
++    expect(validName('')).toBe(false);
++    expect(validName(42)).toBe(false);
++    expect(kindOf('a.excalidraw')).toBe('board');
++    expect(kindOf('theme.ogg')).toBe('music');
++  });
++
++  it('players keep notes and pictures; the GM also boards and music', () => {
++    expect(allowed('a.md', false)).toBe(true);
++    expect(allowed('a.webp', false)).toBe(true);
++    expect(allowed('a.excalidraw', false)).toBe(false);
++    expect(allowed('a.mp3', false)).toBe(false);
++    expect(allowed('a.excalidraw', true)).toBe(true);
++    expect(allowed('a.mp3', true)).toBe(true);
++  });
++
++  it('a person is a plain folder name', () => {
++    expect(validPerson('p_ab12')).toBe(true);
++    expect(validPerson('gm')).toBe(true);
++    expect(validPerson('..')).toBe(false);
++    expect(validPerson('a/b')).toBe(false);
++    expect(validPerson('')).toBe(false);
++  });
++
++  it('finds a free name for a new note, whatever the case', () => {
++    expect(freeName('Note', 'md', [])).toBe('Note.md');
++    expect(freeName('Note', 'md', ['note.md', 'Note 2.md'])).toBe('Note 3.md');
++  });
++});
++
++describe('the rules the GM page applies', () => {
++  it('creates, saves, renames and deletes a note', async () => {
++    const disk = memoryDisk();
++    const host = new FilesHost(disk);
++    const made = await host.serve('p_a', false, { op: 'write', name: 'Sheet.md' }, md('# Ann'));
++    expect(made.ok).toBe(true);
++    const at = made.ok ? made.entry!.at : 0;
++    expect(await host.serve('p_a', false, { op: 'write', name: 'Sheet.md', base: at }, md('# Ann 2'))).toMatchObject({ ok: true });
++    expect(await host.serve('p_a', false, { op: 'rename', name: 'Sheet.md', to: 'Ann.md' })).toMatchObject({ ok: true, entry: { name: 'Ann.md' } });
++    expect(await host.serve('p_a', false, { op: 'list' })).toMatchObject({ ok: true, files: [{ name: 'Ann.md' }] });
++    expect(await host.serve('p_a', false, { op: 'delete', name: 'Ann.md' })).toEqual({ ok: true });
++    expect(disk.removed).toEqual(['p_a/Ann.md']);
++  });
++
++  it('says "changed" when the file changed since it was read, and writes over it only when asked', async () => {
++    const disk = memoryDisk();
++    const host = new FilesHost(disk);
++    const r = await host.serve('p_a', false, { op: 'write', name: 'n.md' }, md('one'));
++    const first = r.ok ? r.entry!.at : 0;
++    // The GM edits it in the folder.
++    await disk.write('p_a', 'n.md', md('the GM'));
++    const stale = await host.serve('p_a', false, { op: 'write', name: 'n.md', base: first }, md('mine'));
++    expect(stale).toMatchObject({ ok: false, error: 'changed', entry: { name: 'n.md' } });
++    expect(await (await disk.read('p_a', 'n.md'))!.blob.text()).toBe('the GM');
++    expect(await host.serve('p_a', false, { op: 'write', name: 'n.md', base: first, force: true }, md('mine'))).toMatchObject({ ok: true });
++    expect(await (await disk.read('p_a', 'n.md'))!.blob.text()).toBe('mine');
++  });
++
++  it('does not make a second file whose name differs only in case, nor rename onto one', async () => {
++    const host = new FilesHost(memoryDisk());
++    await host.serve('p_a', false, { op: 'write', name: 'a.md' }, md(''));
++    await host.serve('p_a', false, { op: 'write', name: 'b.md' }, md(''));
++    expect(await host.serve('p_a', false, { op: 'write', name: 'A.md' }, md(''))).toMatchObject({ ok: false, error: 'exists' });
++    expect(await host.serve('p_a', false, { op: 'rename', name: 'b.md', to: 'A.md' })).toMatchObject({ ok: false, error: 'exists' });
++    expect(await host.serve('p_a', false, { op: 'rename', name: 'a.md', to: 'A.md' })).toMatchObject({ ok: true });
++  });
++
++  it('keeps limits: size, count, kind, and what a picture really is', async () => {
++    const host = new FilesHost(memoryDisk());
++    expect(await host.serve('p_a', false, { op: 'write', name: 'big.md' }, md('x'.repeat(MAX_NOTE_BYTES + 1)))).toMatchObject({ ok: false, error: 'big' });
++    expect(await host.serve('p_a', false, { op: 'write', name: 'page.png' }, new Blob(['<html><script>'], { type: 'image/png' }))).toMatchObject({ ok: false, error: 'picture' });
++    expect(await host.serve('p_a', false, { op: 'write', name: 'map.png' }, png())).toMatchObject({ ok: true });
++    expect(await host.serve('p_a', false, { op: 'write', name: 'm.mp3' }, new Blob(['x']))).toMatchObject({ ok: false, error: 'kind' });
++    expect(await host.serve('gm', true, { op: 'write', name: 'm.mp3' }, new Blob(['x']))).toMatchObject({ ok: true });
++    expect(await host.serve('p_a', false, { op: 'write', name: '../x.md' }, md(''))).toMatchObject({ ok: false, error: 'name' });
++    expect(await host.serve('p_a', false, { op: 'rename', name: 'map.png', to: 'map.md' })).toMatchObject({ ok: false, error: 'kind' });
++    expect(await host.serve('../gm', false, { op: 'list' })).toMatchObject({ ok: false, error: 'denied' });
++    for (let i = 0; i < MAX_FILES - 1; i++) await host.serve('p_b', false, { op: 'write', name: `${i}.md` }, md(''));
++    expect(await host.serve('p_b', false, { op: 'write', name: 'one more.md' }, md(''))).toMatchObject({ ok: true });
++    expect(await host.serve('p_b', false, { op: 'write', name: 'too many.md' }, md(''))).toMatchObject({ ok: false, error: 'full' });
++    // Saving an existing file is not a new one.
++    const l = await host.serve('p_b', false, { op: 'list' });
++    const e = l.ok ? l.files!.find((f) => f.name === '0.md')! : null;
++    expect(await host.serve('p_b', false, { op: 'write', name: '0.md', base: e!.at }, md('x'))).toMatchObject({ ok: true });
++  });
++
++  it('a player list leaves out what players do not keep (a GM file put there by hand)', async () => {
++    const disk = memoryDisk();
++    await disk.write('p_a', 'secret.excalidraw', new Blob(['{}']));
++    await disk.write('p_a', 'notes.md', md('hi'));
++    const host = new FilesHost(disk);
++    expect(await host.serve('p_a', false, { op: 'list' })).toMatchObject({ ok: true, files: [{ name: 'notes.md' }] });
++    expect(await host.serve('p_a', false, { op: 'read', name: 'secret.excalidraw' })).toMatchObject({ ok: false, error: 'kind' });
++  });
++});
+diff --git a/web/app/src/state/files.ts b/web/app/src/state/files.ts
+new file mode 100644
+index 0000000..449db93
+--- /dev/null
++++ b/web/app/src/state/files.ts
+@@ -0,0 +1,314 @@
++// Files and notes (N11, OPEN-QUESTIONS 77): everyone has their own list of files, kept on
++// the GM's side in games/<id>/files/<person>/ as plain files the GM can also open outside
++// the app. In the app everyone changes only their own: a player through the GM's page,
++// the GM directly. The GM reads players' files, never writes them here.
++//
++// This file holds the rules (names, kinds, limits, who may do what, "changed since you
++// opened it"); FilesHost applies them to a FileDisk, which is the game folder on the GM's
++// page and a map in memory in the tests. No browser-only APIs, so it is unit-tested.
++
++import { MAX_IMAGE_BYTES } from './chat';
++
++/** A note (Markdown) may be this large; a character sheet is a note like any other. */
++export const MAX_NOTE_BYTES = 200_000;
++/** A picture: the same limit as a chat picture, so it travels the same way. */
++export const MAX_PICTURE_BYTES = MAX_IMAGE_BYTES;
++/**
++ * The GM's own board files and music never travel (the GM's page reads them from the
++ * folder itself), so their limits only keep the app from reading something huge into memory.
++ */
++export const MAX_BOARD_BYTES = 50_000_000;
++export const MAX_MUSIC_BYTES = 500_000_000;
++/** Files one person may keep, so a page cannot fill the GM's disk. */
++export const MAX_FILES = 100;
++/** The longest file name, extension included. */
++export const MAX_NAME = 100;
++/** The folder of the GM's own files (players' folders are their player IDs, "p_..."). */
++export const GM_FILES = 'gm';
++
++export type FileKind = 'note' | 'picture' | 'board' | 'music';
++const EXTS: Record<FileKind, string[]> = {
++  note: ['md'],
++  // No SVG: it can carry scripts (as in the chat).
++  picture: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
++  board: ['excalidraw'],
++  music: ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac'],
++};
++/** What players keep: notes and pictures. The GM also keeps boards and music (item 77). */
++const PLAYER_KINDS: FileKind[] = ['note', 'picture'];
++const GM_KINDS: FileKind[] = ['note', 'picture', 'board', 'music'];
++
++/** The picture types the app shows, by extension. Never SVG. */
++const PICTURE_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
++
++/** The kind of file a name stands for, by its extension; null when it is none the app keeps. */
++export function kindOf(name: string): FileKind | null {
++  const ext = /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1].toLowerCase();
++  if (!ext) return null;
++  for (const k of GM_KINDS) if (EXTS[k].includes(ext)) return k;
++  return null;
++}
++
++/** The type an app page gives a file's bytes: a picture type for pictures, else plain text or bytes. */
++export function typeOf(name: string): string {
++  const k = kindOf(name);
++  if (k === 'picture') return PICTURE_TYPE[/\.([A-Za-z0-9]+)$/.exec(name)![1].toLowerCase()];
++  if (k === 'note') return 'text/plain;charset=utf-8';
++  return 'application/octet-stream';
++}
++
++/** The largest file of a kind. */
++export function maxBytes(kind: FileKind): number {
++  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
++}
++
++/** The kinds a person keeps in the app. */
++export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KINDS);
++/** The extensions a person may give their files, for a file dialog. */
++export const extsFor = (gm: boolean): string[] => kindsFor(gm).flatMap((k) => EXTS[k]);
++
++// Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved).
++const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
++
++/**
++ * A file name made safe for the GM's disk, from what someone typed or what a dropped file
++ * was called: one name, no folders ("../" and "\" are gone with everything before them), no
++ * control, line-separator or direction-changing characters, none of < > : " | ? * (not
++ * allowed on Windows), no dots or spaces at either end, not a name Windows reserves, at most
++ * MAX_NAME characters with the extension kept. Applying it twice gives the same as once, so
++ * validName() can be "the name is already clean".
++ */
++export function cleanName(raw: string): string {
++  const ends = (s: string) => s.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
++  let name = ends(raw
++    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
++    .replace(/.*[\\/]/, '')
++    .replace(/[<>:"|?*]/g, '_')
++    .replace(/\s+/g, ' '));
++  if (name.length > MAX_NAME) {
++    const ext = /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0] ?? '';
++    let stem = name.slice(0, MAX_NAME - ext.length);
++    if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1);
++    name = ends(ends(stem) + ext);
++  }
++  if (RESERVED.test(name)) name = '_' + name;
++  return name;
++}
++
++/** A name that is already clean and names a kind of file the app keeps. */
++export function validName(name: unknown): name is string {
++  return typeof name === 'string' && name.length > 0 && name.length <= MAX_NAME && name === cleanName(name) && kindOf(name) !== null;
++}
++
++/** May this person keep a file of this name in the app? */
++export function allowed(name: string, gm: boolean): boolean {
++  const k = validName(name) ? kindOf(name) : null;
++  return !!k && kindsFor(gm).includes(k);
++}
++
++/** "Session 3" + ".md": a name for a new note that is not taken yet. */
++export function freeName(stem: string, ext: string, taken: readonly string[]): string {
++  const lower = new Set(taken.map((t) => t.toLowerCase()));
++  const base = cleanName(`${stem}.${ext}`);
++  if (!lower.has(base.toLowerCase())) return base;
++  for (let i = 2; ; i++) {
++    const n = cleanName(`${stem} ${i}.${ext}`);
++    if (!lower.has(n.toLowerCase())) return n;
++  }
++}
++
++/** A person's folder name: the GM's ("gm") or a player's ID. Nothing that could leave the files folder. */
++export const validPerson = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p);
++
++/** One file in a list: its name, size, and when it last changed on the GM's disk (ms). */
++export interface FileEntry { name: string; bytes: number; at: number }
++
++export function validEntry(v: unknown): v is FileEntry {
++  if (!v || typeof v !== 'object') return false;
++  const e = v as Record<string, unknown>;
++  return validName(e.name) && typeof e.bytes === 'number' && Number.isInteger(e.bytes) && e.bytes >= 0 && e.bytes <= MAX_MUSIC_BYTES
++    && typeof e.at === 'number' && Number.isFinite(e.at) && e.at >= 0;
++}
++
++/** Why a file request did not go through. The words are in errorText(). */
++export type FileError =
++  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'away' | 'timeout' | 'picture';
++export const FILE_ERRORS: readonly FileError[] = ['name', 'kind', 'big', 'full', 'exists', 'missing', 'changed', 'denied', 'failed', 'away', 'timeout', 'picture'];
++
++export function errorText(e: FileError, name?: string): string {
++  const it = name ? `“${name}”` : 'The file';
++  switch (e) {
++    case 'name': return 'That name cannot be used for a file.';
++    case 'kind': return 'This kind of file cannot be kept here.';
++    case 'big': return `${it} is too large (notes up to 200 kB, pictures up to 3.2 MB).`;
++    case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
++    case 'exists': return 'There is already a file with that name.';
++    case 'missing': return `${it} is not there any more.`;
++    case 'changed': return `${it} was changed in the game's folder since you opened it.`;
++    case 'denied': return 'You cannot change these files here.';
++    case 'away': return "The GM's page is not connected: your files are kept there. Try again when it is back.";
++    case 'timeout': return "The GM's page did not answer. Try again.";
++    case 'picture': return 'This is not a PNG, JPEG, WebP or GIF picture.';
++    default: return `${it} could not be saved or read.`;
++  }
++}
++
++/** The thing that stores files: the game folder on the GM's page. Names are already checked. */
++export interface FileDisk {
++  list(person: string): Promise<FileEntry[]>;
++  /** The file with its entry, or null when it is not there. */
++  read(person: string, name: string): Promise<{ blob: Blob; entry: FileEntry } | null>;
++  /** Writes (creates or replaces) a file; returns its entry as now on disk. */
++  write(person: string, name: string, blob: Blob): Promise<FileEntry>;
++  /** Renames a file; the new name is free (checked before). */
++  rename(person: string, from: string, to: string): Promise<FileEntry>;
++  /** Takes a file out of the list (the game folder keeps it aside, see Store.removeFile). */
++  remove(person: string, name: string): Promise<void>;
++}
++
++/** What one asks of one person's files. */
++export type FileReq =
++  | { op: 'list' }
++  | { op: 'read'; name: string }
++  /** `base`: when the file was last read or saved by the writer (FileEntry.at); absent for a new file. */
++  | { op: 'write'; name: string; base?: number; force?: boolean }
++  | { op: 'rename'; name: string; to: string }
++  | { op: 'delete'; name: string };
++
++export type FileResult =
++  | { ok: true; files?: FileEntry[]; entry?: FileEntry; blob?: Blob }
++  | { ok: false; error: FileError; entry?: FileEntry };
++
++const fail = (error: FileError, entry?: FileEntry): FileResult => ({ ok: false, error, ...(entry ? { entry } : {}) });
++
++/** Is this what a picture of its extension starts with? So a player cannot keep a web page named "map.png". */
++export async function looksLikePicture(blob: Blob): Promise<boolean> {
++  const b = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
++  const at = (i: number, ...v: number[]) => v.every((x, k) => b[i + k] === x);
++  return at(0, 0x89, 0x50, 0x4e, 0x47) // PNG
++    || at(0, 0xff, 0xd8, 0xff) // JPEG
++    || at(0, 0x47, 0x49, 0x46, 0x38) // GIF
++    || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)); // WebP
++}
++
++/** Is this text a note can be: UTF-8, as a Markdown file is. */
++async function isText(blob: Blob): Promise<boolean> {
++  try {
++    new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer());
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++/**
++ * The GM's page applies the rules here, for the GM's own files and for every request from a
++ * player's page alike. `gm`: the person is the GM (wider kinds of file). Who may ask for whose
++ * files is decided by the caller (Session), which passes only the asker's own folder.
++ */
++export class FilesHost {
++  constructor(private readonly disk: FileDisk) {}
++
++  /**
++   * One request. A write brings its bytes in `blob`. Lists and reads may name any kind (a
++   * GM's file someone put in a player's folder by hand is listed, and opened read-only);
++   * changes only the kinds this person keeps.
++   */
++  async serve(person: string, gm: boolean, req: FileReq, blob?: Blob): Promise<FileResult> {
++    if (!validPerson(person)) return fail('denied');
++    try {
++      const shown = (list: FileEntry[]) => list.filter((e) => allowed(e.name, gm)).sort((a, b) => a.name.localeCompare(b.name));
++      switch (req.op) {
++        case 'list':
++          return { ok: true, files: shown(await this.disk.list(person)) };
++        case 'read': {
++          if (!allowed(req.name, gm)) return fail('kind');
++          const got = await this.disk.read(person, req.name);
++          if (!got) return fail('missing');
++          // Music and boards are not sent anywhere; a note or picture over its limit (put there by hand) is not either.
++          if (!gm && got.entry.bytes > maxBytes(kindOf(req.name)!)) return fail('big', got.entry);
++          return { ok: true, entry: got.entry, blob: got.blob };
++        }
++        case 'write': {
++          if (!validName(req.name)) return fail('name');
++          if (!allowed(req.name, gm)) return fail('kind');
++          const kind = kindOf(req.name)!;
++          if (!blob || blob.size > maxBytes(kind)) return fail('big');
++          if (kind === 'picture' && !(await looksLikePicture(blob))) return fail('picture');
++          if (kind === 'note' && !(await isText(blob))) return fail('kind');
++          const list = await this.disk.list(person);
++          const same = list.find((e) => e.name.toLowerCase() === req.name.toLowerCase());
++          if (same) {
++            // A new file whose name is taken, or one with a different case (one file on Windows and macOS).
++            if (req.base === undefined || same.name !== req.name) return fail('exists', same);
++            // Changed on the GM's disk since the writer read it: say so, unless they chose to write over it.
++            if (same.at !== req.base && !req.force) return fail('changed', same);
++          } else {
++            if (req.base !== undefined && !req.force) return fail('missing');
++            if (list.length >= MAX_FILES) return fail('full');
++          }
++          return { ok: true, entry: await this.disk.write(person, req.name, blob) };
++        }
++        case 'rename': {
++          if (!validName(req.to)) return fail('name');
++          if (!allowed(req.name, gm) || !allowed(req.to, gm)) return fail('kind');
++          // The kind stays: a note does not become a picture by its name.
++          if (kindOf(req.name) !== kindOf(req.to)) return fail('kind');
++          const list = await this.disk.list(person);
++          if (!list.some((e) => e.name === req.name)) return fail('missing');
++          if (req.to === req.name) return { ok: true, entry: list.find((e) => e.name === req.name) };
++          const taken = list.find((e) => e.name.toLowerCase() === req.to.toLowerCase() && e.name !== req.name);
++          if (taken) return fail('exists', taken);
++          return { ok: true, entry: await this.disk.rename(person, req.name, req.to) };
++        }
++        case 'delete': {
++          if (!allowed(req.name, gm)) return fail('kind');
++          const list = await this.disk.list(person);
++          if (!list.some((e) => e.name === req.name)) return fail('missing');
++          await this.disk.remove(person, req.name);
++          return { ok: true };
++        }
++      }
++    } catch {
++      return fail('failed');
++    }
++    return fail('failed');
++  }
++}
++
++/** A FileDisk in memory: the tests' game folder. */
++export function memoryDisk(clock = () => Date.now()): FileDisk & { files: Map<string, { blob: Blob; at: number }>; removed: string[] } {
++  const files = new Map<string, { blob: Blob; at: number }>();
++  const removed: string[] = [];
++  const key = (p: string, n: string) => `${p}/${n}`;
++  return {
++    files,
++    removed,
++    async list(person) {
++      const out: FileEntry[] = [];
++      for (const [k, f] of files) if (k.startsWith(person + '/')) out.push({ name: k.slice(person.length + 1), bytes: f.blob.size, at: f.at });
++      return out;
++    },
++    async read(person, name) {
++      const f = files.get(key(person, name));
++      return f ? { blob: f.blob, entry: { name, bytes: f.blob.size, at: f.at } } : null;
++    },
++    async write(person, name, blob) {
++      const prev = files.get(key(person, name));
++      // Always a new time, as a disk would give (also within the same millisecond in tests).
++      const at = Math.max(clock(), (prev?.at ?? 0) + 1);
++      files.set(key(person, name), { blob, at });
++      return { name, bytes: blob.size, at };
++    },
++    async rename(person, from, to) {
++      const f = files.get(key(person, from))!;
++      files.delete(key(person, from));
++      files.set(key(person, to), f);
++      return { name: to, bytes: f.blob.size, at: f.at };
++    },
++    async remove(person, name) {
++      files.delete(key(person, name));
++      removed.push(key(person, name));
++    },
++  };
++}
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index f63f273..369fdc6 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -70,7 +70,8 @@ import { PROTOCOL } from '../protocol/messages';
+ import * as roomModule from '../rtc/room';
+ import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
+ import { newGame, newPlayer, type Game } from './game';
+-import { BELL_TEXT, MEDIA_TIMEOUT_MS, Session } from './session';
++import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
++import { memoryDisk } from './files';
+ 
+ const settle = () => new Promise((r) => setTimeout(r, 30));
+ const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
+@@ -1132,3 +1133,147 @@ describe('the board (N10)', () => {
+     expect(await t.a.loadBoardFile()).toBeNull();
+   });
+ });
++
++describe('files and notes (N11)', () => {
++  /** A table whose GM page has a files folder in memory, plus a guest player. */
++  async function filesTable() {
++    game = newGame('Test');
++    const ann = newPlayer('Ann');
++    const bob = newPlayer('Bob');
++    game = { ...game, players: [ann, bob] };
++    log = [];
++    const disk = memoryDisk();
++    const base = { room: game.room, password: game.password };
++    const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: () => undefined, files: disk } });
++    const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
++    const a = page(ann.id, ann.key, 'Ann');
++    const b = page(bob.id, bob.key, 'Bob');
++    const watchLink = game.guestLinks.find((g) => g.role === 'watch')!;
++    const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
++    const w = page('w1', watchLink.key, 'Wendy', { guest: watchLink.id, watch: true });
++    const g = page('g1', guestLink.key, 'Gus', { guest: guestLink.id });
++    const all = [gm, a, b, w, g];
++    for (const s of all) await (s.room as unknown as { join(): Promise<void> }).join();
++    tick(...all); tick(...all);
++    await settle();
++    return { gm, a, b, w, g, ann, bob, disk };
++  }
++  /** Sends a file request straight from a page's room, as a page of somebody's own making would, and returns the answer. */
++  async function raw(s: Session, req: object): Promise<unknown> {
++    const room = s.room as unknown as { onMessage: (m: { t: string; id?: string }, u: string) => void; send(m: unknown, u?: string): void };
++    const was = room.onMessage;
++    let got: unknown;
++    room.onMessage = (m, u) => { if (m.t === 'fres' && m.id === 'raw1') got = m; else was(m, u); };
++    room.send({ app: 'table', v: PROTOCOL, from: (s.room as unknown as { opts: { id: string } }).opts.id, t: 'freq', id: 'raw1', ...req }, 'u-' + game.gmId);
++    await settle();
++    room.onMessage = was;
++    return got;
++  }
++  const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof FileProblem ? e.code : String(e)));
++
++  it('a player keeps notes in their own folder on the GM side, and reads them back', async () => {
++    const t = await filesTable();
++    expect(t.a.hasFiles).toBe(true);
++    const e = await t.a.fileWrite('Sheet.md', new Blob(['# Ann\nHP 12']));
++    expect(t.disk.files.has(`${t.ann.id}/Sheet.md`)).toBe(true);
++    expect((await t.a.fileList()).map((f) => f.name)).toEqual(['Sheet.md']);
++    const r = await t.a.fileRead('Sheet.md');
++    expect(await r.blob.text()).toBe('# Ann\nHP 12');
++    expect(r.entry.at).toBe(e.at);
++    // Bob sees only his own (empty) list.
++    expect(await t.b.fileList()).toEqual([]);
++    expect(await code(t.b.fileRead('Sheet.md'))).toBe('missing');
++    // Renaming and deleting.
++    await t.a.fileRename('Sheet.md', 'Ann.md');
++    await t.a.fileDelete('Ann.md');
++    expect(await t.a.fileList()).toEqual([]);
++    expect(t.disk.removed).toEqual([`${t.ann.id}/Ann.md`]);
++  });
++
++  it('a picture travels in pieces both ways', async () => {
++    const t = await filesTable();
++    const bytes = new Uint8Array(70_000);
++    bytes.set([0x89, 0x50, 0x4e, 0x47]);
++    for (let i = 4; i < bytes.length; i++) bytes[i] = i % 251;
++    await t.a.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }));
++    const r = await t.a.fileRead('map.png');
++    expect(r.blob.type).toBe('image/png');
++    expect(new Uint8Array(await r.blob.arrayBuffer())).toEqual(bytes);
++  });
++
++  it('guests, spectators and recording pages have no files, even when they ask', async () => {
++    const t = await filesTable();
++    expect(t.g.hasFiles).toBe(false);
++    expect(t.w.hasFiles).toBe(false);
++    expect(await code(t.g.fileList())).toBe('denied');
++    // A page that skips its own checks is still refused by the GM's page.
++    for (const s of [t.g, t.w]) expect(await raw(s, { op: 'write', name: 'x.md', bytes: 0 })).toMatchObject({ ok: false, error: 'denied' });
++    expect(t.disk.files.size).toBe(0);
++  });
++
++  it('a player cannot reach another folder: the request names no person, and kinds are checked', async () => {
++    const t = await filesTable();
++    await t.gm.fileWrite('secret.md', new Blob(['plans']));
++    await t.b.fileWrite('bob.md', new Blob(['mine']));
++    // A path in the name is refused on the page, and by the GM's page for a page that skips that check.
++    expect(await code(t.a.fileRead('../gm/secret.md'))).toBe('name');
++    expect(await raw(t.a, { op: 'read', name: '../gm/secret.md' })).toMatchObject({ ok: false, error: 'kind' });
++    // The GM's own kinds are refused for a player.
++    expect(await code(t.a.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
++    expect(await code(t.a.fileList(t.bob.id))).toBe('denied');
++    expect((await t.a.fileList()).length).toBe(0);
++  });
++
++  it('the GM sees players\' lists and reads their files, but changes only their own', async () => {
++    const t = await filesTable();
++    await t.a.fileWrite('Sheet.md', new Blob(['HP 12']));
++    expect(t.gm.filePeople().map((p) => p.name)).toEqual(['Mine', 'Ann', 'Bob']);
++    expect((await t.gm.fileList(t.ann.id)).map((f) => f.name)).toEqual(['Sheet.md']);
++    expect(await (await t.gm.fileRead('Sheet.md', t.ann.id)).blob.text()).toBe('HP 12');
++    // Writing a player's file goes through the folder, not the app.
++    expect(await code((t.gm as unknown as { fileAsk(r: object, p: string, b: Blob): Promise<unknown> }).fileAsk({ op: 'write', name: 'Sheet.md' }, t.ann.id, new Blob(['x'])))).toBe('denied');
++    expect(await code(t.gm.fileList('p_nobody'))).toBe('denied');
++    // The GM's own: wider kinds.
++    await t.gm.fileWrite('Dungeon.excalidraw', new Blob(['{"type":"excalidraw","elements":[]}']));
++    expect((await t.gm.fileList()).map((f) => f.name)).toEqual(['Dungeon.excalidraw']);
++  });
++
++  it('a note changed on the GM side since it was opened is not written over without asking', async () => {
++    const t = await filesTable();
++    const first = await t.a.fileWrite('n.md', new Blob(['one']));
++    await t.disk.write(t.ann.id, 'n.md', new Blob(['edited by the GM']));
++    expect(await code(t.a.fileWrite('n.md', new Blob(['two']), first.at))).toBe('changed');
++    await t.a.fileWrite('n.md', new Blob(['two']), first.at, true);
++    expect(await (await t.a.fileRead('n.md')).blob.text()).toBe('two');
++  });
++
++  it('a request while the GM page is away fails at once with "away"', async () => {
++    const t = await filesTable();
++    await t.gm.room.leave();
++    await settle();
++    expect(await code(t.a.fileList())).toBe('away');
++  });
++
++  it('a player saves a chat picture to their files', async () => {
++    const t = await filesTable();
++    const bytes = new Uint8Array(30_000).map((_, i) => (i * 7) % 251);
++    bytes.set([0x89, 0x50, 0x4e, 0x47]);
++    const thumb = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2Q==';
++    t.a.sayImage(new Blob([bytes], { type: 'image/png' }), { type: 'image/png', w: 8, h: 6, bytes: bytes.length, thumb });
++    await new Promise((r) => setTimeout(r, 150));
++    const id = t.b.chatView()[0].id;
++    t.b.openMedia(id);
++    await new Promise((r) => setTimeout(r, 150));
++    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann.png');
++    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann 2.png');
++    expect(t.disk.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
++  });
++
++  it('the GM opens a board file on the board', async () => {
++    const t = await filesTable();
++    await t.gm.fileWrite('Map.excalidraw', new Blob(['{"type":"excalidraw"}']));
++    await t.gm.openOnBoard('Map.excalidraw');
++    expect(t.gm.boardOn).toBe(true);
++    expect(t.gm.boardLoad).toMatchObject({ name: 'Map.excalidraw', text: '{"type":"excalidraw"}', seq: 1 });
++  });
++});
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index 3cc223d..ae7e39d 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -10,7 +10,7 @@
+ // and writes their own client could still fetch the streams. Changing the room password
+ // in Game settings shuts that door.
+ 
+-import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
++import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+ import type { RoomWant } from '../protocol/link';
+ import { captureScreen } from '../rtc/media';
+ import type { Quality } from '../rtc/quality';
+@@ -19,6 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
+ import { roll as rollDice } from './dice';
+ import { admit, savesLog, type Game } from './game';
+ import { BoardClient, BoardHost } from './board';
++import { cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
+ 
+ /** The chat line of "Break's over: call everyone back" (N5). */
+ export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
+@@ -53,8 +54,19 @@ export interface GmSide {
+   loadBoard?(): Promise<string | null>;
+   /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
+   setAsideBoard?(text: string): Promise<string>;
++  /** Everyone's files and notes (N11): games/<id>/files/<person>/. */
++  files?: FileDisk;
+ }
+ 
++/** A file request that did not go through, with the reason (and the file as it is now, for "changed" and "exists"). */
++export class FileProblem extends Error {
++  constructor(readonly code: FileError, readonly entry?: FileEntry) {
++    super(code);
++  }
++}
++/** A file request (or a read's pieces) that hears nothing for this long is given up. */
++export const FILE_TIMEOUT_MS = 20_000;
++
+ /**
+  * A chat picture on this page: being fetched, here (as an address an <img> can show), not
+  * fetched this time (failed: try again), or not kept by the GM's page any more (gone).
+@@ -143,6 +155,7 @@ export class Session {
+       this.quality = opts.gm.game()?.quality ?? 'auto';
+       this.showPrivate = !!opts.gm.game()?.showPrivate;
+       this.boardOn = !!opts.board;
++      this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
+       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
+     }
+     this.room.onChange = () => {
+@@ -367,6 +380,264 @@ export class Session {
+     this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
+   }
+ 
++  // --- files and notes (N11) ---
++
++  /** GM: the rules for everyone's files, over the game folder. */
++  private readonly filesHost: FilesHost | null = null;
++
++  /**
++   * Whether this page has files: the GM's page (with a folder), and a listed player's page
++   * that was let in. Guests, spectators and recording pages have none (item 77): a guest
++   * link is shared, so files under it would be nobody's in particular.
++   */
++  get hasFiles(): boolean {
++    if (this.opts.gm) return !!this.filesHost;
++    return !!this.opts.gmId && !this.opts.watch && !this.opts.guest && this.phase === 'in';
++  }
++
++  /** Whether a player's page can reach its files now: the GM's page is here and let it in on this connection. */
++  get filesReachable(): boolean {
++    return this.opts.gm ? !!this.filesHost : this.hasFiles && this.canSay;
++  }
++
++  /** GM: whose files there are to look at: "Mine", then every listed player of the game. */
++  filePeople(): { id: string; name: string }[] {
++    if (!this.opts.gm) return [];
++    return [{ id: GM_FILES, name: 'Mine' }, ...this.opts.gm.game().players.map((p) => ({ id: p.id, name: p.name }))];
++  }
++
++  /** The files of this page's person; on the GM's page also a player's (`person`), read only. */
++  async fileList(person?: string): Promise<FileEntry[]> {
++    return (await this.fileAsk({ op: 'list' }, person)).files ?? [];
++  }
++
++  /** A file's bytes (typed by its name: a picture type, plain text, or plain bytes) and its entry. */
++  async fileRead(name: string, person?: string): Promise<{ blob: Blob; entry: FileEntry }> {
++    const r = await this.fileAsk({ op: 'read', name }, person);
++    if (!r.blob || !r.entry) throw new FileProblem('failed');
++    return { blob: r.blob.type === typeOf(name) ? r.blob : new Blob([r.blob], { type: typeOf(name) }), entry: r.entry };
++  }
++
++  /**
++   * Save one of this person's files. `base`: when it was last read or saved here (its
++   * entry's `at`); absent for a new file. Throws FileProblem('changed') when the file
++   * changed on the GM's side meanwhile, unless `force`.
++   */
++  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean): Promise<FileEntry> {
++    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob);
++    if (!r.entry) throw new FileProblem('failed');
++    return r.entry;
++  }
++
++  async fileRename(name: string, to: string): Promise<FileEntry> {
++    const r = await this.fileAsk({ op: 'rename', name, to });
++    if (!r.entry) throw new FileProblem('failed');
++    return r.entry;
++  }
++
++  async fileDelete(name: string): Promise<void> {
++    await this.fileAsk({ op: 'delete', name });
++  }
++
++  private fileSeq = 0;
++  /** Player pages: requests sent to the GM's page and not answered yet, by request ID. */
++  private readonly fileWaits = new Map<string, {
++    done: (r: FileResult) => void; timer: ReturnType<typeof setTimeout>;
++    /** A read: its answer carries the entry, and the bytes follow in pieces. */
++    read: boolean; entry?: FileEntry; parts?: string[]; got: number; name?: string;
++  }>();
++  /** GM: a player's file coming in, one per person at a time, by the player's ID. */
++  private readonly fileUploads = new Map<string, { msg: FileReqMsg; uuid: string; parts: string[]; got: number }>();
++
++  /** One request, answered here (the GM's page) or by the GM's page. Throws FileProblem when it did not go through. */
++  private async fileAsk(req: FileReq, person?: string, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
++    let r: FileResult;
++    if (this.opts.gm) {
++      const who = person ?? GM_FILES;
++      // In the app the GM changes only their own files; players' files only through the folder (item 77).
++      if (!this.filesHost || (who !== GM_FILES && req.op !== 'list' && req.op !== 'read')) throw new FileProblem('denied');
++      if (who !== GM_FILES && !this.opts.gm.game().players.some((p) => p.id === who)) throw new FileProblem('denied');
++      r = await this.filesHost.serve(who, who === GM_FILES, req, blob);
++    } else {
++      if (!this.hasFiles || person !== undefined) throw new FileProblem('denied');
++      // The GM's page checks again; a name it would refuse is not sent at all.
++      if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
++      r = await this.fileRemote(req, blob);
++    }
++    if (!r.ok) throw new FileProblem(r.error, r.entry);
++    return r;
++  }
++
++  private async fileRemote(req: FileReq, blob?: Blob): Promise<FileResult> {
++    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
++    if (!uuid || !this.canSay) return { ok: false, error: 'away' };
++    if (req.op === 'write' && (!blob || blob.size > MAX_PICTURE_BYTES)) return { ok: false, error: 'big' };
++    const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
++    const b64 = blob ? await blobToBase64(blob) : '';
++    return new Promise<FileResult>((resolve) => {
++      const wait = {
++        done: (r: FileResult) => {
++          clearTimeout(this.fileWaits.get(id)?.timer);
++          this.fileWaits.delete(id);
++          resolve(r);
++        },
++        timer: setTimeout(() => wait.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS),
++        got: 0,
++        read: req.op === 'read',
++        name: 'name' in req ? req.name : undefined,
++      };
++      this.fileWaits.set(id, wait);
++      const msg: Omit<FileReqMsg, 'app' | 'v' | 'from'> = { t: 'freq', id, op: req.op };
++      if (req.op !== 'list') msg.name = req.name;
++      if (req.op === 'rename') msg.to = req.to;
++      if (req.op === 'write') {
++        msg.bytes = blob!.size;
++        if (req.base !== undefined) msg.base = req.base;
++        if (req.force) msg.force = true;
++      }
++      this.room.send(make<FileReqMsg>(this.opts.id, msg), uuid);
++      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, () => {
++        // Sending a large picture takes a while: the wait for the answer starts when it is all sent.
++        const w = this.fileWaits.get(id);
++        if (!w) return;
++        clearTimeout(w.timer);
++        w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
++      });
++    });
++  }
++
++  /** A file's bytes in pieces, with a breath every few, as chat pictures go. */
++  private async sendFileParts(b64: string, id: string, uuid: string, sent?: () => void): Promise<void> {
++    const n = Math.ceil(b64.length / PART_CHARS);
++    for (let i = 0; i < n; i++) {
++      this.room.send(make<FilePartMsg>(this.opts.id, { t: 'fpart', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
++      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
++    }
++    sent?.();
++  }
++
++  /** Player page: the GM's page answered a file request. */
++  private takeFileRes(msg: FileResMsg): void {
++    const w = this.fileWaits.get(msg.id);
++    if (!w || w.entry) return;
++    if (!msg.ok) return w.done({ ok: false, error: msg.error ?? 'failed', ...(msg.entry ? { entry: msg.entry } : {}) });
++    // A read: the bytes follow in pieces (none for an empty file).
++    if (w.read && w.name !== undefined) {
++      if (!msg.entry || msg.entry.name !== w.name) return w.done({ ok: false, error: 'failed' });
++      w.entry = msg.entry;
++      if (msg.entry.bytes === 0) return w.done({ ok: true, entry: msg.entry, blob: new Blob([], { type: typeOf(w.name) }) });
++      clearTimeout(w.timer);
++      w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
++      return;
++    }
++    w.done({ ok: true, ...(msg.files ? { files: msg.files } : {}), ...(msg.entry ? { entry: msg.entry } : {}) });
++  }
++
++  /** Player page: a piece of a file being read. */
++  private takeFilePiece(msg: FilePartMsg): void {
++    const w = this.fileWaits.get(msg.id);
++    if (!w?.entry || !w.name) return;
++    w.parts ??= new Array<string>(msg.n);
++    if (w.parts.length !== msg.n || w.parts[msg.i] !== undefined) return;
++    w.parts[msg.i] = msg.data;
++    clearTimeout(w.timer);
++    w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
++    if (++w.got < msg.n) return;
++    try {
++      const blob = base64ToBlob(w.parts.join(''), typeOf(w.name));
++      if (blob.size !== w.entry.bytes) throw new Error('size');
++      w.done({ ok: true, entry: w.entry, blob });
++    } catch {
++      w.done({ ok: false, error: 'failed' });
++    }
++  }
++
++  /**
++   * GM: may this request's sender use files at all? Only a listed player (a personal link),
++   * let in, on the connection they were let in on, and only for their own folder: the folder
++   * is the sender's ID, which the room has already matched to the connection. Guests,
++   * spectators and recording pages get "denied".
++   */
++  private fileAsker(from: string, uuid: string): boolean {
++    const e = this.roster.get(from);
++    return !!this.opts.gm && !!this.filesHost && e?.role === 'player' && !e.rec && !this.guests.has(from)
++      && this.room.peers.get(from)?.uuid === uuid
++      && this.opts.gm.game().players.some((p) => p.id === from);
++  }
++
++  /** GM: a player's page asks about its files. */
++  private takeFileReq(msg: FileReqMsg, uuid: string): void {
++    const answer = (r: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...r }), uuid);
++    if (!this.fileAsker(msg.from, uuid)) return answer({ ok: false, error: 'denied' });
++    if (msg.op === 'write') {
++      const n = Math.ceil(Math.ceil(msg.bytes! / 3) * 4 / PART_CHARS);
++      // A new upload from the same person replaces one that never finished.
++      if (n > 0) return void this.fileUploads.set(msg.from, { msg, uuid, parts: new Array<string>(n), got: 0 });
++      return void this.serveFileReq(msg, uuid, new Blob([]));
++    }
++    void this.serveFileReq(msg, uuid);
++  }
++
++  /** GM: a piece of a player's file coming in. */
++  private takeFileUpload(msg: FilePartMsg, uuid: string): void {
++    const up = this.fileUploads.get(msg.from);
++    if (!up || up.msg.id !== msg.id || up.uuid !== uuid || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
++    up.parts[msg.i] = msg.data;
++    if (++up.got < up.parts.length) return;
++    this.fileUploads.delete(msg.from);
++    let blob: Blob;
++    try {
++      blob = base64ToBlob(up.parts.join(''), typeOf(up.msg.name!));
++    } catch {
++      return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
++    }
++    if (blob.size !== up.msg.bytes) return this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ok: false, error: 'failed' }), uuid);
++    void this.serveFileReq(up.msg, uuid, blob);
++  }
++
++  private async serveFileReq(msg: FileReqMsg, uuid: string, blob?: Blob): Promise<void> {
++    const req: FileReq = msg.op === 'list' ? { op: 'list' }
++      : msg.op === 'read' ? { op: 'read', name: msg.name! }
++      : msg.op === 'write' ? { op: 'write', name: msg.name!, ...(msg.base !== undefined ? { base: msg.base } : {}), ...(msg.force ? { force: true } : {}) }
++      : msg.op === 'rename' ? { op: 'rename', name: msg.name!, to: msg.to! }
++      : { op: 'delete', name: msg.name! };
++    // The folder is the asker's own, always: the request names no person.
++    const r = await this.filesHost!.serve(msg.from, false, req, blob);
++    const send = (body: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...body }), uuid);
++    if (!r.ok) return send({ ok: false, error: r.error, ...(r.entry ? { entry: r.entry } : {}) });
++    send({ ok: true, ...(r.files ? { files: r.files } : {}), ...(r.entry ? { entry: r.entry } : {}) });
++    if (msg.op === 'read' && r.blob && r.blob.size > 0) await this.sendFileParts(await blobToBase64(r.blob), msg.id, uuid);
++  }
++
++  /**
++   * "Save to my files" on a chat picture that is open (N11: players save pictures): kept
++   * under a free name like "Picture from Ann.webp". Resolves with the name it got.
++   */
++  async keepChatPicture(itemId: string): Promise<string> {
++    const item = this.chat.find((it) => it.id === itemId);
++    const blob = this.media.get(itemId)?.blob;
++    if (!item?.image || !blob) throw new FileProblem('missing');
++    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type];
++    if (!ext) throw new FileProblem('picture');
++    const taken = (await this.fileList()).map((f) => f.name);
++    const name = freeName(cleanName(`Picture from ${item.name}`).replace(/\.+$/, '') || 'Picture', ext, taken);
++    await this.fileWrite(name, blob);
++    return name;
++  }
++
++  /** GM: a board file from the GM's own files, waiting to be put on the board. `seq` goes up with each. */
++  boardLoad: { name: string; text: string; seq: number } | null = null;
++  private boardLoads = 0;
++
++  /** GM: open one of the GM's .excalidraw files on the board (it replaces what is on the board; the file itself stays as it is). */
++  async openOnBoard(name: string): Promise<void> {
++    if (!this.opts.gm || kindOf(name) !== 'board') return;
++    const { blob } = await this.fileRead(name);
++    this.boardLoad = { name, text: await blob.text(), seq: ++this.boardLoads };
++    if (!this.boardOn) await this.openBoard();
++    this.emit();
++  }
++
+   // --- chat ---
+ 
+   /** The messages this page shows. */
+@@ -1027,6 +1298,7 @@ export class Session {
+       if (!this.room.peers.has(id)) {
+         this.log({ type: 'leave', id, name: entry.name, role: entry.role });
+         this.roster.delete(id);
++        this.fileUploads.delete(id);
+         changed = true;
+       }
+     }
+@@ -1052,6 +1324,8 @@ export class Session {
+       if (msg.t === 'say') return void this.accept(msg);
+       if (msg.t === 'part') return this.takePart(msg);
+       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
++      if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
++      if (msg.t === 'fpart') return this.takeFileUpload(msg, uuid);
+       if (msg.t === 'bget') {
+         // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
+         if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) this.boardHost.subscribe(msg.from, uuid);
+@@ -1111,6 +1385,11 @@ export class Session {
+       this.syncScreen();
+       this.askBoard();
+       this.emit();
++    } else if (msg.t === 'fres' || msg.t === 'fpart') {
++      // Only from the GM page that let this page in.
++      if (uuid !== this.rosterUuid) return;
++      if (msg.t === 'fres') this.takeFileRes(msg);
++      else this.takeFilePiece(msg);
+     } else if (msg.t === 'board' || msg.t === 'bview') {
+       // Only from the GM page that let this page in, and only while it shows the board.
+       if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+diff --git a/web/app/src/state/store.ts b/web/app/src/state/store.ts
+index ab533fd..d958de0 100644
+--- a/web/app/src/state/store.ts
++++ b/web/app/src/state/store.ts
+@@ -8,9 +8,12 @@
+ // Layout:
+ //   table.json                formatVersion, the app version that last wrote it, GM name
+ //   games/<game id>/game.json one game
++//   games/<game id>/files/<person>/   each person's files and notes (N11): "gm" or a player's ID
++//   games/<game id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
+ //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
+ 
+ import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
++import { validName, validPerson, type FileDisk, type FileEntry } from './files';
+ 
+ export const APP_VERSION = '0.2.0';
+ /** The game's board (N10), in the game's folder. */
+@@ -351,6 +354,122 @@ export class Store {
+     });
+   }
+ 
++  // --- files and notes (N11): games/<id>/files/<person>/<name> ---
++
++  /** One person's files folder; with `create`, made when missing. Names are checked by the caller and again here. */
++  private async filesDir(gameId: string, person: string, create: boolean): Promise<Dir | null> {
++    if (!validPerson(person)) throw new Error('not a person');
++    try {
++      const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
++      const files = await game.getDirectoryHandle('files', { create });
++      return await files.getDirectoryHandle(person, { create });
++    } catch (e) {
++      if (!create && (e as DOMException).name === 'NotFoundError') return null;
++      throw e;
++    }
++  }
++
++  /** A person's files as the list shows them: plain files with a name the app keeps; folders and other files are left out. */
++  async listFiles(gameId: string, person: string): Promise<FileEntry[]> {
++    const dir = await this.filesDir(gameId, person, false);
++    if (!dir) return [];
++    const out: FileEntry[] = [];
++    for await (const [name, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
++      if (entry.kind !== 'file' || !validName(name)) continue;
++      const f = await (entry as FileSystemFileHandle).getFile();
++      out.push({ name, bytes: f.size, at: f.lastModified });
++    }
++    return out;
++  }
++
++  async readFile(gameId: string, person: string, name: string): Promise<{ blob: Blob; entry: FileEntry } | null> {
++    if (!validName(name)) return null;
++    const dir = await this.filesDir(gameId, person, false);
++    if (!dir) return null;
++    try {
++      const f = await (await dir.getFileHandle(name)).getFile();
++      return { blob: f, entry: { name, bytes: f.size, at: f.lastModified } };
++    } catch {
++      return null;
++    }
++  }
++
++  async writeFile(gameId: string, person: string, name: string, blob: Blob): Promise<FileEntry> {
++    this.guard();
++    if (!validName(name)) throw new Error('not a file name');
++    return this.inTurn(async () => {
++      const dir = (await this.filesDir(gameId, person, true))!;
++      const handle = await dir.getFileHandle(name, { create: true });
++      const w = await handle.createWritable();
++      await w.write(blob);
++      await w.close();
++      const f = await handle.getFile();
++      return { name, bytes: f.size, at: f.lastModified };
++    });
++  }
++
++  /**
++   * Renames by copying and then removing the old file: moving a file handle is not
++   * available for every folder in every Chromium. A change of letter case alone goes
++   * through a temporary name, because on Windows and macOS both names are one file.
++   */
++  async renameFile(gameId: string, person: string, from: string, to: string): Promise<FileEntry> {
++    this.guard();
++    if (!validName(from) || !validName(to)) throw new Error('not a file name');
++    return this.inTurn(async () => {
++      const dir = (await this.filesDir(gameId, person, true))!;
++      const copy = async (a: string, b: string) => {
++        const data = await (await dir.getFileHandle(a)).getFile();
++        const handle = await dir.getFileHandle(b, { create: true });
++        const w = await handle.createWritable();
++        await w.write(data);
++        await w.close();
++        await dir.removeEntry(a);
++        return handle.getFile();
++      };
++      if (from.toLowerCase() === to.toLowerCase()) {
++        const tmp = `rename-${Date.now()}.tmp`;
++        await copy(from, tmp);
++        const f = await copy(tmp, to);
++        return { name: to, bytes: f.size, at: f.lastModified };
++      }
++      const f = await copy(from, to);
++      return { name: to, bytes: f.size, at: f.lastModified };
++    });
++  }
++
++  /**
++   * "Delete" in the app moves the file to games/<id>/removed-files/<person>/, with the time
++   * in front of its name, never erases it (as with removed games): a lost character sheet
++   * costs more than disk space.
++   */
++  async removeFile(gameId: string, person: string, name: string): Promise<void> {
++    this.guard();
++    if (!validName(name)) throw new Error('not a file name');
++    await this.inTurn(async () => {
++      const dir = (await this.filesDir(gameId, person, true))!;
++      const data = await (await dir.getFileHandle(name)).getFile();
++      const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
++      const bin = await (await game.getDirectoryHandle('removed-files', { create: true })).getDirectoryHandle(person, { create: true });
++      const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
++      const w = await (await bin.getFileHandle(`${stamp} ${name}`, { create: true })).createWritable();
++      await w.write(data);
++      await w.close();
++      await dir.removeEntry(name);
++    });
++  }
++
++  /** The files of one game as a FileDisk, for the session's FilesHost. */
++  filesOf(gameId: string): FileDisk {
++    return {
++      list: (p) => this.listFiles(gameId, p),
++      read: (p, n) => this.readFile(gameId, p, n),
++      write: (p, n, b) => this.writeFile(gameId, p, n, b),
++      rename: (p, a, b) => this.renameFile(gameId, p, a, b),
++      remove: (p, n) => this.removeFile(gameId, p, n),
++    };
++  }
++
+   /** The text of a session's log, or '' when there is none. */
+   async readLog(gameId: string, file: string): Promise<string> {
+     await this.flushLogs();
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 9d1687b..28c61d5 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -434,3 +434,47 @@ body.resizing { cursor: col-resize; user-select: none; }
+ input[type=color] { width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); cursor: pointer; }
+ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .theme-custom { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; flex-basis: 100%; justify-content: flex-end; }
++
++/* Files and notes (N11): the 📁 panel, in the same slot and width as the chat and settings. */
++.files-people { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
++.files-person { padding: 3px 10px; font-size: 13px; border-radius: 999px; background: none; }
++.files-person.on { border-color: var(--accent); color: var(--accent); }
++.files-tools { display: flex; align-items: center; gap: 6px; padding: 6px 10px; flex: none; }
++.files-tools button { padding: 3px 8px; font-size: 13px; }
++.files-tools button.on { color: var(--accent); }
++.files-name { display: flex; align-items: center; gap: 6px; padding: 4px 10px; }
++.files-name input { flex: 1; min-width: 0; }
++.files-name button { padding: 4px 10px; }
++.files-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 10px; display: flex; flex-direction: column; gap: 2px; }
++.files-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
++.files-row:hover { background: var(--raised); }
++.files-open { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; background: none; padding: 6px; }
++.files-icon { flex: none; }
++.files-fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.files-open .files-fname { flex: 1; }
++.files-act { flex: none; border: 0; background: none; padding: 4px 6px; color: var(--dim); opacity: .5; }
++.files-row:hover .files-act, .files-act:focus-visible { opacity: 1; }
++.files-confirm { margin: 2px 6px 6px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 13px; }
++.files-note { padding: 6px 12px; }
++.files-open-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
++.files-open-view > .files-tools:first-child { border-bottom: 1px solid var(--line); }
++.files-text { flex: 1; min-height: 120px; margin: 0 10px 10px; resize: none; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px; }
++.files-save { color: var(--faint); }
++.files-save.saving, .files-save.dirty { color: var(--dim); }
++.files-save.error, .files-save.conflict { color: var(--bad-text); }
++.files-picture { display: block; margin: 6px 10px; padding: 0; border: 0; background: var(--tile); border-radius: 8px; overflow: hidden; cursor: zoom-in; }
++.files-picture img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
++.files-music { padding: 10px 12px; line-height: 1.5; }
++.files-md { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 14px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
++.files-md h1, .files-md h2, .files-md h3, .files-md h4, .files-md h5, .files-md h6 { margin: 12px 0 6px; line-height: 1.25; }
++.files-md h1 { font-size: 20px; } .files-md h2 { font-size: 17px; } .files-md h3 { font-size: 15px; } .files-md h4, .files-md h5, .files-md h6 { font-size: 14px; }
++.files-md p { margin: 6px 0; }
++.files-md ul, .files-md ol { margin: 6px 0; padding-left: 22px; }
++.files-md li.task { list-style: none; margin-left: -18px; }
++.files-md li.task input { width: auto; display: inline; margin: 0 6px 0 0; padding: 0; vertical-align: -2px; }
++.files-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--line-strong); color: var(--dim); }
++.files-md pre { background: var(--raised); padding: 8px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
++.files-md code { background: var(--raised); padding: 1px 4px; border-radius: 4px; font-size: 12px; }
++.files-md pre code { background: none; padding: 0; }
++.files-md a { color: var(--accent); }
++.files-md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+diff --git a/web/app/src/ui/Board.tsx b/web/app/src/ui/Board.tsx
+index d02fb3c..253a304 100644
+--- a/web/app/src/ui/Board.tsx
++++ b/web/app/src/ui/Board.tsx
+@@ -119,8 +119,32 @@ function GmBoard({ session }: { session: Session }) {
+     }
+     ready.current = true;
+     report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
++    void openPending(a);
+   };
+ 
++  /** The board file the GM chose in Files (N11) that is not on the board yet. */
++  const opened = useRef(0);
++  /**
++   * Puts a board file from the GM's files on the board, as Excalidraw's own "Open" does: it
++   * replaces the scene, is sent to everyone and saved as the game's board; the file itself
++   * is not changed. One step of undo takes it back.
++   */
++  const openPending = async (a: ExcalidrawImperativeAPI) => {
++    const p = session.boardLoad;
++    if (!p || p.seq === opened.current || !ready.current) return;
++    opened.current = p.seq;
++    try {
++      const data = await loadFromBlob(new Blob([p.text], { type: 'application/json' }), null, null);
++      if (data.files) a.addFiles(Object.values(data.files));
++      a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
++      a.scrollToContent();
++    } catch (e) {
++      setProblem(`“${p.name}” could not be opened on the board: ${(e as Error)?.message || e}`);
++    }
++  };
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  useEffect(() => session.subscribe(() => { if (api.current) void openPending(api.current); }), [session]);
++
+   const report = (els: readonly OrderedExcalidrawElement[], app: AppState, files: BinaryFiles) => {
+     if (!ready.current) return;
+     last.current = { els, app, files };
+diff --git a/web/app/src/ui/Chat.tsx b/web/app/src/ui/Chat.tsx
+index 4fd3b9a..36e62aa 100644
+--- a/web/app/src/ui/Chat.tsx
++++ b/web/app/src/ui/Chat.tsx
+@@ -1,6 +1,7 @@
+ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+ import { MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
+-import type { MediaState, Session } from '../state/session';
++import { FileProblem, type MediaState, type Session } from '../state/session';
++import { errorText } from '../state/files';
+ import { splitLinks } from './links';
+ import { usePanelWidth } from './Panel';
+ import { chooseFile, isPicture, preparePicture } from './picture';
+@@ -335,13 +336,15 @@ export function Chat({ session, me, watch }: Props) {
+             : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
+         </form>
+       )}
+-      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} />}
++      {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.hasFiles ? () => session.keepChatPicture(viewed.id) : undefined} />}
+     </aside>
+   );
+ }
+ 
+ /** A chat picture at full size, over the table. A click or Esc closes it. */
+-function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { state: string; url?: string }; onRetry: () => void; onClose: () => void }) {
++function Lightbox({ it, media, onRetry, onClose, onKeep }: { it: ChatItem; media?: { state: string; url?: string }; onRetry: () => void; onClose: () => void; onKeep?: () => Promise<string> }) {
++  /** "Save to my files" (N11): what became of it. */
++  const [kept, setKept] = useState<string>();
+   useEffect(() => {
+     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+     window.addEventListener('keydown', onKey);
+@@ -357,6 +360,9 @@ function Lightbox({ it, media, onRetry, onClose }: { it: ChatItem; media?: { sta
+         {media?.state === 'gone' && <span data-media-gone>This picture is no longer available.</span>}
+         {media?.state === 'failed' && <span>The picture could not be fetched. <button className="quiet" onClick={onRetry}>Try again</button></span>}
+         {ready && <a className="quiet" href={media.url} download={it.image!.file ?? 'picture'}>Save</a>}
++        {ready && onKeep && (kept
++          ? <span data-lightbox-kept>{kept}</span>
++          : <button className="quiet" data-act="lightbox-keep" title="Keep it in your 📁 Files" onClick={() => { setKept('Saving…'); onKeep().then((name) => setKept(`Saved to your files as “${name}”`), (e: unknown) => setKept(e instanceof FileProblem ? errorText(e.code) : 'Could not save it to your files.')); }}>📁 Save to my files</button>)}
+         <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
+       </div>
+     </div>
+diff --git a/web/app/src/ui/Files.tsx b/web/app/src/ui/Files.tsx
+new file mode 100644
+index 0000000..6d79374
+--- /dev/null
++++ b/web/app/src/ui/Files.tsx
+@@ -0,0 +1,542 @@
++// The 📁 Files panel (N11, OPEN-QUESTIONS 77): everyone's own list of files, kept on the
++// GM's side in the game's folder. Players: Markdown notes (create, edit, rename, delete) and
++// pictures (add, view). The GM: the same, plus .excalidraw files ("open on the board") and
++// music (listed only: playing needs the helper app, which comes later); and every player's
++// list, opened read only (the GM changes players' files in the folder, not here).
++
++import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
++import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, typeOf, type FileEntry, type FileKind } from '../state/files';
++import { sizeText } from '../state/chat';
++import { FileProblem, type Session } from '../state/session';
++import { parseMarkdown, type Block, type Inline } from './markdown';
++import { usePanelWidth } from './Panel';
++
++/** Autosave this long after the last key (N11). */
++export const AUTOSAVE_MS = 1000;
++/** A save that failed because the GM's page was away is tried again after this long. */
++const RETRY_MS = 5000;
++
++const ICON: Record<FileKind, string> = { note: '📝', picture: '🖼', board: '✏️', music: '🎵' };
++
++const words = (e: unknown, name?: string) => (e instanceof FileProblem ? errorText(e.code, name) : (e as Error)?.message || String(e));
++
++/** Opens the browser's file dialog for files of these extensions; [] when the person closes it. */
++function chooseFiles(exts: string[]): Promise<File[]> {
++  return new Promise((resolve) => {
++    const input = document.createElement('input');
++    input.type = 'file';
++    input.multiple = true;
++    input.accept = exts.map((e) => '.' + e).join(',');
++    input.onchange = () => resolve([...(input.files ?? [])]);
++    input.oncancel = () => resolve([]);
++    input.click();
++  });
++}
++
++/**
++ * A picture over the limit is made smaller (long side 3000 px, WebP or JPEG) rather than
++ * refused: a phone photo of a handout is often 4 MB. A GIF cannot be (it would lose its
++ * animation). Throws with words for the person when it still does not fit.
++ */
++async function fitPicture(file: Blob): Promise<Blob> {
++  if (file.size <= MAX_PICTURE_BYTES) return file;
++  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to 3.2 MB.`);
++  const bitmap = await createImageBitmap(file).catch(() => null);
++  if (!bitmap) throw new Error('This picture could not be read.');
++  try {
++    const scale = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
++    const canvas = document.createElement('canvas');
++    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
++    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
++    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
++    const make = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
++    const webp = await make('image/webp');
++    const out = webp?.type === 'image/webp' ? webp : await make('image/jpeg');
++    if (!out || out.size > MAX_PICTURE_BYTES) throw new Error('This picture is too large, even made smaller (up to 3.2 MB).');
++    return out;
++  } finally {
++    bitmap.close();
++  }
++}
++
++/** The extension a picture made smaller is saved with. */
++const extOfType = (type: string) => (type === 'image/webp' ? 'webp' : type === 'image/jpeg' ? 'jpg' : null);
++
++export function Files({ session }: { session: Session }) {
++  // Re-render on the session's changes (whether the GM's page is here).
++  const [, bump] = useState(0);
++  useEffect(() => session.subscribe(() => bump((x) => x + 1)), [session]);
++  const { width, handle } = usePanelWidth('files-resize');
++  const isGm = session.isGm;
++  /** Whose files are shown: on the GM's page "gm" (Mine) or a player's ID; elsewhere always this page's own. */
++  const [person, setPerson] = useState(GM_FILES);
++  const own = !isGm || person === GM_FILES;
++  const who = isGm && person !== GM_FILES ? person : undefined;
++  const [files, setFiles] = useState<FileEntry[] | null>(null);
++  const [note, setNote] = useState<string>();
++  const [busy, setBusy] = useState(false);
++  const [opened, setOpened] = useState<FileEntry | null>(null);
++  const [naming, setNaming] = useState<string | null>(null);
++  const [renaming, setRenaming] = useState<string | null>(null);
++  const [deleting, setDeleting] = useState<string | null>(null);
++  const [boarding, setBoarding] = useState<string | null>(null);
++  const [dropping, setDropping] = useState(false);
++  const reachable = session.filesReachable;
++  const asked = useRef(0);
++
++  const refresh = useCallback(async () => {
++    const n = ++asked.current;
++    try {
++      const list = await session.fileList(who);
++      if (n === asked.current) {
++        setFiles(list);
++        setNote(undefined);
++      }
++    } catch (e) {
++      if (n === asked.current) setNote(words(e));
++    }
++  }, [session, who]);
++
++  // The list when the panel opens, when another person's list is chosen, and when the GM's page comes back.
++  useEffect(() => {
++    setFiles(null);
++    setOpened(null);
++  }, [person]);
++  useEffect(() => {
++    if (reachable) void refresh();
++  }, [refresh, reachable]);
++
++  const names = files?.map((f) => f.name) ?? [];
++
++  const run = async (job: () => Promise<unknown>, name?: string) => {
++    setBusy(true);
++    setNote(undefined);
++    try {
++      await job();
++      await refresh();
++      return true;
++    } catch (e) {
++      setNote(words(e, name));
++      return false;
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const createNote = async (typed: string) => {
++    const stem = typed.trim().replace(/\.md$/i, '') || 'Note';
++    const name = cleanName(`${stem}.md`);
++    if (kindOf(name) !== 'note') return setNote(errorText('name'));
++    if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return setNote(errorText('exists'));
++    setNaming(null);
++    let entry: FileEntry | undefined;
++    if (await run(async () => { entry = await session.fileWrite(name, new Blob([], { type: 'text/plain' })); }, name) && entry) setOpened(entry);
++  };
++
++  const add = async (list: File[]) => {
++    for (const file of list) {
++      const raw = cleanName(file.name || 'picture.png');
++      const kind = kindOf(raw);
++      if (!kind || !kindsFor(isGm).includes(kind)) {
++        setNote(`“${raw}”: ${isGm ? 'notes (.md), pictures, boards (.excalidraw) and music can be kept here.' : 'notes (.md) and pictures (PNG, JPEG, WebP, GIF) can be kept here.'}`);
++        continue;
++      }
++      let blob: Blob = file;
++      let name = raw;
++      try {
++        if (kind === 'picture') {
++          blob = await fitPicture(file);
++          const ext = blob === file ? null : extOfType(blob.type);
++          if (ext) name = cleanName(raw.replace(/\.[^.]+$/, '') + '.' + ext);
++        } else if (kind === 'note' && file.size > MAX_NOTE_BYTES) throw new Error(errorText('big', raw));
++      } catch (e) {
++        setNote((e as Error).message);
++        continue;
++      }
++      const ext = /\.([^.]+)$/.exec(name)![1];
++      name = freeName(name.slice(0, -ext.length - 1), ext, names);
++      names.push(name);
++      await run(() => session.fileWrite(name, blob), name);
++    }
++  };
++
++  const rename = async (from: string, typed: string) => {
++    const ext = /\.([^.]+)$/.exec(from)![1];
++    const stem = typed.trim().replace(new RegExp(`\\.${ext}$`, 'i'), '');
++    const to = cleanName(`${stem}.${ext}`);
++    setRenaming(null);
++    if (!stem || to === from) return;
++    await run(() => session.fileRename(from, to), to);
++  };
++
++  const onDrop = (e: React.DragEvent) => {
++    e.preventDefault();
++    setDropping(false);
++    if (!own || !reachable) return;
++    void add([...e.dataTransfer.files]);
++  };
++
++  let body: ReactNode;
++  if (opened) {
++    body = <Opened key={`${person}/${opened.name}`} session={session} entry={opened} who={who} readOnly={!own} onBack={() => { setOpened(null); void refresh(); }} />;
++  } else {
++    body = (
++      <>
++        {own && (
++          <div className="files-tools">
++            <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
++            <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={isGm ? 'Add notes, pictures, boards or music from this computer' : 'Add pictures (or .md notes) from this computer'} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>{isGm ? '＋ Add files…' : '＋ Add picture…'}</button>
++            <span className="grow" />
++            <button className="quiet" data-act="files-refresh" title="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
++          </div>
++        )}
++        {naming !== null && (
++          <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
++            <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
++            <span className="dim small">.md</span>
++            <button className="primary" data-act="file-create" disabled={busy}>Create</button>
++          </form>
++        )}
++        <div className="files-list" data-files-list={files?.length ?? 'loading'}>
++          {files === null && reachable && !note && <div className="chat-empty">Loading…</div>}
++          {files?.length === 0 && (
++            <div className="chat-empty">
++              {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture.</> : 'No files in this list.'}
++            </div>
++          )}
++          {files?.map((f) => {
++            const kind = kindOf(f.name)!;
++            if (renaming === f.name) {
++              return (
++                <form key={f.name} className="files-name" onSubmit={(e) => { e.preventDefault(); void rename(f.name, (e.currentTarget.elements.namedItem('n') as HTMLInputElement).value); }}>
++                  <input autoFocus name="n" data-files-rename defaultValue={f.name.replace(/\.[^.]+$/, '')} maxLength={90} onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }} />
++                  <span className="dim small">.{/\.([^.]+)$/.exec(f.name)![1]}</span>
++                  <button className="primary" data-act="file-rename-ok">Rename</button>
++                </form>
++              );
++            }
++            return (
++              <Fragment key={f.name}>
++                <div className="files-row" data-file={f.name} data-kind={kind}>
++                  <button
++                    className="files-open"
++                    data-act="file-open"
++                    title={kind === 'board' ? 'Open on the board' : kind === 'music' ? 'Music' : 'Open'}
++                    onClick={() => {
++                      if (kind === 'board') setBoarding(boarding === f.name ? null : f.name);
++                      else setOpened(f);
++                    }}
++                  >
++                    <span className="files-icon">{ICON[kind]}</span>
++                    <span className="files-fname">{f.name}</span>
++                    <span className="faint small">{sizeText(f.bytes)}</span>
++                  </button>
++                  {own && reachable && (
++                    <>
++                      <button className="files-act" data-act="file-rename" title="Rename" onClick={() => setRenaming(f.name)}>✎</button>
++                      <button className="files-act" data-act="file-delete" title="Delete" onClick={() => setDeleting(deleting === f.name ? null : f.name)}>🗑</button>
++                    </>
++                  )}
++                </div>
++                {deleting === f.name && (
++                  <div className="files-confirm" data-files-confirm="delete">
++                    Delete “{f.name}”?{' '}
++                    <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => session.fileDelete(f.name), f.name); }}>Delete</button>{' '}
++                    <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
++                    {isGm && <div className="small dim">It is moved to “removed-files” in the game's folder.</div>}
++                  </div>
++                )}
++                {boarding === f.name && (
++                  <div className="files-confirm" data-files-confirm="board">
++                    Open “{f.name}” on the board? It replaces what is on the board now; this file stays as it is.{' '}
++                    <button className="quiet" data-act="file-board-ok" onClick={() => { setBoarding(null); void run(() => session.openOnBoard(f.name), f.name); }}>Open on the board</button>{' '}
++                    <button className="quiet" onClick={() => setBoarding(null)}>Cancel</button>
++                  </div>
++                )}
++              </Fragment>
++            );
++          })}
++        </div>
++      </>
++    );
++  }
++
++  return (
++    <aside
++      className="chat files-panel"
++      data-files={person}
++      data-dropping={dropping ? '1' : undefined}
++      style={{ width }}
++      onDragOver={(e) => { if (own && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
++      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
++      onDrop={onDrop}
++    >
++      {handle}
++      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small">{isGm ? 'Notes, pictures, boards, music' : 'Pictures and .md notes'}</span></div>}
++      <div className="chat-head"><b>📁 Files</b></div>
++      {isGm && (
++        <div className="files-people" role="tablist">
++          {session.filePeople().map((p) => (
++            <button key={p.id} role="tab" className={'files-person' + (p.id === person ? ' on' : '')} aria-selected={p.id === person} data-files-person={p.id} onClick={() => setPerson(p.id)}>{p.name}</button>
++          ))}
++        </div>
++      )}
++      {!isGm && <div className="chat-notice small files-where">Your files are kept on the GM's computer, with the game. The GM can read them.</div>}
++      {isGm && !own && <div className="chat-notice small" data-files-readonly>Read only. To change a player's files, use the game's folder: files/{person}/.</div>}
++      {!reachable && <div className="chat-note files-note" data-files-away>{errorText('away')}</div>}
++      {note && <div className="chat-note files-note" data-files-note>{note}</div>}
++      {body}
++    </aside>
++  );
++}
++
++/** One file opened in the panel: a note (editor or preview), a picture, or music (a line about it). */
++function Opened({ session, entry, who, readOnly, onBack }: { session: Session; entry: FileEntry; who?: string; readOnly: boolean; onBack: () => void }) {
++  const kind = kindOf(entry.name)!;
++  const [state, setState] = useState<{ text?: string; url?: string; at: number } | null>(null);
++  const [problem, setProblem] = useState<string>();
++  const [big, setBig] = useState(false);
++  const [n, reload] = useState(0);
++
++  useEffect(() => {
++    if (kind === 'music' || kind === 'board') return;
++    let alive = true;
++    let url: string | undefined;
++    setProblem(undefined);
++    // Read again ("Load theirs", ↻): nothing is shown until the new copy is here, so an editor never starts from the old text.
++    setState(null);
++    session.fileRead(entry.name, who).then(async ({ blob, entry: e }) => {
++      if (!alive) return;
++      if (kind === 'note') setState({ text: await blob.text(), at: e.at });
++      else {
++        // Shown only as a picture of a type the app allows (never SVG), from its own bytes.
++        url = URL.createObjectURL(new Blob([blob], { type: typeOf(entry.name) }));
++        setState({ url, at: e.at });
++      }
++    }, (e) => alive && setProblem(words(e, entry.name)));
++    return () => {
++      alive = false;
++      if (url) URL.revokeObjectURL(url);
++    };
++  }, [session, entry.name, who, kind, n]);
++
++  return (
++    <div className="files-open-view" data-file-open={entry.name} data-kind={kind}>
++      <div className="files-tools">
++        <button className="quiet" data-act="file-back" onClick={onBack}>← Files</button>
++        <span className="files-fname" title={entry.name}>{entry.name}</span>
++        <span className="grow" />
++        {readOnly && kind !== 'music' && <button className="quiet" data-act="file-reload" title="Read it again" onClick={() => reload((x) => x + 1)}>↻</button>}
++      </div>
++      {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
++      {kind === 'music' && (
++        <div className="files-music small" data-files-music>
++          🎵 Playing music from the table needs the helper app, which comes later. Until then, play it in your own player: the file is in the game's folder, in files/{who ?? GM_FILES}/.
++        </div>
++      )}
++      {kind === 'picture' && state?.url && (
++        <>
++          <button className="files-picture" data-act="file-picture" title="Open large" onClick={() => setBig(true)}><img src={state.url} alt={entry.name} data-file-img /></button>
++          {big && <BigPicture url={state.url} name={entry.name} onClose={() => setBig(false)} />}
++        </>
++      )}
++      {kind === 'note' && state && state.text !== undefined && (
++        readOnly
++          ? <ReadNote text={state.text} />
++          : <NoteEditor key={n} session={session} name={entry.name} text={state.text} at={state.at} onReload={() => reload((x) => x + 1)} />
++      )}
++    </div>
++  );
++}
++
++function BigPicture({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
++  useEffect(() => {
++    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
++    window.addEventListener('keydown', onKey);
++    return () => window.removeEventListener('keydown', onKey);
++  }, [onClose]);
++  return (
++    <div className="overlay lightbox" data-lightbox="file" onClick={onClose}>
++      <img src={url} alt={name} />
++      <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
++        <span>{name}</span>
++        <button className="quiet" data-act="lightbox-close" onClick={onClose}>Close ✕</button>
++      </div>
++    </div>
++  );
++}
++
++/** A note someone else keeps (the GM looking at a player's): the preview, or its text. */
++function ReadNote({ text }: { text: string }) {
++  const [source, setSource] = useState(false);
++  return (
++    <>
++      <div className="files-tools">
++        <button className={'quiet' + (source ? '' : ' on')} data-act="file-preview" aria-pressed={!source} onClick={() => setSource(!source)}>{source ? 'Show formatted' : 'Show text'}</button>
++      </div>
++      {source ? <textarea className="files-text" data-file-text readOnly value={text} /> : <Markdown text={text} />}
++    </>
++  );
++}
++
++type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
++
++/**
++ * A note being edited. Saved AUTOSAVE_MS after the last key, when the panel closes, and
++ * before the page goes (the browser asks while a change is not saved). Last write wins,
++ * except that a note changed on the GM's side since it was read here is not written over
++ * without asking: "Keep mine" writes over it, "Load theirs" reads it again.
++ */
++function NoteEditor({ session, name, text: first, at, onReload }: { session: Session; name: string; text: string; at: number; onReload: () => void }) {
++  const [text, setText] = useState(first);
++  const [preview, setPreview] = useState(false);
++  const [save, setSave] = useState<SaveState>('saved');
++  const [problem, setProblem] = useState<string>();
++  const live = useRef({ text: first, saved: first, base: at, busy: false, again: false, conflict: false, timer: null as ReturnType<typeof setTimeout> | null, gone: false });
++
++  const write = useCallback(async (force = false) => {
++    const l = live.current;
++    if (l.timer) clearTimeout(l.timer);
++    l.timer = null;
++    if (l.busy) {
++      l.again = true;
++      return;
++    }
++    if (l.text === l.saved && !force) return;
++    if (l.conflict && !force) return;
++    const blob = new Blob([l.text], { type: 'text/plain' });
++    if (blob.size > MAX_NOTE_BYTES) {
++      if (!l.gone) {
++        setSave('error');
++        setProblem(`This note is ${sizeText(blob.size)}; notes can be up to 200 kB. It is not saved until it is shorter.`);
++      }
++      return;
++    }
++    const sending = l.text;
++    l.busy = true;
++    if (!l.gone) setSave('saving');
++    try {
++      const entry = await session.fileWrite(name, blob, l.base, force || undefined);
++      l.base = entry.at;
++      l.saved = sending;
++      l.conflict = false;
++      if (!l.gone) {
++        setProblem(undefined);
++        setSave(l.text === l.saved ? 'saved' : 'dirty');
++      }
++    } catch (e) {
++      if (e instanceof FileProblem && e.code === 'changed') {
++        l.conflict = true;
++        if (!l.gone) {
++          setSave('conflict');
++          setProblem(undefined);
++        }
++      } else {
++        if (!l.gone) {
++          setSave('error');
++          setProblem(`Not saved: ${words(e, name)}${e instanceof FileProblem && (e.code === 'away' || e.code === 'timeout') ? ' Your text stays here and is saved when it can be.' : ''}`);
++        }
++        if (e instanceof FileProblem && (e.code === 'away' || e.code === 'timeout' || e.code === 'failed') && !l.gone) l.timer = setTimeout(() => void write(), RETRY_MS);
++      }
++    } finally {
++      l.busy = false;
++      if (l.again) {
++        l.again = false;
++        if (l.text !== l.saved && !l.conflict) void write();
++      }
++    }
++  }, [session, name]);
++
++  const change = (v: string) => {
++    const l = live.current;
++    l.text = v;
++    setText(v);
++    if (l.conflict) return;
++    setSave('dirty');
++    if (l.timer) clearTimeout(l.timer);
++    l.timer = setTimeout(() => void write(), AUTOSAVE_MS);
++  };
++
++  // Closing the note or the panel saves what is waiting; leaving the page with a change not saved asks first.
++  useEffect(() => {
++    const l = live.current;
++    const warn = (e: BeforeUnloadEvent) => {
++      if (l.text !== l.saved) e.preventDefault();
++    };
++    window.addEventListener('beforeunload', warn);
++    return () => {
++      window.removeEventListener('beforeunload', warn);
++      l.gone = true;
++      if (l.text !== l.saved && !l.conflict) void write();
++      else if (l.timer) clearTimeout(l.timer);
++    };
++  }, [write]);
++
++  const label: Record<SaveState, string> = { saved: 'Saved', dirty: 'Not saved yet', saving: 'Saving…', error: 'Not saved', conflict: 'Not saved' };
++  return (
++    <>
++      <div className="files-tools">
++        <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Preview'}</button>
++        <span className="grow" />
++        <span className={'small files-save ' + save} data-file-save={save}>{label[save]}</span>
++      </div>
++      {save === 'conflict' && (
++        <div className="chat-notice small" data-files-conflict>
++          {errorText('changed', name)}{' '}
++          <button className="quiet" data-act="file-overwrite" onClick={() => void write(true)}>Keep mine</button>{' '}
++          <button className="quiet" data-act="file-load-theirs" onClick={onReload}>Load theirs</button>
++          <div className="dim">“Keep mine” writes your text over it. “Load theirs” drops your changes since the last save.</div>
++        </div>
++      )}
++      {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
++      {preview
++        ? <Markdown text={text} />
++        : <textarea className="files-text" data-file-text value={text} spellCheck onChange={(e) => change(e.target.value)} placeholder={'# Title\n\nWrite in Markdown: **bold**, *italic*, - lists, [links](https://…)'} />}
++    </>
++  );
++}
++
++/** A note drawn from its Markdown as React elements: no HTML is ever made from the text. */
++export function Markdown({ text }: { text: string }) {
++  return <div className="files-md" data-file-md>{parseMarkdown(text).map((b, i) => <MdBlock key={i} b={b} />)}</div>;
++}
++
++function MdBlock({ b }: { b: Block }): ReactNode {
++  switch (b.t) {
++    case 'h': {
++      const H = `h${b.level}` as 'h1';
++      return <H><MdInline kids={b.kids} /></H>;
++    }
++    case 'p': return <p><MdInline kids={b.kids} /></p>;
++    case 'hr': return <hr />;
++    case 'code': return <pre><code>{b.text}</code></pre>;
++    case 'quote': return <blockquote>{b.blocks.map((x, i) => <MdBlock key={i} b={x} />)}</blockquote>;
++    case 'list': {
++      const items = b.items.map((it, i) => (
++        <li key={i} className={it.check !== undefined ? 'task' : undefined}>
++          {it.check !== undefined && <input type="checkbox" checked={it.check} readOnly disabled />}<MdInline kids={it.kids} />
++        </li>
++      ));
++      return b.ordered ? <ol start={b.start}>{items}</ol> : <ul>{items}</ul>;
++    }
++  }
++}
++
++function MdInline({ kids }: { kids: Inline[] }): ReactNode {
++  return kids.map((k, i) => {
++    switch (k.t) {
++      case 'text': return <Fragment key={i}>{lines(k.text)}</Fragment>;
++      case 'code': return <code key={i}>{k.text}</code>;
++      case 'strong': return <strong key={i}><MdInline kids={k.kids} /></strong>;
++      case 'em': return <em key={i}><MdInline kids={k.kids} /></em>;
++      case 'del': return <del key={i}><MdInline kids={k.kids} /></del>;
++      case 'link': return <a key={i} href={k.href} target="_blank" rel="noopener noreferrer nofollow"><MdInline kids={k.kids} /></a>;
++    }
++  });
++}
++
++/** Line breaks inside a paragraph stay line breaks, as people expect in notes. */
++function lines(text: string): ReactNode {
++  const parts = text.split('\n');
++  return parts.map((p, i) => <Fragment key={i}>{i > 0 && <br />}{p}</Fragment>);
++}
+diff --git a/web/app/src/ui/GmApp.tsx b/web/app/src/ui/GmApp.tsx
+index cd0a30e..9d3e1c0 100644
+--- a/web/app/src/ui/GmApp.tsx
++++ b/web/app/src/ui/GmApp.tsx
+@@ -120,6 +120,8 @@ export function GmApp() {
+       if (!live || !store) throw new Error('no folder');
+       return store.setAsideBoard(live.gameId, text);
+     },
++    // Everyone's files and notes (N11), in games/<id>/files/<person>/.
++    ...(live && store ? { files: store.filesOf(live.gameId) } : {}),
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }), [live?.gameId, store]);
+ 
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index 981b2e4..8b07158 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -8,6 +8,7 @@ import type { ChatItem } from '../state/chat';
+ import { Session, type GmSide, type Phase } from '../state/session';
+ import { BoardSlot } from './BoardSlot';
+ import { Chat } from './Chat';
++import { Files } from './Files';
+ import type { JoinResult } from './JoinScreen';
+ import type { LayoutPref } from './layout';
+ import { Settings } from './Settings';
+@@ -41,11 +42,11 @@ interface Props {
+   onProfile?: (name: string, avatar: string | undefined) => void;
+ }
+ 
+-type PanelName = 'chat' | 'settings';
++type PanelName = 'chat' | 'settings' | 'files';
+ /** Which side panel was open last, per browser. */
+ function savedPanel(): PanelName | null {
+   const v = localStorage.getItem('table.panel');
+-  if (v === 'chat' || v === 'settings') return v;
++  if (v === 'chat' || v === 'settings' || v === 'files') return v;
+   if (v === 'none') return null;
+   // Before the settings panel existed, only "chat closed" was remembered.
+   return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
+@@ -522,6 +523,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+       />
+       </div>
+       {chatOpen && <Chat session={session} me={id} watch={watch} />}
++      {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
++      {panel === 'files' && session.hasFiles && <Files session={session} />}
+       {panel === 'settings' && (
+         <Settings
+           watch={watch}
+@@ -562,6 +565,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+             💬{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
+           </button>
+         )}
++        {session.hasFiles && (
++          <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
++        )}
+         <span className="grow" />
+         <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+       </nav>
+diff --git a/web/app/src/ui/links.ts b/web/app/src/ui/links.ts
+index 9ba2a38..927db47 100644
+--- a/web/app/src/ui/links.ts
++++ b/web/app/src/ui/links.ts
+@@ -36,7 +36,7 @@ const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  * null with a user name or password in it: "https://yourbank.com@evil.example/" leads to
+  * evil.example, which is the trick it is used for.
+  */
+-function href(url: string): string | null {
++export function safeHref(url: string): string | null {
+   if (BIDI.test(url)) return null;
+   try {
+     const u = new URL(url);
+@@ -59,7 +59,7 @@ export function splitLinks(text: string): TextPiece[] {
+   };
+   for (const m of text.matchAll(URL_RE)) {
+     const url = trim(m[0]);
+-    const link = url.length > 'https://'.length ? href(url) : null;
++    const link = url.length > 'https://'.length ? safeHref(url) : null;
+     if (!link) continue;
+     plain(m.index);
+     out.push({ text: url, href: link });
+diff --git a/web/app/src/ui/markdown.test.ts b/web/app/src/ui/markdown.test.ts
+new file mode 100644
+index 0000000..6f7b205
+--- /dev/null
++++ b/web/app/src/ui/markdown.test.ts
+@@ -0,0 +1,37 @@
++import { describe, expect, it } from 'vitest';
++import { inline, parseMarkdown } from './markdown';
++
++describe('notes in Markdown', () => {
++  it('reads headings, paragraphs, lists, task boxes, quotes, code and rules', () => {
++    const b = parseMarkdown('# Sheet\n\nHP **12**, *tired*\n\n- sword\n- [x] rope\n1. one\n2. two\n\n> said\n\n```\n<b>x</b>\n```\n---');
++    expect(b.map((x) => x.t)).toEqual(['h', 'p', 'list', 'list', 'quote', 'code', 'hr']);
++    expect(b[1]).toEqual({ t: 'p', kids: [{ t: 'text', text: 'HP ' }, { t: 'strong', kids: [{ t: 'text', text: '12' }] }, { t: 'text', text: ', ' }, { t: 'em', kids: [{ t: 'text', text: 'tired' }] }] });
++    expect(b[2]).toMatchObject({ ordered: false, items: [{ kids: [{ text: 'sword' }] }, { check: true, kids: [{ text: 'rope' }] }] });
++    expect(b[3]).toMatchObject({ ordered: true, start: 1 });
++    expect(b[5]).toEqual({ t: 'code', text: '<b>x</b>' });
++  });
++
++  it('keeps raw HTML as text: there is no node that could carry HTML', () => {
++    const b = parseMarkdown('<img src=x onerror=alert(1)> <script>alert(1)</script>');
++    expect(b).toEqual([{ t: 'p', kids: [{ t: 'text', text: '<img src=x onerror=alert(1)> <script>alert(1)</script>' }] }]);
++  });
++
++  it('links only plain web addresses', () => {
++    expect(inline('[map](https://example.org/a)')).toEqual([{ t: 'link', href: 'https://example.org/a', kids: [{ t: 'text', text: 'map' }] }]);
++    expect(inline('[x](javascript:alert(1))').some((k) => k.t === 'link')).toBe(false);
++    expect(inline('[x](data:text/html,hi)').some((k) => k.t === 'link')).toBe(false);
++    expect(inline('see https://example.org.')).toEqual([{ t: 'text', text: 'see ' }, { t: 'link', href: 'https://example.org/', kids: [{ t: 'text', text: 'https://example.org' }] }, { t: 'text', text: '.' }]);
++  });
++
++  it('leaves snake_case and escaped stars alone, and code as it is', () => {
++    expect(inline('a_b_c')).toEqual([{ t: 'text', text: 'a_b_c' }]);
++    expect(inline('\\*not\\*')).toEqual([{ t: 'text', text: '*not*' }]);
++    expect(inline('`**x**`')).toEqual([{ t: 'code', text: '**x**' }]);
++  });
++
++  it('stays quick on a large note full of unmatched marks', () => {
++    const start = Date.now();
++    parseMarkdown('*_~`['.repeat(40_000));
++    expect(Date.now() - start).toBeLessThan(3000);
++  });
++});
+diff --git a/web/app/src/ui/markdown.ts b/web/app/src/ui/markdown.ts
+new file mode 100644
+index 0000000..2d0ac50
+--- /dev/null
++++ b/web/app/src/ui/markdown.ts
+@@ -0,0 +1,191 @@
++// A small Markdown reader for notes (N11). It turns text into a plain tree of blocks and
++// pieces, which Files.tsx draws as React elements: nothing in a note is ever read as HTML
++// (raw HTML in a note is shown as the text it is), and a link is made only of a plain
++// http(s) address (links.ts). Why our own and not a library: notes need little (headings,
++// lists, emphasis, code, quotes, links, task boxes), and a renderer that cannot produce HTML
++// is safe by construction, with no sanitiser to keep up to date.
++
++import { safeHref, splitLinks } from './links';
++
++export type Inline =
++  | { t: 'text'; text: string }
++  | { t: 'strong' | 'em' | 'del'; kids: Inline[] }
++  | { t: 'code'; text: string }
++  | { t: 'link'; href: string; kids: Inline[] };
++
++export type Block =
++  | { t: 'h'; level: number; kids: Inline[] }
++  | { t: 'p'; kids: Inline[] }
++  | { t: 'list'; ordered: boolean; start: number; items: { kids: Inline[]; check?: boolean }[] }
++  | { t: 'quote'; blocks: Block[] }
++  | { t: 'code'; text: string }
++  | { t: 'hr' };
++
++/** Text with bare web addresses made into links. */
++function textWithLinks(text: string): Inline[] {
++  return splitLinks(text).map((p) => (p.href ? { t: 'link', href: p.href, kids: [{ t: 'text', text: p.text }] } : { t: 'text', text: p.text }));
++}
++
++// Sticky patterns, tried at one position without copying the rest of the text. Emphasis
++// stays within MAX_SPAN characters, so a note full of unmatched stars is still quick.
++const CODE = /(`+)([^`][\s\S]{0,2000}?)\1(?!`)/y;
++const STRONG = /(\*\*|__)(?=\S)([\s\S]{0,1000}?\S)\1/y;
++const DEL = /~~(?=\S)([\s\S]{0,1000}?\S)~~/y;
++const EM_STAR = /\*(?=\S)([\s\S]{0,1000}?\S)\*/y;
++const EM_LINE = /_(?=\S)([\s\S]{0,1000}?\S)_(?!\w)/y;
++const LINK = /\[([^\]\n]{1,500})\]\(\s*<?([^)\s>]{1,2000})>?\s*\)/y;
++const at = (re: RegExp, src: string, i: number) => {
++  re.lastIndex = i;
++  return re.exec(src);
++};
++
++/** One line (or a paragraph's lines) of text: `code`, **strong**, *em* / _em_, ~~del~~, [text](https://…), bare addresses. */
++export function inline(src: string, depth = 0): Inline[] {
++  const out: Inline[] = [];
++  let from = 0;
++  let plain = '';
++  const flush = (to: number) => {
++    plain += src.slice(from, to);
++    if (plain) out.push(...textWithLinks(plain));
++    plain = '';
++  };
++  let i = 0;
++  while (i < src.length) {
++    const c = src[i];
++    if (c === '\\' && i + 1 < src.length && /[\\`*_~[\]()#>!-]/.test(src[i + 1])) {
++      plain += src.slice(from, i) + src[i + 1];
++      i += 2;
++      from = i;
++      continue;
++    }
++    let m: RegExpExecArray | null = null;
++    let node: Inline | Inline[] | null = null;
++    if (c === '`' && (m = at(CODE, src, i))) node = { t: 'code', text: m[2].replace(/^ (.*) $/, '$1') };
++    // Nested emphasis stops at a few levels: a note of a thousand stars must not take the page down.
++    else if (depth < 6) {
++      if ((c === '*' || c === '_') && (m = at(STRONG, src, i))) node = { t: 'strong', kids: inline(m[2], depth + 1) };
++      else if (c === '~' && (m = at(DEL, src, i))) node = { t: 'del', kids: inline(m[1], depth + 1) };
++      else if (c === '*' && (m = at(EM_STAR, src, i))) node = { t: 'em', kids: inline(m[1], depth + 1) };
++      // _em_ only at a word's edge, so snake_case_names stay as they are.
++      else if (c === '_' && !/\w/.test(src[i - 1] ?? '') && (m = at(EM_LINE, src, i))) node = { t: 'em', kids: inline(m[1], depth + 1) };
++      else if (c === '[' && (m = at(LINK, src, i))) {
++        const href = safeHref(m[2]);
++        // A link to anything but a plain web address stays text (no javascript:, no data:).
++        node = href
++          ? { t: 'link', href, kids: inline(m[1], depth + 1).map((k): Inline => (k.t === 'link' ? { t: 'text', text: plainText(k.kids) } : k)) }
++          : inline(m[1], depth + 1);
++      }
++    }
++    if (m && node) {
++      flush(i);
++      if (Array.isArray(node)) out.push(...node);
++      else out.push(node);
++      i += m[0].length;
++      from = i;
++      continue;
++    }
++    i++;
++  }
++  flush(src.length);
++  return out;
++}
++
++const plainText = (kids: Inline[]): string => kids.map((k) => ('text' in k ? k.text : plainText(k.kids))).join('');
++
++const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
++const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
++const FENCE = /^\s{0,3}(```|~~~)/;
++const ITEM = /^\s{0,3}([-*+]|(\d{1,9})[.)])\s+(.*)$/;
++const QUOTE = /^\s{0,3}>\s?(.*)$/;
++
++/** A whole note, block by block. */
++export function parseMarkdown(text: string, depth = 0): Block[] {
++  const lines = text.replace(/\r\n?/g, '\n').split('\n');
++  const out: Block[] = [];
++  let para: string[] = [];
++  const endPara = () => {
++    if (para.length) out.push({ t: 'p', kids: inline(para.join('\n').trim(), 0) });
++    para = [];
++  };
++  for (let i = 0; i < lines.length; i++) {
++    const line = lines[i];
++    if (!line.trim()) {
++      endPara();
++      continue;
++    }
++    const fence = FENCE.exec(line);
++    if (fence) {
++      endPara();
++      const body: string[] = [];
++      i++;
++      while (i < lines.length && !lines[i].trimStart().startsWith(fence[1])) body.push(lines[i++]);
++      out.push({ t: 'code', text: body.join('\n') });
++      continue;
++    }
++    const h = HEADING.exec(line);
++    if (h) {
++      endPara();
++      out.push({ t: 'h', level: h[1].length, kids: inline(h[2]) });
++      continue;
++    }
++    if (HR.test(line)) {
++      endPara();
++      out.push({ t: 'hr' });
++      continue;
++    }
++    if (QUOTE.test(line)) {
++      endPara();
++      const body: string[] = [];
++      while (i < lines.length && QUOTE.test(lines[i])) body.push(QUOTE.exec(lines[i++])![1]);
++      i--;
++      // Quotes in quotes stop at a few levels, like emphasis.
++      out.push(depth < 4 ? { t: 'quote', blocks: parseMarkdown(body.join('\n'), depth + 1) } : { t: 'p', kids: inline(body.join('\n')) });
++      continue;
++    }
++    const item = ITEM.exec(line);
++    if (item) {
++      endPara();
++      const ordered = item[2] !== undefined;
++      const list: Extract<Block, { t: 'list' }> = { t: 'list', ordered, start: ordered ? Number(item[2]) : 1, items: [] };
++      while (i < lines.length) {
++        const m = ITEM.exec(lines[i]);
++        if (m && (m[2] !== undefined) === ordered) {
++          let body = m[3];
++          let check: boolean | undefined;
++          const box = /^\[([ xX])\]\s+(.*)$/.exec(body);
++          if (box) {
++            check = box[1] !== ' ';
++            body = box[2];
++          }
++          list.items.push({ kids: inline(body), ...(check !== undefined ? { check } : {}) });
++          i++;
++        } else if (!m && lines[i].trim() && /^\s{2,}/.test(lines[i]) && list.items.length) {
++          // A line that goes on the item above.
++          const last = list.items[list.items.length - 1];
++          last.kids = inline(plainSource(last.kids) + '\n' + lines[i].trim());
++          i++;
++        } else break;
++      }
++      i--;
++      out.push(list);
++      continue;
++    }
++    para.push(line);
++  }
++  endPara();
++  return out;
++}
++
++/** Puts a parsed line back into source text, for the rare item that goes on over two lines. */
++function plainSource(kids: Inline[]): string {
++  return kids.map((k) => {
++    switch (k.t) {
++      case 'text': return k.text;
++      case 'code': return '`' + k.text + '`';
++      case 'strong': return '**' + plainSource(k.kids) + '**';
++      case 'em': return '*' + plainSource(k.kids) + '*';
++      case 'del': return '~~' + plainSource(k.kids) + '~~';
++      case 'link': return `[${plainSource(k.kids)}](${k.href})`;
++    }
++  }).join('');
++}
+diff --git a/web/app/test/files.mjs b/web/app/test/files.mjs
+new file mode 100644
+index 0000000..6313c26
+--- /dev/null
++++ b/web/app/test/files.mjs
+@@ -0,0 +1,355 @@
++// Automated check of N11: files and notes (the 📁 panel).
++// Needs the built site on http://127.0.0.1:5173 (npm run build && npm run preview)
++// and a Chromium or Chrome on this machine.
++//
++//   node test/files.mjs
++//   CHROME=/path/to/chromium node test/files.mjs
++//   node test/files.mjs --show        with visible windows
++//
++// The GM page uses "store=test": a private folder inside the browser instead of a real
++// folder, so the check can read and change the game's files directly.
++
++import puppeteer from 'puppeteer-core';
++import { existsSync } from 'node:fs';
++import { execSync } from 'node:child_process';
++
++const arg = (name, dflt) => {
++  const i = process.argv.indexOf('--' + name);
++  return i < 0 ? dflt : process.argv[i + 1] ?? true;
++};
++const SHOW = process.argv.includes('--show');
++const BASE = arg('url', 'http://127.0.0.1:5173/');
++const GAME = 'Auto game ' + Math.random().toString(36).slice(2, 6);
++
++function findChrome() {
++  if (process.env.CHROME) return process.env.CHROME;
++  for (const name of ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'brave']) {
++    try {
++      const p = execSync('command -v ' + name, { encoding: 'utf8' }).trim();
++      if (p && existsSync(p)) return p;
++    } catch { /* try the next name */ }
++  }
++  throw new Error('No Chromium or Chrome found. Set CHROME=/path/to/browser');
++}
++
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++async function until(what, fn, timeoutMs = 45000, stepMs = 200) {
++  const t0 = Date.now();
++  while (Date.now() - t0 < timeoutMs) {
++    try { if (await fn()) return Date.now() - t0; } catch { /* not yet */ }
++    await sleep(stepMs);
++  }
++  throw new Error('timed out: ' + what);
++}
++
++const outcome = [];
++let stop = false;
++async function check(title, fn, { needed = false } = {}) {
++  if (stop) return;
++  try {
++    const note = await fn();
++    outcome.push(true);
++    console.log(`PASS  ${title}${note ? '  (' + note + ')' : ''}`);
++  } catch (e) {
++    outcome.push(false);
++    console.log(`FAIL  ${title}  -> ${e.message}`);
++    if (needed) { stop = true; console.log('STOPPED: the other checks need this one'); }
++  }
++}
++
++const browser = await puppeteer.launch({
++  executablePath: findChrome(),
++  headless: !SHOW,
++  args: [
++    '--autoplay-policy=no-user-gesture-required',
++    '--use-fake-ui-for-media-stream',
++    '--no-first-run',
++    '--disable-background-timer-throttling',
++    '--disable-backgrounding-occluded-windows',
++    '--disable-renderer-backgrounding',
++    ...(process.env.NO_SANDBOX ? ['--no-sandbox'] : []),
++  ],
++});
++
++const errors = [];
++const contexts = [];
++/** A page in its own browser profile, like a separate person. */
++async function open(label, url, own = true, prefs = null, tab = null) {
++  const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
++  if (own) contexts.push(ctx);
++  const page = await ctx.newPage();
++  // What this "person" chose earlier in their browser, for example a picture.
++  if (prefs) await page.evaluateOnNewDocument((p) => localStorage.setItem('table.prefs.v1', JSON.stringify(p)), prefs);
++  // What a guest chose earlier in this tab: a shared link keeps it only in sessionStorage.
++  if (tab) await page.evaluateOnNewDocument((t) => {
++    const h = new URLSearchParams(location.hash.slice(1));
++    if (!h.get('guest')) return;
++    const key = `table.guest.${h.get('room')}.${h.get('guest')}`;
++    sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(key) ?? '{}'), ...t }));
++  }, tab);
++  page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
++  await page.goto(url);
++  return page;
++}
++const click = (page, sel) => page.evaluate((s) => {
++  const el = document.querySelector(s);
++  if (!el) throw new Error('no element ' + s);
++  el.click();
++}, sel);
++/** Types into a React input without needing the tab to be in front. */
++const fill = (page, sel, value) => page.evaluate((s, v) => {
++  const el = document.querySelector(s);
++  if (!el) throw new Error('no element ' + s);
++  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
++  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
++  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
++}, sel, value);
++const submit = (page, sel) => page.evaluate((s) => document.querySelector(s).closest('form').requestSubmit(), sel);
++const has = (page, sel) => page.evaluate((s) => !!document.querySelector(s), sel);
++const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? '', sel);
++const attr = (page, sel, name) => page.evaluate((s, n) => document.querySelector(s)?.getAttribute(n) ?? null, sel, name);
++const phase = (page) => attr(page, '.table', 'data-phase');
++const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
++const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
++const showTable = () => click(gm, '[data-act=start-session]');
++
++const view = (page) => page.setViewport({ width: 1280, height: 760 });
++/** Types into a textarea (a note) without needing the tab to be in front. */
++const type = (page, sel, value) => page.evaluate((s, v) => {
++  const el = document.querySelector(s);
++  if (!el) throw new Error('no element ' + s);
++  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, v);
++  el.dispatchEvent(new Event('input', { bubbles: true }));
++}, sel, value);
++const openFiles = async (page) => {
++  if ((await attr(page, '[data-act=files-toggle]', 'aria-pressed')) !== 'true') await click(page, '[data-act=files-toggle]');
++  await until('the files panel', () => has(page, '[data-files]'), 5000);
++};
++/** The names in the files list now, or null while it loads. */
++const listed = (page) => page.evaluate(() => {
++  const l = document.querySelector('[data-files-list]');
++  if (!l || l.dataset.filesList === 'loading') return null;
++  return [...l.querySelectorAll('[data-file]')].map((r) => r.dataset.file);
++});
++const saveState = (page) => attr(page, '[data-file-save]', 'data-file-save');
++/** Drops a file made in the page onto the files panel, as a person dragging one in would. */
++const dropFile = (page, name, kind) => page.evaluate(async (n, k) => {
++  let blob;
++  if (k === 'png') {
++    const c = document.createElement('canvas');
++    c.width = 300; c.height = 200;
++    const x = c.getContext('2d');
++    x.fillStyle = '#264'; x.fillRect(0, 0, 300, 200);
++    blob = await new Promise((r) => c.toBlob(r, 'image/png'));
++  } else {
++    blob = new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'test', elements: [
++      { id: 'room1', type: 'rectangle', x: 0, y: 0, width: 200, height: 120, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false },
++      { id: 'room2', type: 'ellipse', x: 300, y: 0, width: 120, height: 120, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 2, version: 1, versionNonce: 2, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false },
++    ], appState: { viewBackgroundColor: '#ffffff' }, files: {} })], { type: 'application/json' });
++  }
++  const dt = new DataTransfer();
++  dt.items.add(new File([blob], n, { type: blob.type }));
++  document.querySelector('[data-files]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
++}, name, kind);
++/** Every file under the GM's test folder whose path contains `part`, with its text (OPFS, store=test). */
++const folderFiles = (part) => gm.evaluate(async (p) => {
++  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
++  const out = {};
++  async function walk(dir, path) {
++    for await (const [name, h] of dir) {
++      if (h.kind === 'directory') await walk(h, path + name + '/');
++      else if ((path + name).includes(p)) out[path + name] = await (await h.getFile()).text();
++    }
++  }
++  await walk(root, '');
++  return out;
++}, part);
++/** Writes a player's file in the GM's folder, as the GM editing it outside the app would. */
++const editInFolder = (playerId, name, value) => gm.evaluate(async (id, n, v) => {
++  const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
++  for await (const [, g] of games) {
++    try {
++      const dir = await (await g.getDirectoryHandle('files')).getDirectoryHandle(id);
++      const w = await (await dir.getFileHandle(n)).createWritable();
++      await w.write(v);
++      await w.close();
++      return true;
++    } catch { /* another game */ }
++  }
++  throw new Error('no such file ' + n);
++}, playerId, name, value);
++const board = (page) => page.evaluate(() => {
++  const b = document.querySelector('[data-board]');
++  return b ? { kind: b.dataset.board, els: Number(b.dataset.els ?? -1) } : null;
++});
++
++let gm, ann, bob, eye, gus;
++let annId;
++try {
++  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
++  await view(gm);
++
++  await check('a table with the GM, two players, a guest and a spectator', async () => {
++    await until('the new game form', () => has(gm, '[data-section=new-game] input'));
++    await fill(gm, '[data-section=new-game] input', GAME);
++    await submit(gm, '[data-section=new-game] input');
++    await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
++    for (const name of ['Ann', 'Bob']) {
++      await fill(gm, '[data-section=players] form input', name);
++      await submit(gm, '[data-section=players] form input');
++      await until(name + ' in the list', () => has(gm, `[data-player="${name}"]`));
++    }
++    const annLink = await playerLinkOf('Ann');
++    const bobLink = await playerLinkOf('Bob');
++    annId = new URLSearchParams(new URL(annLink).hash.slice(1)).get('id');
++    const guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
++    const watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
++    await showTable();
++    await until('the GM at the table', async () => (await phase(gm)) === 'in', 30000);
++    ann = await open('ann', test(annLink));
++    bob = await open('bob', test(bobLink));
++    gus = await open('gus', test(guestUrl, '&name=Gus'));
++    eye = await open('eye', test(watchUrl, '&name=Eye'));
++    for (const p of [ann, bob, gus, eye]) await view(p);
++    for (const p of [ann, bob, gus, eye]) await until('a page is let in', async () => (await phase(p)) === 'in', 30000);
++  }, { needed: true });
++
++  await check('the GM and players with their own link have 📁 Files; guests and spectators do not', async () => {
++    for (const p of [gm, ann, bob]) if (!(await has(p, '[data-act=files-toggle]'))) throw new Error('a page has no files button');
++    for (const p of [gus, eye]) if (await has(p, '[data-act=files-toggle]')) throw new Error('a guest or spectator has the files button');
++    // One panel at a time: Files takes the chat's place.
++    if ((await attr(ann, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(ann, '[data-act=chat-toggle]');
++    await until('Ann\'s chat', () => has(ann, '[data-chat]'), 5000);
++    await openFiles(ann);
++    if (await has(ann, '[data-chat]')) throw new Error('the chat is still open next to the files');
++    await until('Ann\'s empty list', async () => (await listed(ann))?.length === 0, 15000);
++  });
++
++  await check('Ann makes a note; it saves itself a second after typing, into her folder on the GM\'s side', async () => {
++    await click(ann, '[data-act=file-new-note]');
++    await until('the name field', () => has(ann, '[data-files-newname]'), 3000);
++    await fill(ann, '[data-files-newname]', 'Sheet');
++    await click(ann, '[data-act=file-create]');
++    await until('the editor', () => has(ann, '[data-file-text]'), 15000);
++    await type(ann, '[data-file-text]', '# Ann\n\nHP **12**\n\n- [x] rope\n\n<b>not html</b>');
++    const ms = await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
++    const files = await folderFiles(`files/${annId}/Sheet.md`);
++    const got = Object.values(files)[0];
++    if (!got?.includes('HP **12**')) throw new Error('the folder has: ' + JSON.stringify(files));
++    await click(ann, '[data-act=file-preview]');
++    await until('the preview', () => has(ann, '[data-file-md] strong'), 3000);
++    if (await has(ann, '[data-file-md] b')) throw new Error('HTML in the note was made into HTML');
++    return `saved within ${ms} ms of typing`;
++  });
++
++  await check('Bob sees only his own (empty) list', async () => {
++    await openFiles(bob);
++    await until('Bob\'s list', async () => (await listed(bob)) !== null, 15000);
++    if ((await listed(bob)).length) throw new Error('Bob sees ' + (await listed(bob)));
++  });
++
++  await check('the GM sees Ann\'s list and opens her note read only', async () => {
++    await openFiles(gm);
++    await click(gm, `[data-files-person="${annId}"]`);
++    await until('Ann\'s list on the GM page', async () => (await listed(gm))?.includes('Sheet.md'), 15000);
++    if (await has(gm, '[data-act=file-new-note]') || await has(gm, '[data-act=file-delete]')) throw new Error('the GM can change a player\'s files in the app');
++    if (!(await has(gm, '[data-files-readonly]'))) throw new Error('no "read only" line');
++    await click(gm, '[data-file="Sheet.md"] [data-act=file-open]');
++    await until('the note, formatted', () => has(gm, '[data-file-md] h1'), 10000);
++    await click(gm, '[data-act=file-preview]');
++    if (!(await gm.evaluate(() => document.querySelector('[data-file-text]')?.readOnly))) throw new Error('the GM\'s view of the text is editable');
++    await click(gm, '[data-act=file-back]');
++  });
++
++  await check('a change made in the GM\'s folder is not written over without asking', async () => {
++    await click(ann, '[data-act=file-preview]');
++    await until('Ann\'s editor', () => has(ann, '[data-file-text]'), 3000);
++    await editInFolder(annId, 'Sheet.md', '# Ann\n\nHP 9 (the GM)');
++    await sleep(100);
++    await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword');
++    await until('the warning', async () => (await saveState(ann)) === 'conflict', 15000);
++    if (!(await has(ann, '[data-files-conflict]'))) throw new Error('no warning shown');
++    const still = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
++    if (!still.includes('the GM')) throw new Error('written over without asking: ' + still);
++    await click(ann, '[data-act=file-overwrite]');
++    await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
++    const now = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
++    if (!now.includes('a sword')) throw new Error('not saved: ' + now);
++  });
++
++  await check('Ann adds a picture, sees it, renames it and deletes it (moved aside, not erased)', async () => {
++    await click(ann, '[data-act=file-back]');
++    await until('the list', async () => (await listed(ann))?.length === 1, 15000);
++    await dropFile(ann, 'map.png', 'png');
++    await until('the picture in the list', async () => (await listed(ann))?.includes('map.png'), 20000);
++    await click(ann, '[data-file="map.png"] [data-act=file-open]');
++    await until('the picture shown', () => ann.evaluate(() => document.querySelector('[data-file-img]')?.naturalWidth === 300), 20000);
++    await click(ann, '[data-act=file-back]');
++    await until('the list', async () => (await listed(ann))?.includes('map.png'), 15000);
++    await click(ann, '[data-file="map.png"] [data-act=file-rename]');
++    await until('the rename field', () => has(ann, '[data-files-rename]'), 3000);
++    await fill(ann, '[data-files-rename]', '../../Old map');
++    await submit(ann, '[data-files-rename]');
++    await until('renamed', async () => (await listed(ann))?.includes('Old map.png'), 15000);
++    await click(ann, '[data-file="Old map.png"] [data-act=file-delete]');
++    await click(ann, '[data-act=file-delete-ok]');
++    await until('deleted', async () => !(await listed(ann))?.includes('Old map.png'), 15000);
++    const aside = Object.keys(await folderFiles(`removed-files/${annId}/`));
++    if (!aside.some((p) => p.endsWith(' Old map.png'))) throw new Error('not kept aside: ' + aside);
++  });
++
++  await check('a player cannot keep a board file; the GM can, and opens it on the board for everyone', async () => {
++    await dropFile(ann, 'plan.excalidraw', 'board');
++    await until('Ann is told', () => has(ann, '[data-files-note]'), 5000);
++    if ((await listed(ann)).includes('plan.excalidraw')) throw new Error('a player kept a board file');
++    await click(gm, '[data-files-person=gm]');
++    await until('the GM\'s own list', async () => (await listed(gm)) !== null, 10000);
++    await dropFile(gm, 'Dungeon.excalidraw', 'board');
++    await until('the board file in the GM\'s list', async () => (await listed(gm))?.includes('Dungeon.excalidraw'), 10000);
++    await click(gm, '[data-file="Dungeon.excalidraw"] [data-act=file-open]');
++    await click(gm, '[data-act=file-board-ok]');
++    await until('the GM\'s board shows it', async () => (await board(gm))?.els === 2, 40000);
++    for (const p of [ann, bob, eye]) await until('everyone sees it', async () => (await board(p))?.els === 2, 40000);
++  });
++
++  await check('Bob saves a chat picture to his files', async () => {
++    await click(gm, '[data-act=chat-toggle]');
++    await until('the GM\'s chat input', () => has(gm, '[data-chat-input]:not([disabled])'), 10000);
++    await gm.evaluate(async () => {
++      const c = document.createElement('canvas');
++      c.width = 400; c.height = 300;
++      c.getContext('2d').fillRect(0, 0, 400, 300);
++      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
++      const dt = new DataTransfer();
++      dt.items.add(new File([blob], 'clue.png', { type: 'image/png' }));
++      document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
++    });
++    await click(bob, '[data-act=chat-toggle]');
++    await until('the picture in Bob\'s chat', () => has(bob, '[data-act=chat-img]'), 20000);
++    await click(bob, '[data-act=chat-img]');
++    await until('the full picture', () => bob.evaluate(() => document.querySelector('[data-lightbox]')?.dataset.lightbox === 'ready'), 20000);
++    await click(bob, '[data-act=lightbox-keep]');
++    await until('saved', async () => (await text(bob, '[data-lightbox-kept]')).includes('Saved to your files'), 15000);
++    await click(bob, '[data-act=lightbox-close]');
++    await openFiles(bob);
++    await until('in Bob\'s list', async () => (await listed(bob))?.some((n) => n.startsWith('Picture from')), 15000);
++  });
++
++  await check('Ann\'s note is still there after a reload of her page', async () => {
++    await ann.reload();
++    await until('Ann back in', async () => (await phase(ann)) === 'in', 30000);
++    await openFiles(ann);
++    await until('her list', async () => (await listed(ann))?.includes('Sheet.md'), 15000);
++    await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
++    await until('her text', () => ann.evaluate(() => document.querySelector('[data-file-text]')?.value.includes('a sword')), 15000);
++  });
++} catch (e) {
++  console.log('STOPPED: ' + e.message);
++} finally {
++  if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].join('\n  '));
++  await browser.close();
++}
++
++const TOTAL = 10;
++console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
++process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 957838b..5bc0882 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -308,6 +308,8 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N10 as built.** *The menu:* the GM's share button is now "Show… ▾" / "Board ▾" / "Sharing screen ▾" (`data-act=show-menu`, `data-showing=nothing|board|screen`) and opens a small menu (`data-menu=show`): ✏️ Board (`board-open`), 🖥 Share screen / Stop sharing the screen (`share`, kept), ∅ Nothing (`show-nothing`), with the line "One at a time. Players see it and cannot draw." Opening the board stops a share; starting a share closes the board (in the same roster). The roster says `board: true` (never with `screen`; `parse()` drops it if both come). *Excalidraw* (`@excalidraw/excalidraw` 0.18.1, MIT) lives in `src/ui/Board.tsx`, loaded lazily through `BoardSlot.tsx` (`React.lazy`, a "Loading the board…" line, and "The board could not be loaded. Reload the page…" if the chunk fails), its CSS imported in that chunk. The board takes the shared screen's place in `Stage` and fills the space the faces leave (`FILL` in `layout.ts`; Auto now picks the strip by area, the same as by width for a fixed aspect). Layouts, "Speaker big" (as Auto) and the recording link ("everything players see" and "shared screen only" show the board, Excalidraw's own controls hidden, always following) work as with a share. *Sync* (`src/state/board.ts`, pure, unit-tested): pages that show the board send `bget`; the GM's page (`BoardHost`) answers with the whole scene, then sends only elements whose `version` changed since the last send, plus the IDs of elements gone from the scene (Excalidraw's "Open" replaces everything) and the background colour, 150 ms after the GM's last change; pictures (Excalidraw files) go once per file and page, at most 3.2 MB each. Everything travels as JSON text cut into `board` pieces of `PART_CHARS` (at most 640 pieces, about 10 MB), through one queue so a page gets payloads in order; a page (`BoardClient`) puts them together, checks every element (known type, ID, integer version; no `embeddable`/`iframe`, which would make every viewer load a web page somebody chose) and picture (PNG/JPEG/WebP/GIF data URL, no SVG, as in the chat), lets newer versions win, and hands them to Excalidraw through `restoreElements` (Excalidraw's own repair of every field). Pieces are accepted only from the GM page that let the page in (`rosterUuid`), like `ring`. A page asks again when the GM's page comes back on another connection, and when no whole scene came within 15 s. *Follow the GM:* the GM's page sends `bview` = the centre and the visible width and height in board units, 200 ms after the view stops moving. **Differs from the plan:** not the centre and zoom, but the visible area, which each page fits into its own board (zoom = the GM's zoom times a fixed factor), so a smaller window sees the same part, smaller, instead of a cut-out of it. A person who zooms or pans themselves (a view change within 0.8 s of their own pointer, wheel, key or touch on the board) stops following and gets "Follow the GM" (`data-act=board-follow`). *Saving:* the GM's page saves `games/<id>/board.excalidraw` (`serializeAsJSON`, type "local", so pictures are inside the file) one second after the last change and when the board is closed, through new `Store.saveBoard`/`loadBoard` (reads go in turn with writes), and loads it when the board is opened. **This happens whatever "Save full game log" says:** the board is game content, like the player list, not a record of the session. A board that was shown stays shown after a reload of the GM's page (`board` in `table.gm.live`); a screen share cannot (the browser asks first). The log gets `board` lines (on/off). *The GM's menu in Excalidraw:* Open, Export, Save as image, Clear, background, Help (no theme switch: the board follows the page's dark or light theme; no "save to file", the folder is the save). Viewers get Help only. **PROTOCOL 5 → 6:** a page from before would ignore the board messages and show an empty middle while the GM believes everyone sees the board, so it gets the "newer version, reload" banner instead. *Fonts:* Excalidraw fetches its fonts from a CDN by default; `vite.config.ts` copies them next to the build (`excalidraw-assets/`, 520 kB, served in dev too) and `Board.tsx` points Excalidraw there, so a page at the table loads nothing from third parties; only the 13 MB Chinese/Japanese/Korean font (Xiaolai) is left out, for which Excalidraw falls back to its CDN when such characters are drawn. *Size:* the table's own script grows from 503 to 516 kB (151 to 155 kB compressed); opening a board loads about 1.35 MB more (the board chunk 1.13 MB, 371 kB compressed; its CSS 145 kB; three UI fonts), checked in the browser. Excalidraw's diagram and Mermaid chunks are built (the site folder grows to about 9.6 MB) but are loaded only if someone uses those features. `npm audit` reports advisories in Excalidraw's dependencies (nanoid, lodash-es, katex); none was fixed here. **Not done:** players drawing (out of scope, as planned); a live pointer of the GM; files dropped on the board are not also kept in `media/`. **To check by eye:** the menu's wording and icons, the board in the dark theme, a large map picture dropped on the board reaching players (the 3.2 MB limit), the feel of "Follow the GM" (whether 0.8 s is right), and that the Excalidraw UI is usable in a narrow board next to the chat (it switches to its compact layout). Browser check added to `test/share.mjs` (the GM opens the board, draws a rectangle with Excalidraw's tool, everyone sees it view only; the GM zooms, players follow; Ann zooms herself, stops following, gets the button, follows again; the recording link shows it; Ann's and the GM's reloads keep it; `board.excalidraw` holds it; a share replaces it; "Nothing" clears it; log lines); the earlier share checks now go through the menu. Not run here (no network to the signalling server). Tried here headless: the GM page alone (menu, board loads lazily with no request outside the site, a drawn rectangle saved, kept after a reload, "Nothing"), and a two-board page wired GM-to-viewer in memory (a rectangle reaches the viewer in 160 ms, the follow ratio holds, the viewer's own zoom stops following and the button brings it back, deleting everything empties the viewer, a dropped PNG reaches the viewer). Unit tests in `board.test.ts`, `session.test.ts`, `protocol.test.ts`. *Fixes from review:* (1) When the saved board cannot be read, the GM's page never saves this board (also not on close): it first copies the file aside through the store as `board.unreadable-<time>.excalidraw` (`Store.setAsideBoard`) and the board says "The saved board could not be read; it was kept as …" (tried headless: the copy is made and `board.excalidraw` stays as it was after drawing). (2) Elements are checked one by one on both sides (`BoardHost.setScene` sends only valid ones; `parsePayload` drops a bad element or `gone` ID alone), a background is any short colour of a safe form (hex, rgb/rgba/hsl/hsla with numbers, or a colour name such as `red`, at most 40 characters) and a bad one is left out instead of the payload; Excalidraw 0.18 has no option to take away the Web Embed tool (`UIOptions.tools` knows only `image`), so web embeds are dropped and the GM's board says "A web embed on the board is not shown to the others". (3) A page takes any version that differs from its own (payloads come in order from the GM's page alone), so an older copy opened by the GM replaces newer elements (unit test). (4) The board is drawn through a portal into one element that `Stage` keeps at the same place in React's tree for every layout and only moves into the board's place on the page, so a change of layout keeps the same Excalidraw (the GM keeps undo, nothing is reloaded; tried headless and added to `test/share.mjs`), and a page that stops showing the board for a moment no longer forgets that it asked (`boardAsked` is cleared only when the board goes off or the page leaves). (5) The GM's page serves `bget` at most once per 5 s per connection (`ASK_MS`) and not while that connection's whole board is still queued; payloads are queued as references and turned into text and pieces only when their turn comes (a change is made into text once at flush for all pages). (6) The save key now includes the background colour, so a background-only change is saved. (7) Pictures the pages refuse (SVG, AVIF, BMP...) are no longer sent (`sendableFile`), and the GM's board counts them ("not PNG, JPEG, WebP or GIF"). (8) A change or a whole board over 640 pieces is not counted as sent (a change is tried again with the next one; a page asking for a too-large board is dropped and may ask again) and the GM's board says "The board is too large to send…" until a send succeeds. (9) Back-pressure: the SDK exposes each connection's data channel (`sdk.connections.get(uuid).publisher/viewer.dataChannel`), so `Room.buffered` reads its `bufferedAmount` and a piece waits while more than 1 MB is waiting (a payload is given up after 30 s stuck); where that cannot be seen (tests) a piece waits 8 ms, about 2 MB/s. (10) Closing the board bumps a generation counter checked before every piece and view, so what was still queued is dropped. To check by eye: the GM's board notes, and that a change of layout keeps the GM's undo history.
+ 
++**N11 as built.** *The panel:* 📁 in the rail (`data-act=files-toggle`), in the same slot and width as the chat and settings (`Panel.tsx`), one panel at a time (`src/ui/Files.tsx`). The GM's page and players with their own link have it; guests, spectators and recording pages do not (a guest link is shared, so its files would be nobody's). *Storage:* `games/<id>/files/gm/` and `games/<id>/files/<player id>/`, plain files (`Store.listFiles/readFile/writeFile/renameFile/removeFile`, writes in turn with the other writes). *Rules* in `src/state/files.ts` (`FilesHost`, pure, unit-tested), the same for the GM's own files and for player requests: names made safe by `cleanName` (one name, no folders, no control or direction characters, nothing Windows refuses such as `con.md` or `a:b`, at most 100 characters, a known extension, the same file name in another case counts as taken); players keep `.md` and PNG/JPEG/WebP/GIF, the GM also `.excalidraw` and music (`.mp3 .ogg .oga .opus .wav .flac .m4a .aac`); a note 200 kB and UTF-8, a picture 3.2 MB and starting like a real picture (a web page named `map.png` is refused), 100 files per person; a GM's board file or music is never sent, so its limits (50 MB, 500 MB) only keep the page from reading something huge. *Messages* (**PROTOCOL 6 → 7**: an older GM page would drop every file request and the player's panel would wait in vain with no hint to reload): `freq` (list, read, write, rename, delete), `fres` (answer, with the list or the file's entry, or an error code), `fpart` (bytes in pieces of `PART_CHARS`, like chat pictures, both ways). `parse()` rebuilds them from checked fields only and refuses any name that is not already clean. The GM's page answers a request only from a listed player (not a guest), on the roster, on the connection they were let in on, and only about the folder of the sender's own ID: the request names no person. A player's page takes answers only from the GM page that let it in (`rosterUuid`). The GM's page reads and writes the GM's own files locally, and reads players' folders (list and read only; a write for a player's folder is refused in `Session.fileAsk`). *Notes:* a textarea with a Preview switch; saved one second after the last key with "Saved / Not saved yet / Saving… / Not saved", on closing the note, and the browser asks before leaving with unsaved text; a save that failed because the GM's page was away or did not answer keeps the text and is tried again every 5 s. *Conflict rule:* every save carries the time the writer last read or saved the file (`base`, the file's last-modified time on the GM's disk); when the file changed since, the GM's page answers `changed` and the editor says "“Sheet.md” was changed in the game's folder since you opened it" with **Keep mine** (writes over it) and **Load theirs** (reads it again). *Markdown:* our own small reader (`src/ui/markdown.ts`, unit-tested) instead of `marked`: notes need little (headings, paragraphs with line breaks, lists, task boxes, quotes, code, bold/italic/strikethrough, links), and a reader whose output is React elements cannot produce HTML, so there is no sanitiser to trust or update; links only to plain http(s) addresses (the chat's `links.ts`, now exporting `safeHref`), opening in a new tab with `noopener noreferrer nofollow`; patterns are bounded so a 200 kB note full of stars still renders quickly. *The GM's panel:* a row of tabs "Mine" and one per listed player of the game (whether at the table or not); a player's tab says "Read only. To change a player's files, use the game's folder: files/<id>/", opens notes formatted (or as read-only text) and pictures. *Board files:* "Open on the board" (after "It replaces what is on the board now; this file stays as it is") opens the board if needed and puts the file's scene on it as Excalidraw's own Open does (sent to everyone, saved as `board.excalidraw`; one undo takes it back). *Music:* listed with 🎵; opening one says that playing music from the table needs the helper app, which comes later, and where the file is. **Added beyond the plan:** "📁 Save to my files" in the chat's picture viewer for anyone with files (the GM's "save/view images" for players; saved as "Picture from Ann.png", "… 2.png"); a picture over 3.2 MB that is not a GIF is made smaller (long side 3000 px, WebP or JPEG) before it is added, rather than refused; drag and drop onto the panel; "Delete" moves the file to `games/<id>/removed-files/<person>/<time> <name>` instead of erasing it (as with removed games). **Not done:** live updates of a list (the list is read when the panel opens, on ↻ and after each change; the GM's read-only view has ↻); several people editing the same note at once (not planned; the conflict rule covers the GM editing in the folder or two tabs of one player); the GM making a note *for* a player in the app (by design, through the folder); playing music (needs the helper); no limit on how often a player may write (each write is bounded by the size limits, one upload per person at a time). **To check by eye:** the panel's wording and the tab row with many players; the Markdown preview in both themes; that a note typed on a slow connection shows "Saving…" and "Saved" sensibly; that "Keep mine / Load theirs" reads clearly; a 4 MB phone photo added by a player; "Open on the board" with a large `.excalidraw` file. Unit tests in `files.test.ts` (names, kinds, limits, the "changed" rule, case-only clashes, count), `session.test.ts` (a player's note and picture travel both ways; guests, spectators and a page that skips its own checks are refused; no way into another folder; the GM reads players' lists read only and changes only their own; "changed"; "away"; saving a chat picture; opening a board file), `protocol.test.ts` (strict parsing) and `markdown.test.ts`. Browser check `test/files.mjs` (10 checks: who has the button, a note autosaved into Ann's folder, preview without HTML, Bob sees only his, the GM reads Ann's read only, a change made in the folder warns and "Keep mine" saves, a dropped picture shown, renamed with a path typed in and deleted into `removed-files`, a player refused a board file while the GM opens one on the board for everyone, Bob saving a chat picture, Ann's note after a reload); not run here (no network to the signalling server). Tried here headless on the GM page alone: create, autosave, preview (a `<script>` line stays text), the "changed" warning after an edit in the folder and Keep mine, rename with `Notes/../Evil` (became `Evil.md`), add a picture, a board file and an mp3 through the file dialog, the picture shown, the music note, "Open on the board" (the board shows it and `board.excalidraw` holds it), delete (moved to `removed-files`), Ann's tab read only.
++
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+ Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
+-- 
+2.43.0
+

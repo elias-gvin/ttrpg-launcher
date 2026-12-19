@@ -1,0 +1,2118 @@
+diff --git a/web/app/src/protocol/messages.ts b/web/app/src/protocol/messages.ts
+index 52d843b..2566b38 100644
+--- a/web/app/src/protocol/messages.ts
++++ b/web/app/src/protocol/messages.ts
+@@ -10,7 +10,7 @@ import { isQuality, type Quality } from '../rtc/quality';
+ import { validAvatar } from '../ui/avatar';
+ import { isHex } from '../ui/colors';
+ import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
+-import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, maxBytes, validEntry, validName, type FileEntry, type FileError } from '../state/files';
++import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+ 
+ // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
+ // chat messages with one in it, so it is told to reload instead.
+@@ -279,7 +279,7 @@ export function parse(data: unknown): Parsed {
+       if (op === 'write') {
+         const bytes = d.bytes;
+         // No more than the largest file that travels, and no more than its own kind may be (a note: 200 kB).
+-        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(out.name!)!))) return { ok: false, reason: 'malformed' };
++        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > sentMax(kindOf(out.name!)!)) return { ok: false, reason: 'malformed' };
+         out.bytes = bytes;
+         if (d.base !== undefined) {
+           if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };
+diff --git a/web/app/src/state/files.test.ts b/web/app/src/state/files.test.ts
+index df298a4..88ec62a 100644
+--- a/web/app/src/state/files.test.ts
++++ b/web/app/src/state/files.test.ts
+@@ -147,3 +147,27 @@ describe('more rules from review (N11)', () => {
+     expect(r.ok && r.files!.length).toBe(MAX_LISTED);
+   });
+ });
++
++describe('PDFs (the GM, 2026-12-19: "Mostly: .md, images, .pdf")', () => {
++  it('players and the GM keep PDFs; a PDF that travels is held to the chat picture size', async () => {
++    const { allowed: ok, kindOf: k, limitFor, MAX_PDF_BYTES, MAX_SENT_BYTES, sentMax, typeOf, extsFor } = await import('./files');
++    expect(k('Rules.PDF')).toBe('pdf');
++    expect(typeOf('a.pdf')).toBe('application/pdf');
++    expect(ok('Rules.pdf', false)).toBe(true);
++    expect(ok('Rules.pdf', true)).toBe(true);
++    expect(extsFor(false)).toEqual(['md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf']);
++    expect(limitFor('pdf', true)).toBe(MAX_PDF_BYTES);
++    expect(limitFor('pdf', false)).toBe(MAX_SENT_BYTES);
++    expect(sentMax('note')).toBe(MAX_NOTE_BYTES);
++  });
++
++  it('a player\'s "PDF" must start as one; a big one is refused before it is read', async () => {
++    const host = new FilesHost(memoryDisk());
++    const pdf = new Blob(['%PDF-1.7\n...']);
++    expect(await host.serve('p_ann', false, { op: 'write', name: 'Rules.pdf' }, pdf)).toMatchObject({ ok: true });
++    expect(await host.serve('p_ann', false, { op: 'write', name: 'Fake.pdf' }, new Blob(['<html>']))).toEqual({ ok: false, error: 'kind' });
++    expect(await host.serve('p_ann', false, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toEqual({ ok: false, error: 'big' });
++    // The GM's own may be larger: it never travels.
++    expect(await host.serve('gm', true, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toMatchObject({ ok: true });
++  });
++});
+diff --git a/web/app/src/state/files.ts b/web/app/src/state/files.ts
+index d6fea00..7ffb165 100644
+--- a/web/app/src/state/files.ts
++++ b/web/app/src/state/files.ts
+@@ -18,6 +18,20 @@ export const MAX_PICTURE_BYTES = MAX_IMAGE_BYTES;
+  * folder itself), so their limits only keep the app from reading something huge into memory.
+  */
+ export const MAX_BOARD_BYTES = 50_000_000;
++/**
++ * A PDF (a rules summary, a handout). This is the most the GM's own page keeps; a PDF that
++ * travels between a player's page and the GM's is held to MAX_SENT_BYTES as well, see there.
++ */
++export const MAX_PDF_BYTES = 20_000_000;
++/**
++ * The most one file may be when it travels between a player's page and the GM's page: the
++ * same as a chat picture. The pieces go into the data channel as fast as the page makes
++ * them (a breath every 8 pieces), and the browser closes a channel whose send buffer
++ * overflows (about 16 MB in Chrome), which would cut the whole call's messages. 3.2 MB
++ * (4.3 MB as base64) stays well under that; a 20 MB PDF would not. Raising this needs a
++ * sender that waits for the buffer to drain first.
++ */
++export const MAX_SENT_BYTES = MAX_IMAGE_BYTES;
+ export const MAX_MUSIC_BYTES = 500_000_000;
+ /** Files one person may keep, so a page cannot fill the GM's disk. */
+ export const MAX_FILES = 100;
+@@ -28,17 +42,19 @@ export const MAX_NAME = 100;
+ /** The folder of the GM's own files (players' folders are their player IDs, "p_..."). */
+ export const GM_FILES = 'gm';
+ 
+-export type FileKind = 'note' | 'picture' | 'board' | 'music';
++export type FileKind = 'note' | 'picture' | 'pdf' | 'board' | 'music';
+ const EXTS: Record<FileKind, string[]> = {
+   note: ['md'],
+   // No SVG: it can carry scripts (as in the chat).
+   picture: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
++  // Read only, in the browser's own PDF viewer (the GM, 2026-12-19: "Mostly: .md, images, .pdf").
++  pdf: ['pdf'],
+   board: ['excalidraw'],
+   music: ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac'],
+ };
+-/** What players keep: notes and pictures. The GM also keeps boards and music (item 77). */
+-const PLAYER_KINDS: FileKind[] = ['note', 'picture'];
+-const GM_KINDS: FileKind[] = ['note', 'picture', 'board', 'music'];
++/** What players keep: notes, pictures and PDFs, nothing else (the GM, 2026-12-19). The GM also keeps boards and music (item 77). */
++const PLAYER_KINDS: FileKind[] = ['note', 'picture', 'pdf'];
++const GM_KINDS: FileKind[] = ['note', 'picture', 'pdf', 'board', 'music'];
+ 
+ /** The picture types the app shows, by extension. Never SVG. */
+ const PICTURE_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+@@ -56,14 +72,21 @@ export function typeOf(name: string): string {
+   const k = kindOf(name);
+   if (k === 'picture') return PICTURE_TYPE[/\.([A-Za-z0-9]+)$/.exec(name)![1].toLowerCase()];
+   if (k === 'note') return 'text/plain;charset=utf-8';
++  if (k === 'pdf') return 'application/pdf';
+   return 'application/octet-stream';
+ }
+ 
+ /** The largest file of a kind. */
+ export function maxBytes(kind: FileKind): number {
+-  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
++  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'pdf' ? MAX_PDF_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
+ }
+ 
++/** The largest file of a kind that travels between a player's page and the GM's (see MAX_SENT_BYTES). */
++export const sentMax = (kind: FileKind): number => Math.min(maxBytes(kind), MAX_SENT_BYTES);
++
++/** The largest file of a kind this person can keep in the app: the GM's own stay on the GM's disk, a player's travel. */
++export const limitFor = (kind: FileKind, gm: boolean): number => (gm ? maxBytes(kind) : sentMax(kind));
++
+ /** The kinds a person keeps in the app. */
+ export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KINDS);
+ /** The extensions a person may give their files, for a file dialog. */
+@@ -148,7 +171,7 @@ export function errorText(e: FileError, name?: string): string {
+   switch (e) {
+     case 'name': return 'That name cannot be used for a file.';
+     case 'kind': return 'This kind of file cannot be kept here.';
+-    case 'big': return `${it} is too large (notes up to 200 kB, pictures up to 3.2 MB).`;
++    case 'big': return `${it} is too large (notes up to 200 kB, pictures and PDFs up to 3.2 MB).`;
+     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
+     case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
+     case 'missing': return `${it} is not there any more.`;
+@@ -201,6 +224,12 @@ export async function looksLikePicture(blob: Blob): Promise<boolean> {
+     || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)); // WebP
+ }
+ 
++/** Does this start as a PDF does ("%PDF-")? So a player cannot keep a web page named "rules.pdf". */
++export async function looksLikePdf(blob: Blob): Promise<boolean> {
++  const b = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
++  return b.length === 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
++}
++
+ /** Is this text a note can be: UTF-8, as a Markdown file is. */
+ async function isText(blob: Blob): Promise<boolean> {
+   try {
+@@ -238,15 +267,16 @@ export class FilesHost {
+           const got = await this.disk.read(person, req.name);
+           if (!got) return fail('missing');
+           // Music and boards are not sent anywhere; a note or picture over its limit (put there by hand) is not either.
+-          if (!gm && got.entry.bytes > maxBytes(kindOf(req.name)!)) return fail('big', got.entry);
++          if (!gm && got.entry.bytes > sentMax(kindOf(req.name)!)) return fail('big', got.entry);
+           return { ok: true, entry: got.entry, blob: got.blob };
+         }
+         case 'write': {
+           if (!validName(req.name)) return fail('name');
+           if (!allowed(req.name, gm)) return fail('kind');
+           const kind = kindOf(req.name)!;
+-          if (!blob || blob.size > maxBytes(kind)) return fail('big');
++          if (!blob || blob.size > limitFor(kind, gm)) return fail('big');
+           if (kind === 'picture' && !(await looksLikePicture(blob))) return fail('picture');
++          if (kind === 'pdf' && !(await looksLikePdf(blob))) return fail('kind');
+           if (kind === 'note' && !(await isText(blob))) return fail('kind');
+           const list = await this.disk.list(person);
+           const same = list.find((e) => sameName(e.name, req.name));
+diff --git a/web/app/src/state/history.test.ts b/web/app/src/state/history.test.ts
+new file mode 100644
+index 0000000..a809019
+--- /dev/null
++++ b/web/app/src/state/history.test.ts
+@@ -0,0 +1,95 @@
++import { describe, expect, it } from 'vitest';
++import { caretAfter, diff, MAX_STEPS, TextHistory } from './history';
++
++/** Types `text` one key at a time into h, `gap` ms apart, from time `t`; returns the time after. */
++function typeIn(h: TextHistory, text: string, t: number, gap = 100): number {
++  let now = h.text;
++  for (const ch of text) {
++    now += ch;
++    h.record(now, t);
++    t += gap;
++  }
++  return t;
++}
++
++describe('where two texts differ', () => {
++  it('finds what was put in and taken out', () => {
++    expect(diff('abc', 'abXc')).toEqual({ at: 2, removed: 0, inserted: 'X' });
++    expect(diff('abc', 'ac')).toEqual({ at: 1, removed: 1, inserted: '' });
++    expect(diff('aaa', 'aaaa')).toEqual({ at: 3, removed: 0, inserted: 'a' });
++    expect(diff('hello', 'help')).toEqual({ at: 3, removed: 2, inserted: 'p' });
++    expect(caretAfter('abc', 'abXYc')).toBe(4);
++    expect(caretAfter('abXYc', 'abc')).toBe(2);
++  });
++});
++
++describe('undo and redo of a note (the GM, 2026-12-19)', () => {
++  it('nothing to undo or redo at first', () => {
++    const h = new TextHistory('start');
++    expect(h.canUndo).toBe(false);
++    expect(h.canRedo).toBe(false);
++    expect(h.undo()).toBeNull();
++    expect(h.redo()).toBeNull();
++    expect(h.text).toBe('start');
++  });
++
++  it('one word typed quickly is one step, up to and including the space', () => {
++    const h = new TextHistory('');
++    const t = typeIn(h, 'Hello ', 0);
++    typeIn(h, 'world', t);
++    expect(h.text).toBe('Hello world');
++    expect(h.undo()).toBe('Hello ');
++    expect(h.undo()).toBe('');
++    expect(h.canUndo).toBe(false);
++    expect(h.redo()).toBe('Hello ');
++    expect(h.redo()).toBe('Hello world');
++    expect(h.canRedo).toBe(false);
++  });
++
++  it('a pause starts a new step', () => {
++    const h = new TextHistory('');
++    typeIn(h, 'ab', 0, 100);
++    h.record('abc', 5000);
++    expect(h.undo()).toBe('ab');
++  });
++
++  it('a paste is a step of its own', () => {
++    const h = new TextHistory('');
++    typeIn(h, 'ab', 0);
++    h.record('ab PASTED', 250);
++    h.record('ab PASTEDx', 300);
++    expect(h.undo()).toBe('ab PASTED');
++    expect(h.undo()).toBe('ab');
++  });
++
++  it('typing after an undo drops the steps forward', () => {
++    const h = new TextHistory('');
++    typeIn(h, 'one ', 0);
++    typeIn(h, 'two', 1000);
++    h.undo();
++    h.record('one x', 3000);
++    expect(h.canRedo).toBe(false);
++    expect(h.undo()).toBe('one ');
++  });
++
++  it('typing just after an undo does not join the step it went back to', () => {
++    const h = new TextHistory('');
++    typeIn(h, 'abc', 0);
++    expect(h.undo()).toBe('');
++    h.record('x', 350);
++    expect(h.undo()).toBe('');
++    expect(h.canUndo).toBe(false);
++  });
++
++  it('keeps at most MAX_STEPS steps', () => {
++    const h = new TextHistory('');
++    let text = '';
++    for (let i = 0; i < MAX_STEPS + 50; i++) {
++      text += 'w ';
++      h.record(text, i * 10_000);
++    }
++    let n = 0;
++    while (h.undo() !== null) n++;
++    expect(n).toBe(MAX_STEPS);
++  });
++});
+diff --git a/web/app/src/state/history.ts b/web/app/src/state/history.ts
+new file mode 100644
+index 0000000..0b932ac
+--- /dev/null
++++ b/web/app/src/state/history.ts
+@@ -0,0 +1,91 @@
++// Undo and redo for a note being written (the GM, 2026-12-19: "You have an ability to Ctrl+Z
++// (mb a separate button for roll back)"). The browser's own undo is not enough: the editor
++// is a React-controlled textarea, and any text the page puts in it (undo itself, text kept
++// from a failed save, "Load theirs") clears the browser's undo list. So the steps are kept
++// here, over the whole text. Pure, so it is unit-tested.
++
++/** Keys typed closer together than this make one step... */
++export const MERGE_MS = 700;
++/** ...and no more steps than this are kept (the oldest go first). */
++export const MAX_STEPS = 200;
++
++/**
++ * Where two texts differ: the length of the part they start with alike, what was taken
++ * out after it, and what was put in.
++ */
++export function diff(a: string, b: string): { at: number; removed: number; inserted: string } {
++  let p = 0;
++  const most = Math.min(a.length, b.length);
++  while (p < most && a.charCodeAt(p) === b.charCodeAt(p)) p++;
++  let q = 0;
++  while (q < most - p && a.charCodeAt(a.length - 1 - q) === b.charCodeAt(b.length - 1 - q)) q++;
++  return { at: p, removed: a.length - p - q, inserted: b.slice(p, b.length - q) };
++}
++
++/** Where the caret goes after a step back or forward from `a` to `b`: after what changed. */
++export const caretAfter = (a: string, b: string): number => {
++  const d = diff(a, b);
++  return d.at + d.inserted.length;
++};
++
++export class TextHistory {
++  private past: string[] = [];
++  private future: string[] = [];
++  private last = -Infinity;
++  /** The step now can take more typing (it ended in a letter typed or taken away, not a space, a paste or an undo). */
++  private open = false;
++
++  constructor(private now: string, private readonly mergeMs = MERGE_MS, private readonly cap = MAX_STEPS) {}
++
++  get text(): string {
++    return this.now;
++  }
++
++  get canUndo(): boolean {
++    return this.past.length > 0;
++  }
++
++  get canRedo(): boolean {
++    return this.future.length > 0;
++  }
++
++  /**
++   * The person changed the text (at time `at`, ms). Typing one character at a time, with
++   * less than mergeMs between keys, adds to the same step up to and including a space or a
++   * new line; a paste, a cut or a longer pause starts a new one.
++   */
++  record(text: string, at: number): void {
++    if (text === this.now) return;
++    const d = diff(this.now, text);
++    const single = (d.removed === 0 && d.inserted.length === 1) || (d.removed === 1 && d.inserted.length === 0);
++    const merge = this.open && single && at - this.last < this.mergeMs;
++    if (!merge) {
++      this.past.push(this.now);
++      if (this.past.length > this.cap) this.past.shift();
++    }
++    this.now = text;
++    this.future = [];
++    this.last = at;
++    this.open = single && !/\s/.test(d.inserted);
++  }
++
++  /** One step back; null when there is none. */
++  undo(): string | null {
++    const prev = this.past.pop();
++    if (prev === undefined) return null;
++    this.future.push(this.now);
++    this.now = prev;
++    this.open = false;
++    return prev;
++  }
++
++  /** One step forward again; null when there is none. */
++  redo(): string | null {
++    const next = this.future.pop();
++    if (next === undefined) return null;
++    this.past.push(this.now);
++    this.now = next;
++    this.open = false;
++    return next;
++  }
++}
+diff --git a/web/app/src/state/prefs.ts b/web/app/src/state/prefs.ts
+index 20ef48f..63e14d1 100644
+--- a/web/app/src/state/prefs.ts
++++ b/web/app/src/state/prefs.ts
+@@ -37,6 +37,8 @@ export interface Prefs {
+   musicId?: string;
+   /** GM: the level sent to everyone, 0 to 1. Absent: 1. */
+   musicLevel?: number;
++  /** 📁 Files over the middle of the table ("wide") or in the side panel. Absent: wide. Not on a phone. */
++  filesSize?: 'wide' | 'side';
+ }
+ 
+ const KEY = 'table.prefs.v1';
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index d498a5b..8e8e882 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -19,7 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
+ import { roll as rollDice } from './dice';
+ import { admit, savesLog, type Game } from './game';
+ import { BoardClient, BoardHost } from './board';
+-import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, maxBytes, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
++import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
+ 
+ /** The chat line of "Break's over: call everyone back" (N5). */
+ export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
+@@ -510,20 +510,32 @@ export class Session {
+   /**
+    * Save one of this person's files. `base`: when it was last read or saved here (its
+    * entry's `at`); absent for a new file. Throws FileProblem('changed') when the file
+-   * changed on the GM's side meanwhile, unless `force`.
++   * changed on the GM's side meanwhile, unless `force`. `onProgress`: on a player's page,
++   * the share of the bytes handed to the connection so far (0 to 1), for the "going to the
++   * GM's computer" bar; the GM's own page writes to its disk and does not call it.
+    */
+-  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean): Promise<FileEntry> {
+-    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob);
++  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean, onProgress?: (done: number) => void): Promise<FileEntry> {
++    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob, onProgress);
+     if (!r.entry) throw new FileProblem('failed');
++    this.filesMadeHere.add(r.entry.name);
+     return r.entry;
+   }
+ 
+   async fileRename(name: string, to: string): Promise<FileEntry> {
+     const r = await this.fileAsk({ op: 'rename', name, to });
+     if (!r.entry) throw new FileProblem('failed');
++    this.filesMadeHere.add(r.entry.name);
+     return r.entry;
+   }
+ 
++  /**
++   * Names of this person's files that this page wrote or renamed in this sitting (from the
++   * files panel, or "Save to my files" in the chat). A file in the list that is neither
++   * here nor was there when the list was first read was put there by the GM: the panel
++   * marks it "from the GM, new" (the GM, 2026-12-19: nothing to guess).
++   */
++  readonly filesMadeHere = new Set<string>();
++
+   async fileDelete(name: string): Promise<void> {
+     await this.fileAsk({ op: 'delete', name });
+   }
+@@ -568,7 +580,7 @@ export class Session {
+   }
+ 
+   /** One request, answered here (the GM's page) or by the GM's page. Throws FileProblem when it did not go through. */
+-  private async fileAsk(req: FileReq, person?: string, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
++  private async fileAsk(req: FileReq, person?: string, blob?: Blob, onProgress?: (done: number) => void): Promise<Extract<FileResult, { ok: true }>> {
+     let r: FileResult;
+     if (this.opts.gm) {
+       const who = person ?? GM_FILES;
+@@ -582,7 +594,7 @@ export class Session {
+       // The GM's page checks again; a name it would refuse is not sent at all.
+       if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
+       if (req.op === 'write') {
+-        const turn = this.fileWriteTail.then(() => this.fileRemote(req, blob));
++        const turn = this.fileWriteTail.then(() => this.fileRemote(req, blob, onProgress));
+         this.fileWriteTail = turn.catch(() => undefined);
+         r = await turn;
+       } else r = await this.fileRemote(req, blob);
+@@ -591,10 +603,10 @@ export class Session {
+     return r;
+   }
+ 
+-  private async fileRemote(req: FileReq, blob?: Blob): Promise<FileResult> {
++  private async fileRemote(req: FileReq, blob?: Blob, onProgress?: (done: number) => void): Promise<FileResult> {
+     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+     if (!uuid || !this.canSay) return { ok: false, error: 'away' };
+-    if (req.op === 'write' && (!blob || blob.size > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(req.name) ?? 'note')))) return { ok: false, error: 'big' };
++    if (req.op === 'write' && (!blob || blob.size > sentMax(kindOf(req.name) ?? 'note'))) return { ok: false, error: 'big' };
+     const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
+     const b64 = blob ? await blobToBase64(blob) : '';
+     return new Promise<FileResult>((resolve) => {
+@@ -619,7 +631,7 @@ export class Session {
+         if (req.force) msg.force = true;
+       }
+       this.room.send(make<FileReqMsg>(this.opts.id, msg), uuid);
+-      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, () => {
++      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, onProgress, () => {
+         // Sending a large picture takes a while: the wait for the answer starts when it is all sent.
+         const w = this.fileWaits.get(id);
+         if (!w) return;
+@@ -630,12 +642,16 @@ export class Session {
+   }
+ 
+   /** A file's bytes in pieces, with a breath every few, as chat pictures go. */
+-  private async sendFileParts(b64: string, id: string, uuid: string, sent?: () => void): Promise<void> {
++  private async sendFileParts(b64: string, id: string, uuid: string, progress?: (done: number) => void, sent?: () => void): Promise<void> {
+     const n = Math.ceil(b64.length / PART_CHARS);
+     for (let i = 0; i < n; i++) {
+       this.room.send(make<FilePartMsg>(this.opts.id, { t: 'fpart', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
+-      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
++      if (i % 8 === 7) {
++        progress?.((i + 1) / n);
++        await new Promise((r) => setTimeout(r, 10));
++      }
+     }
++    progress?.(1);
+     sent?.();
+   }
+ 
+@@ -696,7 +712,7 @@ export class Session {
+       // Refused before any bytes come: a kind this person does not keep, or more than its kind may be.
+       const kind = kindOf(msg.name!);
+       if (!kind || !allowed(msg.name!, false)) return answer({ ok: false, error: 'kind' });
+-      if (msg.bytes! > maxBytes(kind)) return answer({ ok: false, error: 'big' });
++      if (msg.bytes! > sentMax(kind)) return answer({ ok: false, error: 'big' });
+       if ((this.fileQueues.get(msg.from)?.waiting ?? 0) >= MAX_QUEUED) return answer({ ok: false, error: 'busy' });
+       const n = Math.ceil(Math.ceil(msg.bytes! / 3) * 4 / PART_CHARS);
+       if (n > 0) {
+diff --git a/web/app/src/state/unsaved.test.ts b/web/app/src/state/unsaved.test.ts
+index 0d9679a..2a86823 100644
+--- a/web/app/src/state/unsaved.test.ts
++++ b/web/app/src/state/unsaved.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import type { FileEntry, FileError } from './files';
+-import { UnsavedNotes } from './unsaved';
++import { AUTOSAVE_MS, MAX_UNSAVED_MS, saveDelay, UnsavedNotes } from './unsaved';
+ 
+ class Problem extends Error {
+   constructor(readonly code: FileError) { super(code); }
+@@ -18,7 +18,9 @@ describe('notes closed before they were saved (review of N11)', () => {
+     }, (e) => (e as Problem).code, 20);
+     notes.keep('Sheet.md', { text: 'HP 11', base: 3 });
+     await wait(50);
+-    expect(notes.notes.get('Sheet.md')).toEqual({ text: 'HP 11', base: 3 });
++    expect(notes.notes.get('Sheet.md')).toEqual({ text: 'HP 11', base: 3, failed: true });
++    expect(notes.anyTroubled).toBe(true);
++    expect(notes.troubled('Sheet.md')).toBe(true);
+     up = true;
+     await wait(50);
+     expect(saved).toEqual(['Sheet.md:HP 11:3']);
+@@ -35,7 +37,7 @@ describe('notes closed before they were saved (review of N11)', () => {
+     await wait(60);
+     expect(tries).toBe(1);
+     await notes.settle();
+-    expect(notes.take('a.md')).toEqual({ text: 'mine', base: 1, stuck: 'changed' });
++    expect(notes.take('a.md')).toEqual({ text: 'mine', base: 1, stuck: 'changed', failed: true });
+     expect(notes.take('a.md')).toBeUndefined();
+   });
+ 
+@@ -48,3 +50,41 @@ describe('notes closed before they were saved (review of N11)', () => {
+     expect(notes.notes.has('a.md')).toBe(true);
+   });
+ });
++
++describe('when a note being written is saved (the GM, 2026-12-19)', () => {
++  it('saves a moment after the last key', () => {
++    expect(saveDelay(1000, 1000)).toBe(AUTOSAVE_MS);
++    expect(saveDelay(3000, 1000)).toBe(AUTOSAVE_MS);
++  });
++
++  it('saves at least every few seconds while typing goes on', () => {
++    // Typing since t=0: at t=4500 the next save is due at t=5000, not a second after the key.
++    expect(saveDelay(4500, 0)).toBe(MAX_UNSAVED_MS - 4500);
++    expect(saveDelay(4999, 0)).toBe(1);
++    expect(saveDelay(7000, 0)).toBe(0);
++  });
++});
++
++describe('the red marks for a note whose save failed', () => {
++  it('counts an open editor that says its save failed, and forgets it when it saves', () => {
++    const notes = new UnsavedNotes(async () => ({ name: 'a.md', bytes: 0, at: 1 }), () => undefined, 10);
++    let told = 0;
++    notes.subscribe(() => told++);
++    expect(notes.anyTroubled).toBe(false);
++    notes.failing('a.md', true);
++    notes.failing('a.md', true);
++    expect(notes.anyTroubled).toBe(true);
++    expect(notes.troubled('a.md')).toBe(true);
++    expect(notes.troubled('b.md')).toBe(false);
++    notes.failing('a.md', false);
++    expect(notes.anyTroubled).toBe(false);
++    expect(told).toBe(2);
++  });
++
++  it('does not count a note handed over that has not failed yet', () => {
++    const notes = new UnsavedNotes(() => new Promise<FileEntry>(() => undefined), () => undefined, 10);
++    notes.keep('a.md', { text: 'x' });
++    expect(notes.notes.size).toBe(1);
++    expect(notes.anyTroubled).toBe(false);
++  });
++});
+diff --git a/web/app/src/state/unsaved.ts b/web/app/src/state/unsaved.ts
+index c7666be..d6174f8 100644
+--- a/web/app/src/state/unsaved.ts
++++ b/web/app/src/state/unsaved.ts
+@@ -8,6 +8,22 @@ import type { FileEntry, FileError } from './files';
+ 
+ /** A save that failed because the GM's page was away is tried again after this long. */
+ export const RETRY_MS = 5000;
++/** Autosave this long after the last key (N11). */
++export const AUTOSAVE_MS = 1000;
++/**
++ * ...and at least this often while typing goes on without a pause, so a long paragraph is
++ * never one big unsaved piece (the GM, 2026-12-19: "reduce situations when changes are not saved").
++ */
++export const MAX_UNSAVED_MS = 5000;
++
++/**
++ * How long to wait before saving, after a key at `now`, when the text has been changed
++ * and not sent since `dirtySince`: AUTOSAVE_MS after the last key, but never later than
++ * MAX_UNSAVED_MS after the first change not sent.
++ */
++export function saveDelay(now: number, dirtySince: number, autosave = AUTOSAVE_MS, most = MAX_UNSAVED_MS): number {
++  return Math.max(0, Math.min(autosave, dirtySince + most - now));
++}
+ 
+ export interface Unsaved {
+   text: string;
+@@ -15,6 +31,8 @@ export interface Unsaved {
+   base?: number;
+   /** Set when trying again cannot help (the file changed or went in the folder, a name clash…): the editor asks. */
+   stuck?: FileError;
++  /** A try to save it failed at least once (it is not merely waiting for its first try). */
++  failed?: true;
+ }
+ 
+ /** A failure worth trying again later: the GM's page away, slow or busy. */
+@@ -26,6 +44,8 @@ type Problem = (e: unknown) => FileError | undefined;
+ export class UnsavedNotes {
+   /** By file name (one person's own files). */
+   readonly notes = new Map<string, Unsaved>();
++  /** Notes open in an editor whose last save failed (the editor says so with failing()). */
++  readonly failingOpen = new Set<string>();
+   private timer: ReturnType<typeof setTimeout> | null = null;
+   private running: Promise<void> | null = null;
+   private readonly listeners = new Set<() => void>();
+@@ -48,6 +68,27 @@ export class UnsavedNotes {
+     if (!u.stuck) this.soon(0);
+   }
+ 
++  /** An open editor's save failed (true) or went through again (false). */
++  failing(name: string, yes: boolean): void {
++    if (yes === this.failingOpen.has(name)) return;
++    if (yes) this.failingOpen.add(name);
++    else this.failingOpen.delete(name);
++    this.changed();
++  }
++
++  /** Is this note not saved because saving it failed (open or not)? The list marks it in red. */
++  troubled(name: string): boolean {
++    const u = this.notes.get(name);
++    return this.failingOpen.has(name) || !!u?.failed || !!u?.stuck;
++  }
++
++  /** Is any note of this person not saved because saving it failed? The 📁 icon gets a red dot. */
++  get anyTroubled(): boolean {
++    if (this.failingOpen.size) return true;
++    for (const u of this.notes.values()) if (u.failed || u.stuck) return true;
++    return false;
++  }
++
+   /** Waits for a round of saves under way, so a read after it sees the file as saved. */
+   async settle(): Promise<void> {
+     await this.running;
+@@ -83,6 +124,7 @@ export class UnsavedNotes {
+       } catch (e) {
+         const code = this.problem(e);
+         if (this.notes.get(name) !== u) continue;
++        u.failed = true;
+         // Nothing to hope for: kept until the note is opened again (the editor asks) or the page closes.
+         if (!passing(code)) u.stuck = code ?? 'failed';
+       }
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 1721bd9..34f57ff 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -19,6 +19,11 @@
+   --bad-bg: #3a1f21;
+   --bad-line: #5a2a2d;
+   --bad-text: #f3c2c4;
++  /* A cool slate for what is shown but not yours to change (read-only files, the GM's new
++     files): set apart from the accent, which marks what is yours, in both bases. */
++  --info-bg: #232833;
++  --info-line: #46516b;
++  --info-text: #c6cee2;
+   --on-accent: #15161a;
+   --shadow: rgba(0, 0, 0, .5);
+   /* Behind a recording page (N2): plain and dark, it suits a video. */
+@@ -49,6 +54,9 @@
+   --bad-bg: #fce3e4;
+   --bad-line: #e5a0a4;
+   --bad-text: #7a121a;
++  --info-bg: #e7e9ee;
++  --info-line: #a9b0be;
++  --info-text: #2b3343;
+   --on-accent: #ffffff;
+   --shadow: rgba(20, 25, 35, .18);
+   color-scheme: light;
+@@ -459,9 +467,6 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .files-open-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+ .files-open-view > .files-tools:first-child { border-bottom: 1px solid var(--line); }
+ .files-text { flex: 1; min-height: 120px; margin: 0 10px 10px; resize: none; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px; }
+-.files-save { color: var(--faint); }
+-.files-save.saving, .files-save.dirty { color: var(--dim); }
+-.files-save.error, .files-save.conflict { color: var(--bad-text); }
+ .files-picture { display: block; margin: 6px 10px; padding: 0; border: 0; background: var(--tile); border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+ .files-picture img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
+ .files-music { padding: 10px 12px; line-height: 1.5; }
+@@ -480,7 +485,6 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .files-md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+ .files-md pre.files-plain { white-space: pre-wrap; background: none; padding: 0; font-size: 13px; }
+ .files-host { color: var(--dim); font-size: 12px; }
+-.files-unsaved { flex: none; color: var(--bad-text); }
+ .files-confirm input, [data-files-conflict] input { width: 12em; display: inline-block; padding: 2px 6px; }
+ 
+ /* Music (N12): the GM's 🎵 menu, and the small bar in the top bar while music plays. */
+@@ -514,14 +518,14 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .table.phone .stage-inner { inset: 0 6px; }
+ .table.phone .stage-inner.phone.top { flex-direction: column; }
+ .table.phone .stage-inner.phone.side { flex-direction: row; }
+-.table.phone .middle > aside.chat {
++.table.phone .middle aside.chat {
+   position: fixed; inset: 0; z-index: 30; width: auto !important; max-width: none;
+   border: 0; border-radius: 0;
+   padding-bottom: env(safe-area-inset-bottom);
+ }
+-.table.phone .middle > aside.chat .chat-resize { display: none; }
++.table.phone .middle aside.chat .chat-resize { display: none; }
+ /* Room for the ✕ at the right of every panel's head. */
+-.table.phone .middle > aside.chat .chat-head { padding-right: 56px; min-height: 48px; align-items: center; flex-wrap: wrap; }
++.table.phone .middle aside.chat .chat-head { padding-right: 56px; min-height: 48px; align-items: center; flex-wrap: wrap; }
+ .table.phone .panel-close {
+   display: block; position: fixed; top: 6px; right: 8px; z-index: 31;
+   width: 40px; height: 40px; padding: 0; border-radius: 8px; font-size: 18px;
+@@ -672,3 +676,78 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
+ .set-row input[type=color].set-color { width: 34px; height: 28px; padding: 1px 2px; border-radius: 6px; flex: none; }
+ .gs-card .set-row select[data-set-gate] { min-width: 0; }
+ .gs-more { font-size: 13px; }
++
++/* Files at the table (the GM, 2026-12-19): two sizes, whose files and whether they can be
++   changed shown by the look, one saving sign, failures louder than successes. */
++.files-home, .files-side { display: contents; }
++.files-slot { position: relative; flex: none; }
++.stage-inner.placed > .files-slot { position: absolute; }
++.files-wide { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
++.files-head { align-items: center; }
++.files-head .files-size { white-space: nowrap; }
++.files-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
++.files-wide .files-body { flex-direction: row; }
++.files-col { flex: 1; min-height: 0; display: flex; flex-direction: column; }
++.files-wide .files-col { flex: 0 0 320px; width: 320px; min-width: 0; max-width: 45%; border-right: 1px solid var(--line); }
++.files-own, .files-ro { display: flex; flex-direction: column; gap: 2px; margin: 8px 10px 2px; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; }
++.files-own { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
++.files-own b { color: var(--accent); }
++.files-ro { background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-text); }
++.files-ro .dim { color: inherit; opacity: .85; }
++.files-group { padding: 10px 6px 3px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
++.files-open { align-items: center; }
++.files-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
++.files-sub { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.files-row.on { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
++.files-row.bad { background: var(--bad-bg); box-shadow: inset 3px 0 0 var(--bad); }
++.files-mark { flex: none; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 11px; color: var(--dim); white-space: nowrap; }
++.files-mark.bad { background: color-mix(in srgb, var(--bad) 78%, #000); border-color: transparent; color: #fff; font-weight: 700; }
++.files-mark.good { border-color: color-mix(in srgb, var(--good) 50%, var(--line)); color: var(--good); }
++.files-mark.new { background: var(--info-bg); border-color: var(--info-line); color: var(--info-text); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
++.files-adding { display: flex; align-items: center; gap: 8px; margin: 2px 0; padding: 6px; border: 1px dashed var(--line-strong); border-radius: 8px; }
++.files-adding .files-sub { color: var(--dim); white-space: normal; }
++.files-adding.bad { border: 1px solid var(--bad-line); background: var(--bad-bg); }
++.files-adding.bad .files-sub { color: var(--bad-text); }
++.files-adding-acts { flex: none; display: flex; flex-direction: column; }
++.files-adding-acts button { padding: 2px 6px; font-size: 12px; }
++.files-bar, .save-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
++.files-bar i, .save-bar i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .2s; }
++.files-bar.busy i, .save-bar.busy i { width: 35%; animation: files-slide 1.1s ease-in-out infinite; }
++@keyframes files-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
++@media (prefers-reduced-motion: reduce) { .files-bar.busy i, .save-bar.busy i { animation: none; width: 100%; opacity: .5; } }
++.files-dropzone { flex: none; margin: 6px 10px 10px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 8px; text-align: center; color: var(--faint); }
++.files-open-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
++.files-open-view.readonly { background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--info-line) 14%, transparent) 14px 28px), color-mix(in srgb, var(--info-bg) 55%, var(--panel)); }
++.files-none { align-items: center; justify-content: center; }
++.files-open-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); min-width: 0; }
++.files-open-head .files-fname { font-weight: 600; }
++.files-open-head button { padding: 3px 8px; font-size: 13px; }
++.files-what-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.files-badge { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
++.files-badge.own { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); }
++.files-badge.ro { background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-text); }
++.files-edit-tools { gap: 6px; }
++.files-tools button.files-step { padding: 2px 10px; font-size: 15px; border-radius: 6px; background: var(--panel); }
++.save-sign { flex: none; display: inline-flex; flex-direction: column; min-width: 150px; padding: 3px 8px 4px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; color: var(--dim); }
++.save-sign .save-bar { height: 3px; margin-top: 3px; }
++.save-sign.saved { color: var(--good); }
++.save-sign.saved .save-bar i { width: 100%; background: var(--good); opacity: .6; }
++.save-sign.error, .save-sign.conflict { background: color-mix(in srgb, var(--bad) 78%, #000); border-color: transparent; color: #fff; font-weight: 700; }
++.save-sign.error .save-bar, .save-sign.conflict .save-bar { background: rgba(255, 255, 255, .25); }
++.save-sign.error .save-bar i, .save-sign.conflict .save-bar i { width: 100%; background: #fff; opacity: .85; }
++.files-alarm { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 10px; padding: 9px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad) 78%, #000); color: #fff; font-size: 13px; line-height: 1.4; }
++.files-alarm-words { flex: 1 1 240px; }
++.files-alarm-acts { display: flex; gap: 8px; }
++.files-alarm button { padding: 4px 12px; border-radius: 6px; background: transparent; border: 1px solid rgba(255, 255, 255, .75); color: #fff; font-size: 13px; }
++.files-alarm button.files-alarm-main { background: #fff; border-color: #fff; color: color-mix(in srgb, var(--bad) 70%, #000); font-weight: 600; }
++.files-alarm[data-files-away] { flex-direction: column; align-items: flex-start; gap: 2px; }
++.files-split { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
++.files-split > .files-text { flex: 1 1 50%; min-width: 0; margin: 0; border: 0; border-radius: 0; border-right: 1px solid var(--line); padding: 12px 14px; }
++.files-split > .files-md { flex: 1 1 50%; min-width: 0; padding: 8px 18px 18px; }
++.files-wide .files-picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
++.files-wide .files-picture img { max-height: 100%; }
++.files-pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; }
++.files-pdf iframe { flex: 1; min-height: 280px; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
++.files-pdf button.files-pdf-wide { padding: 8px 12px; border-radius: 8px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
++.files-source { flex: 1; min-height: 0; overflow: auto; margin: 0 10px 10px; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
++.rail .badge.bad { background: color-mix(in srgb, var(--bad) 78%, #000); color: #fff; }
+diff --git a/web/app/src/ui/Files.tsx b/web/app/src/ui/Files.tsx
+index cc7aaa8..d2a492b 100644
+--- a/web/app/src/ui/Files.tsx
++++ b/web/app/src/ui/Files.tsx
+@@ -1,29 +1,49 @@
+ // The 📁 Files panel (N11, OPEN-QUESTIONS 77): everyone's own list of files, kept on the
+-// GM's side in the game's folder. Players: Markdown notes (create, edit, rename, delete) and
+-// pictures (add, view). The GM: the same, plus .excalidraw files ("open on the board") and
+-// music (listed only: playing needs the helper app, which comes later); and every player's
+-// list, opened read only (the GM changes players' files in the folder, not here).
++// GM's side in the game's folder. Players: Markdown notes (create, edit, rename, delete),
++// pictures and PDFs (add, view). The GM: the same, plus .excalidraw files ("open on the
++// board") and music (listed only: playing needs the helper app, which comes later); and
++// every player's list, opened read only (the GM changes players' files in the folder, not here).
++//
++// Files at the table (the GM, 2026-12-19; DEV-PLAN "Build order after the review, and the
++// plan for files"): one component in two sizes, WIDE over the middle of the table (the faces
++// in a strip on top, see Stage) or at the SIDE in the right panel. His rule for all of it:
++// nothing to guess. Whose files these are and whether they can be changed is said in words
++// and shown by the look; what cannot be done is not shown at all (no greyed buttons); saving
++// is shown with a sign and a bar, and a failure is louder than a success.
+ 
+-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+-import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
++import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
++import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, limitFor, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+ import { sizeText } from '../state/chat';
++import { caretAfter, TextHistory } from '../state/history';
+ import { FileProblem, type Session } from '../state/session';
+-import { passing, RETRY_MS, UnsavedNotes, type Unsaved } from '../state/unsaved';
++import { passing, RETRY_MS, saveDelay, UnsavedNotes, type Unsaved } from '../state/unsaved';
+ import { MAX_FORMATTED, parseMarkdown, type Block, type Inline } from './markdown';
+ import { usePanelWidth } from './Panel';
+ 
+-/** Autosave this long after the last key (N11). */
+-export const AUTOSAVE_MS = 1000;
++export { AUTOSAVE_MS } from '../state/unsaved';
+ 
+-const ICON: Record<FileKind, string> = { note: '📝', picture: '🖼', board: '✏️', music: '🎵' };
++/** The two sizes of the files (the GM's choice is remembered per device, prefs.filesSize). */
++export type FilesSize = 'wide' | 'side';
++
++const ICON: Record<FileKind, string> = { note: '📝', picture: '🖼', pdf: '📄', board: '✏️', music: '🎵' };
++/** The list in small groups, so what kind of thing each file is never has to be guessed. */
++const GROUPS: { title: string; kinds: FileKind[] }[] = [
++  { title: 'Notes', kinds: ['note'] },
++  { title: 'Pictures and PDF', kinds: ['picture', 'pdf'] },
++  { title: 'Boards', kinds: ['board'] },
++  { title: 'Music', kinds: ['music'] },
++];
++/** How long a file just added says "✓ on the GM's computer" in the list. */
++const ARRIVED_MS = 6000;
+ 
+ const words = (e: unknown, name?: string) => (e instanceof FileProblem ? errorText(e.code, e.code === 'exists' ? e.entry?.name ?? name : name) : (e as Error)?.message || String(e));
+ const codeOf = (e: unknown) => (e instanceof FileProblem ? e.code : undefined);
++const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+ 
+ /**
+  * Notes of this page's person not saved when their editor closed, for as long as the page
+  * is open (review of N11: closing a note while the GM's page was away lost the text). One
+- * per session, so it outlives the panel.
++ * per session, so it outlives the panel. The rail's 📁 icon reads it too (a red dot).
+  */
+ const keepers = new WeakMap<Session, UnsavedNotes>();
+ export function unsavedOf(session: Session): UnsavedNotes {
+@@ -35,6 +55,14 @@ export function unsavedOf(session: Session): UnsavedNotes {
+   return k;
+ }
+ 
++/**
++ * A player's own files as first listed in this sitting, and the ones opened since: a file
++ * that is in neither, and that this page did not write itself (session.filesMadeHere), was
++ * put there by the GM, and is marked "from the GM, new" until it is opened (the GM,
++ * 2026-12-19: he drops a file to a player and the player sees it appear). In memory only.
++ */
++const seenFiles = new WeakMap<Session, Set<string>>();
++
+ /** Opens the browser's file dialog for files of these extensions; [] when the person closes it. */
+ function chooseFiles(exts: string[]): Promise<File[]> {
+   return new Promise((resolve) => {
+@@ -77,18 +105,38 @@ async function fitPicture(file: Blob): Promise<Blob> {
+ /** The extension a picture made smaller is saved with. */
+ const extOfType = (type: string) => (type === 'image/webp' ? 'webp' : type === 'image/jpeg' ? 'jpg' : null);
+ 
+-export function Files({ session }: { session: Session }) {
++/** A file on its way into the list: being sent (or saved into the folder), or failed with the reason. */
++interface Adding {
++  id: number;
++  name: string;
++  kind: FileKind;
++  blob: Blob;
++  /** Share of the bytes handed to the connection (a player's page); null: not started, or not known (the GM's own page). */
++  done: number | null;
++  failed?: string;
++}
++
++export function Files({ session, size, onSize, onClose }: {
++  session: Session;
++  size: FilesSize;
++  /** Switch between the wide and the side size; absent on a phone, which has the side panel only. */
++  onSize?: (s: FilesSize) => void;
++  /** Close the files (the wide size has no rail icon beside it to read as "close"). */
++  onClose?: () => void;
++}) {
+   // Re-render on the session's changes (whether the GM's page is here).
+   const [, bump] = useState(0);
+   useEffect(() => session.subscribe(() => bump((x) => x + 1)), [session]);
+   const unsaved = unsavedOf(session);
+   useEffect(() => unsaved.subscribe(() => bump((x) => x + 1)), [unsaved]);
+   const { width, handle } = usePanelWidth('files-resize');
++  const wide = size === 'wide';
+   const isGm = session.isGm;
+   /** Whose files are shown: on the GM's page "gm" (Mine) or a player's ID; elsewhere always this page's own. */
+   const [person, setPerson] = useState(GM_FILES);
+   const own = !isGm || person === GM_FILES;
+   const who = isGm && person !== GM_FILES ? person : undefined;
++  const ownerName = who ? session.filePeople().find((p) => p.id === who)?.name ?? 'This player' : '';
+   const [files, setFiles] = useState<FileEntry[] | null>(null);
+   /** Files in the folder past the most a list carries (review of N11). */
+   const [more, setMore] = useState(0);
+@@ -100,16 +148,26 @@ export function Files({ session }: { session: Session }) {
+   const [deleting, setDeleting] = useState<string | null>(null);
+   const [boarding, setBoarding] = useState<string | null>(null);
+   const [dropping, setDropping] = useState(false);
++  const [adding, setAdding] = useState<Adding[]>([]);
++  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
++  /** Leaving the open note now would leave text not saved for a reason only the person can settle: what to do if they leave anyway. */
++  const [asking, setAsking] = useState<{ why: FileError; name: string; then: () => void } | null>(null);
++  /** The open note's editor says here whether leaving it now would leave its text unsaved, and why. */
++  const leaving = useRef<() => FileError | null>(() => null);
+   const reachable = session.filesReachable;
+   const asked = useRef(0);
++  const addSeq = useRef(0);
+   /** What was last typed in a rename box, shown again after a clash. */
+   const renameTyped = useRef<string | null>(null);
++  const seen = seenFiles.get(session);
+ 
+   const refresh = useCallback(async () => {
+     const n = ++asked.current;
+     try {
+       const { files: list, more: past } = await session.fileListing(who);
+       if (n === asked.current) {
++        // A player's list as first read in this sitting: nothing in it is "new from the GM".
++        if (!isGm && !seenFiles.has(session)) seenFiles.set(session, new Set(list.map((f) => f.name)));
+         setFiles(list);
+         setMore(past);
+         setNote(undefined);
+@@ -117,7 +175,7 @@ export function Files({ session }: { session: Session }) {
+     } catch (e) {
+       if (n === asked.current) setNote(words(e));
+     }
+-  }, [session, who]);
++  }, [session, who, isGm]);
+ 
+   // The list when the panel opens, when another person's list is chosen, and when the GM's page comes back.
+   useEffect(() => {
+@@ -129,6 +187,21 @@ export function Files({ session }: { session: Session }) {
+   }, [refresh, reachable]);
+ 
+   const names = files?.map((f) => f.name) ?? [];
++  const isNew = (name: string) => !isGm && !!seen && !seen.has(name) && !session.filesMadeHere.has(name);
++
++  /** Leave the open note (to close it or open another), asking first when its text would stay unsaved. */
++  const leave = (then: () => void) => {
++    const why = opened ? leaving.current() : null;
++    if (why && opened) setAsking({ why, name: opened.name, then });
++    else then();
++  };
++  const open = (f: FileEntry) => {
++    if (opened?.name === f.name) return;
++    leave(() => {
++      seenFiles.get(session)?.add(f.name);
++      setOpened(f);
++    });
++  };
+ 
+   const run = async (job: () => Promise<unknown>, name?: string) => {
+     setBusy(true);
+@@ -155,16 +228,41 @@ export function Files({ session }: { session: Session }) {
+     let entry: FileEntry | undefined;
+     if (await run(async () => { entry = await session.fileWrite(name, new Blob([], { type: 'text/plain' })); }, name) && entry) {
+       setNaming(null);
+-      setOpened(entry);
++      open(entry);
+     }
+   };
+ 
++  const patch = (id: number, change: Partial<Adding>) => setAdding((a) => a.map((x) => (x.id === id ? { ...x, ...change } : x)));
++
++  /** Sends one file being added; it stays in "being added" until the GM's page has it, or says why not. */
++  const upload = async (row: Adding) => {
++    patch(row.id, { failed: undefined, done: null });
++    try {
++      await session.fileWrite(row.name, row.blob, undefined, undefined, isGm ? undefined : (d) => patch(row.id, { done: d }));
++    } catch (e) {
++      patch(row.id, { failed: words(e, row.name) });
++      return;
++    }
++    // In the list first, then out of "being added", so the file never seems to vanish.
++    await refresh();
++    setAdding((a) => a.filter((x) => x.id !== row.id));
++    setArrived((s) => new Set(s).add(row.name));
++    setTimeout(() => setArrived((s) => {
++      const next = new Set(s);
++      next.delete(row.name);
++      return next;
++    }), ARRIVED_MS);
++  };
++
+   const add = async (list: File[]) => {
++    const taken = [...names, ...adding.map((a) => a.name)];
++    const rows: Adding[] = [];
++    const said: string[] = [];
+     for (const file of list) {
+       const raw = cleanName(file.name || 'picture.png');
+       const kind = kindOf(raw);
+       if (!kind || !kindsFor(isGm).includes(kind)) {
+-        setNote(`“${raw}”: ${isGm ? 'notes (.md), pictures, boards (.excalidraw) and music can be kept here.' : 'notes (.md) and pictures (PNG, JPEG, WebP, GIF) can be kept here.'}`);
++        said.push(`“${raw}”: ${isGm ? 'notes (.md), pictures, PDFs, boards (.excalidraw) and music can be kept here.' : 'notes (.md), pictures (PNG, JPEG, WebP, GIF) and PDFs can be kept here.'}`);
+         continue;
+       }
+       let blob: Blob = file;
+@@ -175,15 +273,21 @@ export function Files({ session }: { session: Session }) {
+           const ext = blob === file ? null : extOfType(blob.type);
+           if (ext) name = cleanName(raw.replace(/\.[^.]+$/, '') + '.' + ext);
+         } else if (kind === 'note' && file.size > MAX_NOTE_BYTES) throw new Error(errorText('big', raw));
++        else if (file.size > limitFor(kind, isGm)) throw new Error(`“${raw}” is ${sizeText(file.size)}; ${kind === 'pdf' ? 'PDFs' : 'files like this'} can be up to ${sizeText(limitFor(kind, isGm))}${isGm ? '' : " to travel to the GM's computer"}.`);
+       } catch (e) {
+-        setNote((e as Error).message);
++        said.push((e as Error).message);
+         continue;
+       }
+       const ext = /\.([^.]+)$/.exec(name)![1];
+-      name = freeName(name.slice(0, -ext.length - 1), ext, names);
+-      names.push(name);
+-      await run(() => session.fileWrite(name, blob), name);
++      name = freeName(name.slice(0, -ext.length - 1), ext, taken);
++      taken.push(name);
++      rows.push({ id: ++addSeq.current, name, kind, blob, done: null });
+     }
++    setNote(said.length ? said.join(' ') : undefined);
++    if (!rows.length) return;
++    // Every file shows at once in "being added"; they go one after the other.
++    setAdding((a) => [...a, ...rows]);
++    for (const row of rows) await upload(row);
+   };
+ 
+   const rename = async (from: string, typed: string) => {
+@@ -204,132 +308,248 @@ export function Files({ session }: { session: Session }) {
+     void add([...e.dataTransfer.files]);
+   };
+ 
+-  let body: ReactNode;
+-  if (opened) {
+-    body = <Opened key={`${person}/${opened.name}`} session={session} entry={opened} who={who} readOnly={!own} onBack={() => { setOpened(null); void refresh(); }} onMoved={(e) => { setOpened(e); void refresh(); }} />;
+-  } else {
+-    body = (
+-      <>
+-        {own && (
+-          <div className="files-tools">
+-            <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
+-            <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={isGm ? 'Add notes, pictures, boards or music from this computer' : 'Add pictures (or .md notes) from this computer'} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>{isGm ? '＋ Add files…' : '＋ Add picture…'}</button>
+-            <span className="grow" />
+-            <button className="quiet" data-act="files-refresh" title="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
++  const kindsWords = isGm ? 'notes, pictures, PDF, boards, music' : 'notes (.md), pictures, PDF';
++  const going = (a: Adding) => (a.failed
++    ? <span className="files-sub bad-text">⚠ Not added: {a.failed}</span>
++    : isGm
++      ? <span className="files-sub">⬆ Saving into the game's folder…</span>
++      : a.done === null
++        ? <span className="files-sub">⬆ Waiting to go to the GM's computer…</span>
++        : a.done < 1
++          ? <span className="files-sub">⬆ Going to the GM's computer · {Math.round(a.done * 100)}%</span>
++          : <span className="files-sub">⬆ Sent · the GM's computer is saving it…</span>);
++
++  const row = (f: FileEntry) => {
++    const kind = kindOf(f.name)!;
++    if (renaming === f.name) {
++      return (
++        <form key={f.name} className="files-name" onSubmit={(e) => { e.preventDefault(); void rename(f.name, (e.currentTarget.elements.namedItem('n') as HTMLInputElement).value); }}>
++          <input autoFocus name="n" data-files-rename defaultValue={renameTyped.current ?? f.name.replace(/\.[^.]+$/, '')} maxLength={90} onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }} />
++          <span className="dim small">.{/\.([^.]+)$/.exec(f.name)![1]}</span>
++          <button className="primary" data-act="file-rename-ok">Rename</button>
++        </form>
++      );
++    }
++    const kept = own && unsaved.notes.has(f.name);
++    const bad = own && unsaved.troubled(f.name);
++    const sub = kind === 'board' ? (isGm ? 'open on the board' : sizeText(f.bytes)) : kind === 'music' ? 'plays in your own player' : sizeText(f.bytes);
++    return (
++      <Fragment key={f.name}>
++        <div className={'files-row' + (opened?.name === f.name ? ' on' : '') + (bad ? ' bad' : '')} data-file={f.name} data-kind={kind}>
++          <button
++            className="files-open"
++            data-act="file-open"
++            title={kind === 'board' ? 'Open on the board' : kind === 'music' ? 'Music' : 'Open'}
++            onClick={() => {
++              if (kind === 'board') setBoarding(boarding === f.name ? null : f.name);
++              else open(f);
++            }}
++          >
++            <span className="files-icon">{ICON[kind]}</span>
++            <span className="files-what">
++              <span className="files-fname">{f.name}</span>
++              <span className="files-sub">{sub}</span>
++            </span>
++            {bad
++              ? <span className="files-mark bad" data-file-unsaved="failed" title="Saving this note failed. Your text is kept on this page and is sent by itself.">⚠ Not saved</span>
++              : kept && <span className="files-mark" data-file-unsaved="sending" title="Your last changes are kept on this page and are being saved">Saving…</span>}
++            {arrived.has(f.name) && <span className="files-mark good" data-file-arrived>✓ {isGm ? "in the game's folder" : "on the GM's computer"}</span>}
++            {own && isNew(f.name) && <span className="files-mark new" data-file-new title="The GM put this file here. It stops being new when you open it.">From the GM · new</span>}
++          </button>
++          {own && reachable && (
++            <>
++              <button className="files-act" data-act="file-rename" title="Rename" aria-label={`Rename ${f.name}`} onClick={() => { renameTyped.current = null; setRenaming(f.name); }}>✎</button>
++              <button className="files-act" data-act="file-delete" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(deleting === f.name ? null : f.name)}>🗑</button>
++            </>
++          )}
++        </div>
++        {deleting === f.name && (
++          <div className="files-confirm" data-files-confirm="delete">
++            Delete “{f.name}”?{' '}
++            <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); if (opened?.name === f.name) setOpened(null); void run(() => session.fileDelete(f.name), f.name); }}>Delete</button>{' '}
++            <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
++            {isGm && <div className="small dim">It is moved to “removed-files” in the game's folder.</div>}
+           </div>
+         )}
+-        {naming !== null && (
+-          <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
+-            <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
+-            <span className="dim small">.md</span>
+-            <button className="primary" data-act="file-create" disabled={busy}>Create</button>
+-          </form>
++        {boarding === f.name && (
++          <div className="files-confirm" data-files-confirm="board">
++            Open “{f.name}” on the board? It replaces what is on the board now; this file stays as it is.{' '}
++            <button className="quiet" data-act="file-board-ok" onClick={() => { setBoarding(null); void run(() => session.openOnBoard(f.name), f.name); }}>Open on the board</button>{' '}
++            <button className="quiet" onClick={() => setBoarding(null)}>Cancel</button>
++          </div>
+         )}
+-        <div className="files-list" data-files-list={files?.length ?? 'loading'}>
+-          {files === null && reachable && !note && <div className="chat-empty">Loading…</div>}
+-          {more > 0 && <div className="chat-empty small" data-files-more>…and {more} more in the game's folder.</div>}
+-          {files?.length === 0 && (
+-            <div className="chat-empty">
+-              {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture.</> : 'No files in this list.'}
+-            </div>
+-          )}
+-          {files?.map((f) => {
+-            const kind = kindOf(f.name)!;
+-            if (renaming === f.name) {
+-              return (
+-                <form key={f.name} className="files-name" onSubmit={(e) => { e.preventDefault(); void rename(f.name, (e.currentTarget.elements.namedItem('n') as HTMLInputElement).value); }}>
+-                  <input autoFocus name="n" data-files-rename defaultValue={renameTyped.current ?? f.name.replace(/\.[^.]+$/, '')} maxLength={90} onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }} />
+-                  <span className="dim small">.{/\.([^.]+)$/.exec(f.name)![1]}</span>
+-                  <button className="primary" data-act="file-rename-ok">Rename</button>
+-                </form>
+-              );
+-            }
+-            return (
+-              <Fragment key={f.name}>
+-                <div className="files-row" data-file={f.name} data-kind={kind}>
+-                  <button
+-                    className="files-open"
+-                    data-act="file-open"
+-                    title={kind === 'board' ? 'Open on the board' : kind === 'music' ? 'Music' : 'Open'}
+-                    onClick={() => {
+-                      if (kind === 'board') setBoarding(boarding === f.name ? null : f.name);
+-                      else setOpened(f);
+-                    }}
+-                  >
+-                    <span className="files-icon">{ICON[kind]}</span>
+-                    <span className="files-fname">{f.name}</span>
+-                    {own && unsaved.notes.has(f.name) && <span className="files-unsaved small" data-file-unsaved title="Your last changes are kept on this page and not saved yet">Not saved</span>}
+-                    <span className="faint small">{sizeText(f.bytes)}</span>
+-                  </button>
+-                  {own && reachable && (
+-                    <>
+-                      <button className="files-act" data-act="file-rename" title="Rename" onClick={() => { renameTyped.current = null; setRenaming(f.name); }}>✎</button>
+-                      <button className="files-act" data-act="file-delete" title="Delete" onClick={() => setDeleting(deleting === f.name ? null : f.name)}>🗑</button>
+-                    </>
+-                  )}
+-                </div>
+-                {deleting === f.name && (
+-                  <div className="files-confirm" data-files-confirm="delete">
+-                    Delete “{f.name}”?{' '}
+-                    <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => session.fileDelete(f.name), f.name); }}>Delete</button>{' '}
+-                    <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
+-                    {isGm && <div className="small dim">It is moved to “removed-files” in the game's folder.</div>}
+-                  </div>
+-                )}
+-                {boarding === f.name && (
+-                  <div className="files-confirm" data-files-confirm="board">
+-                    Open “{f.name}” on the board? It replaces what is on the board now; this file stays as it is.{' '}
+-                    <button className="quiet" data-act="file-board-ok" onClick={() => { setBoarding(null); void run(() => session.openOnBoard(f.name), f.name); }}>Open on the board</button>{' '}
+-                    <button className="quiet" onClick={() => setBoarding(null)}>Cancel</button>
+-                  </div>
+-                )}
+-              </Fragment>
+-            );
+-          })}
+-        </div>
+-      </>
++      </Fragment>
+     );
+-  }
++  };
++
++  /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
++  const listPart = (wide || !opened) && (
++    <div className="files-col">
++      {own ? (
++        <div className="files-own" data-files-own>
++          <b>✎ Your files · you can edit</b>
++          <span>{isGm ? "Kept in this game's folder." : "Kept on the GM's computer. The GM can read them, nobody else."}</span>
++        </div>
++      ) : (
++        <div className="files-ro" data-files-readonly>
++          <b>🔒 {ownerName}'s files · read only</b>
++          <span>You can open and read them. Only {ownerName} can change them.</span>
++          <span className="small dim">To change them yourself, use the game's folder: files/{person}/.</span>
++        </div>
++      )}
++      {own && (
++        <div className="files-tools">
++          <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} title="Make a new note (a character sheet is a note too)" onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
++          <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={isGm ? 'Add notes, pictures, PDFs, boards or music from this computer' : 'Add pictures, PDFs or .md notes from this computer'} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
++          <span className="grow" />
++          <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
++        </div>
++      )}
++      {!own && (
++        <div className="files-tools">
++          <span className="grow" />
++          <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
++        </div>
++      )}
++      {naming !== null && (
++        <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
++          <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
++          <span className="dim small">.md</span>
++          <button className="primary" data-act="file-create" disabled={busy}>Create</button>
++        </form>
++      )}
++      <div className="files-list" data-files-list={files?.length ?? 'loading'}>
++        {own && adding.length > 0 && (
++          <>
++            <div className="files-group">Being added</div>
++            {adding.map((a) => (
++              <div key={a.id} className={'files-adding' + (a.failed ? ' bad' : '')} data-file-adding={a.name} data-state={a.failed ? 'failed' : a.done === null ? 'waiting' : 'going'}>
++                <span className="files-icon">{ICON[a.kind]}</span>
++                <span className="files-what">
++                  <span className="files-fname">{a.name}</span>
++                  {going(a)}
++                  {!a.failed && <span className={'files-bar' + (a.done === null || a.done >= 1 ? ' busy' : '')} role="progressbar" aria-label={`${a.name} being added`} {...(a.done !== null && a.done < 1 ? { 'aria-valuenow': Math.round(a.done * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 } : {})}><i style={a.done !== null && a.done < 1 ? { width: `${Math.round(a.done * 100)}%` } : undefined} /></span>}
++                </span>
++                {a.failed && (
++                  <span className="files-adding-acts">
++                    <button className="quiet" data-act="file-add-retry" disabled={!reachable} onClick={() => void upload(a)}>Try again</button>
++                    <button className="quiet" data-act="file-add-remove" onClick={() => setAdding((x) => x.filter((y) => y.id !== a.id))}>Remove</button>
++                  </span>
++                )}
++              </div>
++            ))}
++          </>
++        )}
++        {files === null && reachable && !note && <div className="chat-empty">Loading…</div>}
++        {more > 0 && <div className="chat-empty small" data-files-more>…and {more} more in the game's folder.</div>}
++        {files?.length === 0 && (
++          <div className="chat-empty">
++            {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture or a PDF.</> : 'No files in this list.'}
++          </div>
++        )}
++        {files && GROUPS.map((g) => {
++          const these = files.filter((f) => g.kinds.includes(kindOf(f.name)!));
++          if (!these.length) return null;
++          return (
++            <Fragment key={g.title}>
++              <div className="files-group">{g.title}</div>
++              {these.map(row)}
++            </Fragment>
++          );
++        })}
++      </div>
++      {own && reachable && <div className="files-dropzone small">Drop files here · {kindsWords}</div>}
++    </div>
++  );
++
++  const openPart = opened ? (
++    <Opened
++      key={`${person}/${opened.name}`}
++      session={session}
++      entry={opened}
++      who={who}
++      ownerName={ownerName}
++      readOnly={!own}
++      wide={wide}
++      leaving={leaving}
++      onWide={onSize && !wide ? () => onSize('wide') : undefined}
++      onBack={() => leave(() => { setOpened(null); void refresh(); })}
++      onMoved={(e) => { setOpened(e); void refresh(); }}
++      onDropped={() => { setOpened(null); void refresh(); }}
++    />
++  ) : wide ? (
++    <div className={'files-open-view files-none' + (own ? '' : ' readonly')}>
++      <div className="chat-empty">{files?.length ? 'Choose a file on the left to open it.' : own ? 'Your files open here.' : `${ownerName}'s files open here, to read.`}</div>
++    </div>
++  ) : null;
+ 
+   return (
+     <aside
+-      className="chat files-panel"
++      className={(wide ? 'files-panel files-wide' : 'chat files-panel') + (own ? '' : ' readonly')}
+       data-files={person}
++      data-files-size={size}
+       data-dropping={dropping ? '1' : undefined}
+-      style={{ width }}
++      style={wide ? undefined : { width }}
+       onDragOver={(e) => { if (own && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
+       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
+       onDrop={onDrop}
+     >
+-      {handle}
+-      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small">{isGm ? 'Notes, pictures, boards, music' : 'Pictures and .md notes'}</span></div>}
+-      <div className="chat-head"><b>📁 Files</b></div>
++      {!wide && handle}
++      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small">{isGm ? 'Notes, pictures, PDF, boards, music' : 'Notes (.md), pictures, PDF'}</span></div>}
++      <div className="chat-head files-head">
++        <b>📁 Files</b>
++        <span className="faint small files-where">{isGm ? "in this game's folder" : "kept on the GM's computer"}</span>
++        <span className="grow" />
++        {onSize && (wide
++          ? <button className="quiet files-size" data-act="files-size" data-size="side" title="Move the files into the side panel; the table comes back to the middle" onClick={() => onSize('side')}>⤡ To the side</button>
++          : <button className="quiet files-size" data-act="files-size" data-size="wide" title="Show the files over the middle of the table; the faces go to a strip on top" onClick={() => onSize('wide')}>⤢ Open wide</button>)}
++        {wide && onClose && <button className="quiet" data-act="files-close" title="Close the files" aria-label="Close the files" onClick={onClose}>✕</button>}
++      </div>
+       {isGm && (
+         <div className="files-people" role="tablist">
+           {session.filePeople().map((p) => (
+-            <button key={p.id} role="tab" className={'files-person' + (p.id === person ? ' on' : '')} aria-selected={p.id === person} data-files-person={p.id} onClick={() => setPerson(p.id)}>{p.name}</button>
++            <button key={p.id} role="tab" className={'files-person' + (p.id === person ? ' on' : '')} aria-selected={p.id === person} data-files-person={p.id} title={p.id === GM_FILES ? 'Your own files: you can change them' : `${p.name}'s files: you can read them, not change them`} onClick={() => setPerson(p.id)}>
++              {p.id === GM_FILES ? '✎ Mine' : `🔒 ${p.name}`}
++            </button>
+           ))}
+         </div>
+       )}
+-      {!isGm && <div className="chat-notice small files-where">Your files are kept on the GM's computer, with the game. The GM can read them.</div>}
+-      {isGm && !own && <div className="chat-notice small" data-files-readonly>Read only. To change a player's files, use the game's folder: files/{person}/.</div>}
+-      {!reachable && <div className="chat-note files-note" data-files-away>{errorText('away')}</div>}
++      {!reachable && (
++        <div className="files-alarm" role="alert" data-files-away>
++          <b>⚠ The GM is not reachable.</b>
++          <span>Your files are kept on the GM's computer, so they cannot be read or changed until the GM's page is back. A note you were writing stays on this page and is sent by itself.</span>
++        </div>
++      )}
+       {note && <div className="chat-note files-note" data-files-note>{note}</div>}
+-      {body}
++      {asking && (
++        <div className="files-confirm" data-files-confirm="leave">
++          Your changes to “{asking.name}” are not saved: {asking.why === 'changed' ? "the file was changed in the game's folder." : asking.why === 'missing' ? "the file was renamed or deleted in the game's folder." : errorText(asking.why, asking.name)}{' '}
++          <button className="quiet" data-act="file-leave-stay" onClick={() => setAsking(null)}>Stay</button>{' '}
++          <button className="quiet" data-act="file-leave-ok" onClick={() => { const then = asking.then; setAsking(null); then(); }}>Leave</button>
++          <div className="small dim">If you leave, your text is kept on this page until you open the note again or close the page.</div>
++        </div>
++      )}
++      <div className="files-body">
++        {listPart}
++        {openPart}
++      </div>
+     </aside>
+   );
+ }
+ 
+-/** One file opened in the panel: a note (editor or preview), a picture, or music (a line about it). */
+-function Opened({ session, entry, who, readOnly, onBack, onMoved }: { session: Session; entry: FileEntry; who?: string; readOnly: boolean; onBack: () => void; onMoved: (e: FileEntry) => void }) {
++/** One file opened: a note (editor or reading view), a picture, a PDF, or music (a line about it). */
++function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWide, onBack, onMoved, onDropped }: {
++  session: Session; entry: FileEntry; who?: string; ownerName: string; readOnly: boolean; wide: boolean;
++  leaving: { current: () => FileError | null };
++  /** Open the files wide (offered in the side size where a file is hard to read in a column: a PDF). */
++  onWide?: () => void;
++  onBack: () => void; onMoved: (e: FileEntry) => void; onDropped: () => void;
++}) {
+   const kind = kindOf(entry.name)!;
+   const [state, setState] = useState<{ text?: string; url?: string; at: number; kept?: Unsaved } | null>(null);
+   const [problem, setProblem] = useState<string>();
+   const [big, setBig] = useState(false);
+   const [n, reload] = useState(0);
+-  /** The editor says here whether leaving now would leave its text unsaved, and why. */
+-  const leaving = useRef<() => FileError | null>(() => null);
+-  const [asking, setAsking] = useState<FileError | null>(null);
+   const unsaved = unsavedOf(session);
+ 
+   useEffect(() => {
+@@ -345,7 +565,7 @@ function Opened({ session, entry, who, readOnly, onBack, onMoved }: { session: S
+       if (!alive) return;
+       if (kind === 'note') setState({ text: await blob.text(), at: e.at, ...(own && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
+       else {
+-        // Shown only as a picture of a type the app allows (never SVG), from its own bytes.
++        // Shown only as a picture or a PDF of a type the app allows (never SVG, never HTML), from its own bytes.
+         url = URL.createObjectURL(new Blob([blob], { type: typeOf(entry.name) }));
+         setState({ url, at: e.at });
+       }
+@@ -362,28 +582,27 @@ function Opened({ session, entry, who, readOnly, onBack, onMoved }: { session: S
+     };
+   }, [session, entry.name, who, kind, n, readOnly, unsaved]);
+ 
+-  const back = () => {
+-    const why = leaving.current();
+-    if (why) setAsking(why);
+-    else onBack();
+-  };
++  const what = readOnly
++    ? `shows what ${ownerName} last saved · ↻ reads it again`
++    : kind === 'note' ? (wide ? 'typed on the left, shown formatted on the right' : 'saved by itself as you write')
++    : kind === 'pdf' ? 'a PDF can be read here, not changed'
++    : kind === 'picture' ? 'click it to see it large'
++    : '';
++  const back = <button className="quiet files-back" data-act="file-back" title={wide ? 'Close this file' : 'Back to the list'} aria-label={wide ? 'Close this file' : 'Back to the list'} onClick={onBack}>{wide ? '✕' : '← Files'}</button>;
+ 
+   return (
+-    <div className="files-open-view" data-file-open={entry.name} data-kind={kind}>
+-      <div className="files-tools">
+-        <button className="quiet" data-act="file-back" onClick={back}>← Files</button>
+-        <span className="files-fname" title={entry.name}>{entry.name}</span>
++    <div className={'files-open-view' + (readOnly ? ' readonly' : '')} data-file-open={entry.name} data-kind={kind} data-readonly={readOnly ? '1' : undefined}>
++      <div className="files-open-head">
++        {!wide && back}
++        {readOnly
++          ? <span className="files-badge ro" data-file-badge="readonly" title={`Only ${ownerName} can change this file`}>🔒 READ ONLY</span>
++          : <span className="files-badge own" data-file-badge="yours" title="Your file">✎ YOURS</span>}
++        <span className="files-fname" title={entry.name}>{readOnly ? `${ownerName} · ` : ''}{entry.name}</span>
++        {wide && what && <span className="faint small files-what-line">{what}</span>}
+         <span className="grow" />
+-        {readOnly && kind !== 'music' && <button className="quiet" data-act="file-reload" title="Read it again" onClick={() => reload((x) => x + 1)}>↻</button>}
++        {readOnly && kind !== 'music' && <button className="quiet" data-act="file-reload" title="Read it again" aria-label="Read it again" onClick={() => reload((x) => x + 1)}>↻</button>}
++        {wide && back}
+       </div>
+-      {asking && (
+-        <div className="files-confirm" data-files-confirm="leave">
+-          Your changes to “{entry.name}” are not saved: {asking === 'changed' ? "the file was changed in the game's folder." : asking === 'missing' ? "the file was renamed or deleted in the game's folder." : errorText(asking, entry.name)}{' '}
+-          <button className="quiet" data-act="file-leave-stay" onClick={() => setAsking(null)}>Stay</button>{' '}
+-          <button className="quiet" data-act="file-leave-ok" onClick={() => { setAsking(null); onBack(); }}>Leave</button>
+-          <div className="small dim">If you leave, your text is kept on this page until you open the note again or close the page.</div>
+-        </div>
+-      )}
+       {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
+       {kind === 'music' && (
+         <div className="files-music small" data-files-music>
+@@ -396,10 +615,18 @@ function Opened({ session, entry, who, readOnly, onBack, onMoved }: { session: S
+           {big && <BigPicture url={state.url} name={entry.name} onClose={() => setBig(false)} />}
+         </>
+       )}
++      {kind === 'pdf' && state?.url && (
++        <div className="files-pdf" data-file-pdf>
++          {onWide && <button className="files-pdf-wide" data-act="file-pdf-wide" title="A PDF is hard to read in a narrow column" onClick={onWide}>⤢ Open wide to read it</button>}
++          {/* The browser's own PDF viewer (the GM, 2026-12-19: "inside the file view"); the bytes are typed as a PDF, never as a page. */}
++          <iframe src={state.url} title={entry.name} />
++          <div className="small dim files-pdf-alt">Not showing? <a href={state.url} target="_blank" rel="noopener noreferrer" data-act="file-pdf-tab">Open it in a new tab</a>.</div>
++        </div>
++      )}
+       {kind === 'note' && state && state.text !== undefined && (
+         readOnly
+           ? <ReadNote text={state.text} />
+-          : <NoteEditor key={n} session={session} name={entry.name} text={state.text} at={state.at} kept={state.kept} leaving={leaving} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onBack} />
++          : <NoteEditor key={n} session={session} name={entry.name} text={state.text} at={state.at} kept={state.kept} wide={wide} leaving={leaving} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onDropped} />
+       )}
+     </div>
+   );
+@@ -422,7 +649,10 @@ function BigPicture({ url, name, onClose }: { url: string; name: string; onClose
+   );
+ }
+ 
+-/** A note someone else keeps (the GM looking at a player's): the preview, or its text. */
++/**
++ * A note someone else keeps (the GM looking at a player's): formatted, or its text. Never
++ * an editing box, not even a read-only one: a box with a cursor looks as if it could be typed into.
++ */
+ function ReadNote({ text }: { text: string }) {
+   const [source, setSource] = useState(false);
+   return (
+@@ -430,39 +660,84 @@ function ReadNote({ text }: { text: string }) {
+       <div className="files-tools">
+         <button className={'quiet' + (source ? '' : ' on')} data-act="file-preview" aria-pressed={!source} onClick={() => setSource(!source)}>{source ? 'Show formatted' : 'Show text'}</button>
+       </div>
+-      {source ? <textarea className="files-text" data-file-text readOnly value={text} /> : <Markdown text={text} />}
++      {source ? <pre className="files-source" data-file-text>{text}</pre> : <Markdown text={text} />}
+     </>
+   );
+ }
+ 
+-type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
++export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
++
++/**
++ * The one saving sign (the GM, 2026-12-19: "saving should be obvious. Some icon with progress
++ * bar should appear. AND FAILURES SHOULD BE EVEN MORE OBVIOUS"): the same words, icon and bar
++ * wherever something is saved. Saving: a moving bar (or the share sent, when known). Saved:
++ * the time, a full quiet bar. Typed, not sent yet: neutral. Not saved: red, in capitals, with
++ * the seconds to the next try. `data-file-save` carries the state for automated checks.
++ */
++export function SaveSign({ state, savedAt, retryAt, progress }: { state: SaveState; savedAt?: number; retryAt?: number; progress?: number }) {
++  const [now, setNow] = useState(() => Date.now());
++  useEffect(() => {
++    if (state !== 'error' || retryAt === undefined) return;
++    setNow(Date.now());
++    const t = setInterval(() => setNow(Date.now()), 250);
++    return () => clearInterval(t);
++  }, [state, retryAt]);
++  const secs = retryAt !== undefined ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : null;
++  const words = state === 'saving' ? <>⟳ Saving…</>
++    : state === 'saved' ? <>✓ Saved{savedAt ? ` · ${hhmm(savedAt)}` : ''}</>
++    : state === 'dirty' ? <>● Not saved yet</>
++    : state === 'conflict' ? <>⚠ NOT SAVED · your choice below</>
++    : <>⚠ NOT SAVED{secs !== null ? (secs > 0 ? ` · trying again in ${secs} s` : ' · trying again…') : ''}</>;
++  const known = state === 'saving' && progress !== undefined;
++  return (
++    <span className={'save-sign ' + state} data-file-save={state} role="status" aria-live="polite" title={state === 'dirty' ? 'Saved by itself a moment after you stop typing' : undefined}>
++      <span className="save-words">{words}</span>
++      <span className={'save-bar' + (state === 'saving' && !known ? ' busy' : '')}><i style={known ? { width: `${Math.round(progress! * 100)}%` } : undefined} /></span>
++    </span>
++  );
++}
+ 
+ /**
+- * A note being edited. Saved AUTOSAVE_MS after the last key, when the note or the panel
+- * closes, and before the page goes (the browser asks while a change is not saved). Last
+- * write wins, except that a note changed on the GM's side since it was read here is not
+- * written over without asking: "Keep mine" writes over it, "Load theirs" reads it again.
+- * The same for a note renamed or deleted in the folder ("Keep mine" makes it again). Text
+- * not saved when the editor closes goes to the page's UnsavedNotes, which keeps trying
+- * (review of N11), and comes back here when the note is opened again.
++ * A note being edited. Saved AUTOSAVE_MS after the last key and at least every
++ * MAX_UNSAVED_MS while typing goes on (saveDelay), when the note or the panel closes or
++ * another file is opened, and when the page is hidden or left (the GM, 2026-12-19: "reduce
++ * situations when changes are not saved"); the browser asks before the page goes while a
++ * change is not saved. Last write wins, except that a note changed on the GM's side since it
++ * was read here is not written over without asking: "Keep mine" writes over it, "Load
++ * theirs" reads it again. The same for a note renamed or deleted in the folder ("Keep mine"
++ * makes it again). Text not saved when the editor closes goes to the page's UnsavedNotes,
++ * which keeps trying (review of N11), and comes back here when the note is opened again.
++ * Undo and redo are this editor's own (state/history.ts), as buttons and as Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y.
+  */
+-function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload, onMoved, onDrop }: {
+-  session: Session; name: string; text: string; at: number; kept?: Unsaved;
++function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, onReload, onMoved, onDrop }: {
++  session: Session; name: string; text: string; at: number; kept?: Unsaved; wide: boolean;
+   leaving: { current: () => FileError | null };
+   onReload: () => void; onMoved: (e: FileEntry) => void; onDrop: () => void;
+ }) {
+   const first = kept?.text ?? fileText;
+   const [text, setText] = useState(first);
++  const shown = useDeferredValue(text);
+   const [preview, setPreview] = useState(false);
+   const stuck = kept?.stuck === 'changed' || kept?.stuck === 'missing' || kept?.stuck === 'exists' ? kept.stuck : null;
+   const [save, setSave] = useState<SaveState>(stuck ? 'conflict' : first === fileText ? 'saved' : 'dirty');
++  const [savedAt, setSavedAt] = useState<number | undefined>(at > 0 && first === fileText ? at : undefined);
++  const [retryAt, setRetryAt] = useState<number>();
+   /** Why a save waits for the person: changed / missing in the folder, or a name clash in letter case. */
+   const [why, setWhy] = useState<'changed' | 'missing' | 'exists'>(stuck ?? 'changed');
+   const [problem, setProblem] = useState<string | undefined>(kept?.stuck && !stuck ? errorText(kept.stuck, name) : undefined);
+   const [saveAs, setSaveAs] = useState('');
++  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
++  const [history] = useState(() => new TextHistory(first));
++  const box = useRef<HTMLTextAreaElement>(null);
++  /** Where the caret goes after an undo or redo, set on the next render. */
++  const caret = useRef<number | null>(null);
+   const live = useRef({
+     text: first, saved: fileText, base: kept ? kept.base : at as number | undefined, busy: false, again: false,
+     conflict: stuck as 'changed' | 'missing' | 'exists' | null, timer: null as ReturnType<typeof setTimeout> | null, gone: false,
++    /** When the first change not sent yet was made (for MAX_UNSAVED_MS); null when everything typed has been sent. */
++    dirtySince: null as number | null,
++    /** The last try to save failed: the note stays marked in red until a save goes through. */
++    failed: false,
+   });
+   const unsaved = unsavedOf(session);
+ 
+@@ -471,7 +746,14 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+     const l = live.current;
+     if (l.timer) clearTimeout(l.timer);
+     l.timer = null;
+-    if (l.text !== l.saved) unsaved.keep(name, { text: l.text, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.conflict ? { stuck: l.conflict } : {}) });
++    unsaved.failing(name, false);
++    if (l.text !== l.saved) unsaved.keep(name, { text: l.text, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.conflict ? { stuck: l.conflict } : {}), ...(l.failed ? { failed: true as const } : {}) });
++  }, [unsaved, name]);
++
++  /** A save failed: red everywhere (the sign, the list, the 📁 icon) until one goes through. */
++  const failed = useCallback((yes: boolean) => {
++    live.current.failed = yes;
++    unsaved.failing(name, yes);
+   }, [unsaved, name]);
+ 
+   const write = useCallback(async (force = false) => {
+@@ -488,12 +770,15 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+     if (blob.size > MAX_NOTE_BYTES) {
+       if (!l.gone) {
+         setSave('error');
++        setRetryAt(undefined);
+         setProblem(`This note is ${sizeText(blob.size)}; notes can be up to 200 kB. It is not saved until it is shorter.`);
++        failed(true);
+       }
+       return;
+     }
+     const sending = l.text;
+     l.busy = true;
++    l.dirtySince = null;
+     if (!l.gone) setSave('saving');
+     try {
+       const entry = await session.fileWrite(name, blob, l.base, force || undefined);
+@@ -501,7 +786,10 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+       l.saved = sending;
+       l.conflict = null;
+       if (!l.gone) {
++        failed(false);
+         setProblem(undefined);
++        setRetryAt(undefined);
++        setSavedAt(Date.now());
+         setSave(l.text === l.saved ? 'saved' : 'dirty');
+       }
+     } catch (e) {
+@@ -509,16 +797,22 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+       if (code === 'changed' || code === 'missing' || code === 'exists') {
+         l.conflict = code;
+         if (!l.gone) {
++          failed(true);
+           setWhy(code);
+           setSave('conflict');
++          setRetryAt(undefined);
+           setProblem(undefined);
+         }
+       } else {
++        const again = passing(code);
+         if (!l.gone) {
++          failed(true);
+           setSave('error');
+-          setProblem(`Not saved: ${words(e, name)}${passing(code) ? ' Your text stays here and is saved when it can be.' : ''}`);
++          const reason = code === 'away' ? 'The GM cannot be reached.' : code === 'timeout' ? "The GM's page did not answer." : code === 'busy' ? "The GM's page is busy." : words(e, name);
++          setProblem(`${reason}${again ? ' Your text is safe on this page and will be sent by itself.' : ''}`);
++          setRetryAt(again ? Date.now() + RETRY_MS : undefined);
+         }
+-        if (passing(code) && !l.gone) l.timer = setTimeout(() => void write(), RETRY_MS);
++        if (again && !l.gone) l.timer = setTimeout(() => void write(), RETRY_MS);
+       }
+     } finally {
+       l.busy = false;
+@@ -528,16 +822,61 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+         if (l.text !== l.saved && !l.conflict) void write();
+       }
+     }
+-  }, [session, name, handOver]);
++  }, [session, name, handOver, failed]);
+ 
+-  const change = (v: string) => {
++  /** The text is now `v` (typed, or a step of undo/redo): shown, and saved by the rhythm above. */
++  const apply = (v: string) => {
+     const l = live.current;
+     l.text = v;
+     setText(v);
+     if (l.conflict) return;
+-    setSave('dirty');
++    // After a failure the next try is already timed (RETRY_MS); typing does not hurry it.
++    if (save === 'error' && l.timer) return;
++    setSave(v === l.saved ? 'saved' : 'dirty');
+     if (l.timer) clearTimeout(l.timer);
+-    l.timer = setTimeout(() => void write(), AUTOSAVE_MS);
++    l.timer = null;
++    if (v === l.saved) {
++      // Undone back to what is saved: nothing is waiting any more.
++      l.dirtySince = null;
++      setProblem(undefined);
++      if (l.failed) failed(false);
++      return;
++    }
++    const now = Date.now();
++    l.dirtySince ??= now;
++    l.timer = setTimeout(() => void write(), saveDelay(now, l.dirtySince));
++  };
++
++  const change = (v: string) => {
++    history.record(v, Date.now());
++    apply(v);
++  };
++
++  const step = (back: boolean) => {
++    const before = live.current.text;
++    const v = back ? history.undo() : history.redo();
++    if (v === null) return;
++    caret.current = caretAfter(before, v);
++    apply(v);
++  };
++
++  // After an undo or redo the caret goes where the text changed, not to the end.
++  useLayoutEffect(() => {
++    const c = caret.current;
++    caret.current = null;
++    if (c !== null && box.current && document.activeElement === box.current) box.current.setSelectionRange(c, c);
++  }, [text]);
++
++  const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
++    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
++    const k = e.key.toLowerCase();
++    if (k === 'z' && !e.shiftKey) {
++      e.preventDefault();
++      step(true);
++    } else if ((k === 'z' && e.shiftKey) || k === 'y') {
++      e.preventDefault();
++      step(false);
++    }
+   };
+ 
+   /** Save under another name (a clash in letter case with another file): the new file is opened. */
+@@ -549,13 +888,24 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+       const entry = await session.fileWrite(to, new Blob([l.text], { type: 'text/plain' }));
+       l.saved = l.text;
+       l.conflict = null;
++      failed(false);
+       onMoved(entry);
+     } catch (e) {
+       setProblem(words(e, to));
+     }
+   };
+ 
+-  // Leaving with the text not saved for a reason only the person can settle: Opened asks first.
++  const copy = () => {
++    navigator.clipboard.writeText(live.current.text).then(() => setCopied('yes'), () => {
++      // No clipboard (an older browser, or not allowed): select the text, to copy by hand.
++      setCopied('no');
++      setPreview(false);
++      box.current?.select();
++    });
++    setTimeout(() => setCopied(null), 4000);
++  };
++
++  // Leaving with the text not saved for a reason only the person can settle: Files asks first.
+   useEffect(() => {
+     leaving.current = () => {
+       const l = live.current;
+@@ -569,6 +919,21 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+     if (first !== fileText && !stuck) void write();
+   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+ 
++  // The page hidden (another tab, the phone locked) or being left: save now, as a last chance.
++  useEffect(() => {
++    const now = () => {
++      const l = live.current;
++      if (l.text !== l.saved && !l.conflict && !l.busy) void write();
++    };
++    const hidden = () => { if (document.visibilityState === 'hidden') now(); };
++    document.addEventListener('visibilitychange', hidden);
++    window.addEventListener('pagehide', now);
++    return () => {
++      document.removeEventListener('visibilitychange', hidden);
++      window.removeEventListener('pagehide', now);
++    };
++  }, [write]);
++
+   // Closing the note or the panel saves what is waiting; leaving the page with a change not saved asks first.
+   useEffect(() => {
+     const l = live.current;
+@@ -589,16 +954,41 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+     const l = live.current;
+     l.saved = l.text;
+     l.conflict = null;
++    failed(false);
+   };
+ 
+-  const label: Record<SaveState, string> = { saved: 'Saved', dirty: 'Not saved yet', saving: 'Saving…', error: 'Not saved', conflict: 'Not saved' };
++  const area = (
++    <textarea
++      ref={box}
++      className="files-text"
++      data-file-text
++      value={text}
++      spellCheck
++      aria-label={`Text of ${name}`}
++      onChange={(e) => change(e.target.value)}
++      onKeyDown={onKey}
++      placeholder={'# Title\n\nWrite in Markdown: **bold**, *italic*, - lists, [links](https://…)'}
++    />
++  );
+   return (
+     <>
+-      <div className="files-tools">
+-        <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Preview'}</button>
++      <div className="files-tools files-edit-tools">
++        {!wide && <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Read'}</button>}
++        <button className="files-step" data-act="file-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.canUndo} onClick={() => step(true)}>↶</button>
++        <button className="files-step" data-act="file-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.canRedo} onClick={() => step(false)}>↷</button>
+         <span className="grow" />
+-        <span className={'small files-save ' + save} data-file-save={save}>{label[save]}</span>
++        <SaveSign state={save} savedAt={savedAt} retryAt={retryAt} />
+       </div>
++      {save === 'error' && (
++        <div className="files-alarm" role="alert" data-files-note data-files-failed>
++          <span className="files-alarm-words"><b>⚠ {name} is NOT saved.</b> {problem}</span>
++          <span className="files-alarm-acts">
++            <button className="files-alarm-main" data-act="file-save-now" title="Try to save it now" onClick={() => void write()}>Try now</button>
++            <button data-act="file-copy-text" title="Copy the whole text, to keep it somewhere else" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : 'Copy my text'}</button>
++          </span>
++          {copied === 'no' && <span className="small">Could not copy by itself: the text is selected, press Ctrl+C.</span>}
++        </div>
++      )}
+       {save === 'conflict' && why === 'changed' && (
+         <div className="chat-notice small" data-files-conflict="changed">
+           {errorText('changed', name)}{' '}
+@@ -623,10 +1013,10 @@ function NoteEditor({ session, name, text: fileText, at, kept, leaving, onReload
+           <button className="quiet" data-act="file-save-as" disabled={!saveAs.trim()}>Save</button>
+         </form>
+       )}
+-      {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
+-      {preview
+-        ? <Markdown text={text} />
+-        : <textarea className="files-text" data-file-text value={text} spellCheck onChange={(e) => change(e.target.value)} placeholder={'# Title\n\nWrite in Markdown: **bold**, *italic*, - lists, [links](https://…)'} />}
++      {problem && save !== 'error' && <div className="chat-note files-note" data-files-note>{problem}</div>}
++      {wide
++        ? <div className="files-split">{area}<Markdown text={shown} /></div>
++        : preview ? <Markdown text={text} /> : area}
+     </>
+   );
+ }
+diff --git a/web/app/src/ui/GameSettings.tsx b/web/app/src/ui/GameSettings.tsx
+index 786c502..d48c873 100644
+--- a/web/app/src/ui/GameSettings.tsx
++++ b/web/app/src/ui/GameSettings.tsx
+@@ -9,7 +9,7 @@
+ 
+ import { useEffect, useRef, useState } from 'react';
+ import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
+-import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, MAX_FILES, maxBytes, type FileEntry } from '../state/files';
++import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, limitFor, MAX_FILES, type FileEntry } from '../state/files';
+ import { loadPrefs, savePrefs } from '../state/prefs';
+ import { randomId, type RecChoices, type RecShow } from '../protocol/link';
+ import { listDevices, openTrack, type Devices } from '../rtc/media';
+@@ -487,7 +487,8 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
+       const clean = cleanName(file.name);
+       const kind = allowed(clean, gm) ? kindOf(clean) : null;
+       if (!kind) { said.push(`“${file.name}” is not a kind of file ${gm ? 'the app keeps' : 'a player keeps'}`); continue; }
+-      if (file.size > maxBytes(kind)) { said.push(`“${file.name}” is too big (${kb(file.size)}, at most ${kb(maxBytes(kind))})`); continue; }
++      // A player's file travels to their page when they open it, so it is held to what can travel (MAX_SENT_BYTES).
++      if (file.size > limitFor(kind, gm)) { said.push(`“${file.name}” is too big (${kb(file.size)}, at most ${kb(limitFor(kind, gm))})`); continue; }
+       if (taken.length >= MAX_FILES) { said.push(`the folder is full (${MAX_FILES} files)`); break; }
+       const ext = extOf(clean);
+       const name = freeName(clean.slice(0, clean.length - ext.length - 1), ext, taken);
+diff --git a/web/app/src/ui/Stage.tsx b/web/app/src/ui/Stage.tsx
+index dfba8df..8fd62fe 100644
+--- a/web/app/src/ui/Stage.tsx
++++ b/web/app/src/ui/Stage.tsx
+@@ -29,9 +29,17 @@ interface Props {
+   board?: ReactNode;
+   /** A player's page on a phone (N13): the faces fill the screen, a share sits on top of them. */
+   phone?: boolean;
++  /**
++   * 📁 Files in the wide size (the GM, 2026-12-19): they take the middle, the faces go to a
++   * strip on top. Given as the place to hold them (Table moves one element in, as the board
++   * does here), so the open note keeps its state between the wide and the side size. A
++   * shared screen or the board stays mounted under them, hidden: the board keeps its undo
++   * and does not load again, and the shared tab's sound goes on.
++   */
++  files?: (el: HTMLDivElement | null) => void;
+ }
+ 
+-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone }: Props) {
++export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone, files }: Props) {
+   const box = useRef<HTMLElement>(null);
+   const [size, setSize] = useState({ w: 0, h: 0 });
+   const [aspect, setAspect] = useState(16 / 9);
+@@ -75,8 +83,19 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+   const boardHere = !share && board ? createPortal(board, boardHome) : null;
+ 
+   const shown = !!share || !!board;
++  const wide = !!files && !phone;
+   const shareAspect = share ? aspect : board ? FILL : 16 / 9;
+-  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect) : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
++  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect)
++    // The files take whatever room the strip of faces on top leaves.
++    : wide ? plan('top', true, tiles.length, size.w, size.h, FILL)
++    : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
++  /**
++   * Where a shared screen or the board waits while the files are wide: laid out at the
++   * stage's size, still playing, out of sight and out of reach. Excalidraw sets some of its
++   * buttons visible and clickable itself, so hiding takes opacity and a place behind
++   * everything as well as "visibility".
++   */
++  const hidden: CSSProperties = { position: 'absolute', left: 0, top: 0, width: Math.max(1, size.w), height: Math.max(1, size.h), visibility: 'hidden', opacity: 0, pointerEvents: 'none', zIndex: -1, overflow: 'hidden' };
+   /** The middle: the shared screen, or the place of the board. */
+   const middle = (style?: CSSProperties, tile?: boolean) => share
+     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
+@@ -92,8 +111,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
+     return (
+       <main className="stage-area">
+-        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+-          {shown && middle(rect(at.big))}
++        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
++          {shown && middle(wide ? hidden : rect(at.big))}
++          {wide && <div className="files-slot" style={rect(at.big)} ref={files} />}
+           {tiles.map((t) => {
+             const i = strip.indexOf(t);
+             const isBig = t === bigTile;
+@@ -106,7 +126,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+     );
+   }
+ 
+-  const big = shown && p.share;
++  const big = (shown || wide) && p.share;
+   const facesStyle = {
+     width: p.faces.w,
+     height: p.faces.h,
+@@ -117,8 +137,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+ 
+   return (
+     <main className="stage-area">
+-      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+-        {big && middle({ width: p.share!.w, height: p.share!.h })}
++      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
++        {shown && big && middle(wide ? hidden : { width: p.share!.w, height: p.share!.h })}
++        {wide && big && <div className="files-slot" style={{ width: p.share!.w, height: p.share!.h }} ref={files} />}
+         <div className="faces" style={facesStyle}>
+           {shown && !big && middle(undefined, true)}
+           {tiles}
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index eb171bd..a7cbe70 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -1,4 +1,5 @@
+-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
++import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
++import { createPortal } from 'react-dom';
+ import { buildLink, type JoinLink } from '../protocol/link';
+ import { playBell, wakeBell } from '../rtc/bell';
+ import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
+@@ -8,7 +9,7 @@ import type { ChatItem } from '../state/chat';
+ import { Session, type GmSide, type Phase } from '../state/session';
+ import { BoardSlot } from './BoardSlot';
+ import { Chat } from './Chat';
+-import { Files } from './Files';
++import { Files, unsavedOf, type FilesSize } from './Files';
+ import type { JoinResult } from './JoinScreen';
+ import type { LayoutPref } from './layout';
+ import { MusicBar, MusicMenu, useGmMusic } from './Music';
+@@ -460,10 +461,42 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+     if (chatOpen) setChatSeen(chatCount);
+   }, [chatOpen, chatCount]);
+   const unread = chatOpen ? 0 : Math.max(0, chatCount - chatSeen);
++  // 📁 Files in two sizes (the GM, 2026-12-19): over the middle of the table, or in the side
++  // panel. The person's choice is kept per device; while a screen or the board is shown they
++  // open at the side, so what the table looks at is not covered without being asked.
++  const [filesWide, setFilesWide] = useState(() => (loadPrefs().filesSize ?? 'wide') === 'wide');
++  const showing = !!session.screenStream || session.boardOn;
++  const wasShowing = useRef(showing);
++  useEffect(() => {
++    // Something starts being shown (the GM opened a board file, a screen share began): the files step aside for it.
++    if (showing && !wasShowing.current) setFilesWide(false);
++    wasShowing.current = showing;
++  }, [showing]);
++  const filesOpen = panel === 'files' && session.hasFiles;
++  const wideFiles = filesOpen && filesWide && !phone;
++  // One element holds the files, moved between the middle and the side panel, so a size
++  // switch keeps the open note, its undo steps and its saving as they are (as the board does in Stage).
++  const [filesHome] = useState(() => {
++    const d = document.createElement('div');
++    d.className = 'files-home';
++    return d;
++  });
++  const holdFiles = useCallback((el: HTMLDivElement | null) => {
++    if (el && filesHome.parentNode !== el) el.appendChild(filesHome);
++  }, [filesHome]);
++  const filesSize = (s: FilesSize) => {
++    setFilesWide(s === 'wide');
++    savePrefs({ filesSize: s });
++  };
++  // A note whose save failed: a red dot on the 📁 icon, seen even with the files closed (the GM: failures louder).
++  const unsaved = unsavedOf(session);
++  const filesTrouble = useSyncExternalStore(useCallback((fn: () => void) => unsaved.subscribe(fn), [unsaved]), () => unsaved.anyTroubled);
++
+   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
+   const togglePanel = (name: PanelName) => {
+     const next = panel === name ? null : name;
+     localStorage.setItem('table.panel', next ?? 'none');
++    if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
+     setPanel(next);
+   };
+   // On a phone an open panel covers the table (N13). The table behind it is then inert, so
+@@ -503,7 +536,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+         </button>
+       )}
+       {session.hasFiles && (
+-        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}>📁</button>
++        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} onClick={() => togglePanel('files')}>
++          📁{filesTrouble && <span className="badge bad" data-files-trouble title="A note is NOT saved">!</span>}
++        </button>
+       )}
+       <span className="grow" />
+       <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}>⚙</button>
+@@ -581,6 +616,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+         speakerId={speakerId}
+         layout={layout}
+         phone={phone}
++        files={wideFiles ? holdFiles : undefined}
+         big={bigId}
+         hint={hint && <div className="hint">{hint}</div>}
+         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
+@@ -617,7 +653,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+       )}
+       {chatOpen && <Chat session={session} me={id} watch={watch} />}
+       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
+-      {panel === 'files' && session.hasFiles && <Files session={session} />}
++      {filesOpen && createPortal(<Files session={session} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
++      {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
+       {panel === 'settings' && (
+         <Settings
+           watch={watch}
+diff --git a/web/app/test/files.mjs b/web/app/test/files.mjs
+index 3dbaf00..6e6373f 100644
+--- a/web/app/test/files.mjs
++++ b/web/app/test/files.mjs
+@@ -132,6 +132,18 @@ const listed = (page) => page.evaluate(() => {
+   return [...l.querySelectorAll('[data-file]')].map((r) => r.dataset.file);
+ });
+ const saveState = (page) => attr(page, '[data-file-save]', 'data-file-save');
++/**
++ * A note shown formatted. In the wide size the formatted note is always shown beside the
++ * text; in the side size (and for a note the GM reads) a switch shows one or the other.
++ */
++const showFormatted = async (page) => {
++  if ((await has(page, '[data-act=file-preview]')) && (await attr(page, '[data-act=file-preview]', 'aria-pressed')) !== 'true') await click(page, '[data-act=file-preview]');
++};
++/** A note's text box shown (the side size's switch back from the formatted note; nothing to do in the wide size). */
++const showEditor = async (page) => {
++  if ((await has(page, '[data-act=file-preview]')) && (await attr(page, '[data-act=file-preview]', 'aria-pressed')) === 'true') await click(page, '[data-act=file-preview]');
++};
++const textOf = (page) => page.evaluate(() => document.querySelector('[data-file-text]')?.value ?? null);
+ /** Drops a file made in the page onto the files panel, as a person dragging one in would. */
+ const dropFile = (page, name, kind) => page.evaluate(async (n, k) => {
+   let blob;
+@@ -247,7 +259,21 @@ try {
+     const files = await folderFiles(`files/${annId}/Sheet.md`);
+     const got = Object.values(files)[0];
+     if (!got?.includes('HP **12**')) throw new Error('the folder has: ' + JSON.stringify(files));
+-    await click(ann, '[data-act=file-preview]');
++    if (!(await has(ann, '[data-file-badge=yours]'))) throw new Error('no "yours" badge on her own note');
++    // Opened wide (nothing is shown in the middle); "To the side" keeps the open note and its text.
++    if ((await attr(ann, '[data-files]', 'data-files-size')) !== 'wide') throw new Error('the files did not open wide');
++    await click(ann, '[data-act=files-size]');
++    await until('the files at the side', async () => (await attr(ann, '[data-files]', 'data-files-size')) === 'side', 3000);
++    if (!(await has(ann, '[data-file-text]')) || !(await textOf(ann)).includes('HP **12**')) throw new Error('the open note was lost moving to the side');
++    await click(ann, '[data-act=files-size]');
++    await until('the files wide again', async () => (await attr(ann, '[data-files]', 'data-files-size')) === 'wide', 3000);
++    // Undo and redo, as buttons (the text was put in at once, so it is one step).
++    await click(ann, '[data-act=file-undo]');
++    await until('undone', async () => (await textOf(ann)) === '', 3000);
++    await click(ann, '[data-act=file-redo]');
++    await until('redone', async () => (await textOf(ann))?.includes('HP **12**'), 3000);
++    await until('saved again', async () => (await saveState(ann)) === 'saved', 15000);
++    await showFormatted(ann);
+     await until('the preview', () => has(ann, '[data-file-md] strong'), 3000);
+     if (await has(ann, '[data-file-md] b')) throw new Error('HTML in the note was made into HTML');
+     return `saved within ${ms} ms of typing`;
+@@ -265,15 +291,19 @@ try {
+     await until('Ann\'s list on the GM page', async () => (await listed(gm))?.includes('Sheet.md'), 15000);
+     if (await has(gm, '[data-act=file-new-note]') || await has(gm, '[data-act=file-delete]')) throw new Error('the GM can change a player\'s files in the app');
+     if (!(await has(gm, '[data-files-readonly]'))) throw new Error('no "read only" line');
++    if (await has(gm, '[data-act=file-add]') || await has(gm, '[data-act=file-rename]')) throw new Error('editing buttons shown on a player\'s files');
+     await click(gm, '[data-file="Sheet.md"] [data-act=file-open]');
+     await until('the note, formatted', () => has(gm, '[data-file-md] h1'), 10000);
++    if (!(await has(gm, '[data-file-badge=readonly]'))) throw new Error('no "read only" badge on the open note');
+     await click(gm, '[data-act=file-preview]');
+-    if (!(await gm.evaluate(() => document.querySelector('[data-file-text]')?.readOnly))) throw new Error('the GM\'s view of the text is editable');
++    await until('the text', () => has(gm, '[data-file-text]'), 3000);
++    // Read only means no box to type in at all, not even a read-only one.
++    if (await gm.evaluate(() => !!document.querySelector('[data-file-open] textarea, [data-file-open] input:not([type=checkbox]), [data-file-open] [contenteditable=true]'))) throw new Error('the GM\'s view of the text has a box to type in');
+     await click(gm, '[data-act=file-back]');
+   });
+ 
+   await check('a change made in the GM\'s folder is not written over without asking', async () => {
+-    await click(ann, '[data-act=file-preview]');
++    await showEditor(ann);
+     await until('Ann\'s editor', () => has(ann, '[data-file-text]'), 3000);
+     await editInFolder(annId, 'Sheet.md', '# Ann\n\nHP 9 (the GM)');
+     await sleep(100);
+@@ -293,6 +323,7 @@ try {
+     await until('the list', async () => (await listed(ann))?.length === 1, 15000);
+     await dropFile(ann, 'map.png', 'png');
+     await until('the picture in the list', async () => (await listed(ann))?.includes('map.png'), 20000);
++    await until('marked as on the GM\'s computer', () => has(ann, '[data-file="map.png"] [data-file-arrived]'), 3000);
+     await click(ann, '[data-file="map.png"] [data-act=file-open]');
+     await until('the picture shown', () => ann.evaluate(() => document.querySelector('[data-file-img]')?.naturalWidth === 300), 20000);
+     await click(ann, '[data-act=file-back]');
+@@ -369,9 +400,9 @@ try {
+     await until('her editor', () => has(ann, '[data-file-text]'), 15000);
+     await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp\n\n[mybank.com](https://example.org/x)');
+     await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
+-    await click(ann, '[data-act=file-preview]');
++    await showFormatted(ann);
+     await until('the real host', async () => (await text(ann, '[data-link-host]')).includes('example.org'), 3000);
+-    await click(ann, '[data-act=file-preview]');
++    await showEditor(ann);
+     await click(ann, '[data-act=file-back]');
+   });
+ 
+--- a/web/docs/DEV-PLAN.md	2026-12-19 01:35:01.934634051 +0000
++++ b/web/docs/DEV-PLAN.md	2026-12-19 01:35:01.935170685 +0000
+@@ -882,6 +882,24 @@
+ 2. Saving: "pick best practices. Dunno. Just reduce situations when changes are not saved. And ye. You have an ability to Ctrl+Z (mb a seprate button for roll back. This arrow back, you know)". So the saving rhythm is Claude's to choose with one aim, the fewest cases of unsaved changes; and undo must work with Ctrl+Z, perhaps also as a visible back-arrow button. Claude's choice (open to change): save a moment after typing stops, at least every few seconds while typing goes on, when the note or the panel is closed, and when the page is hidden or left; keep unsent text on the device and send it again; show undo and redo arrows beside the saving sign, since a shortcut alone would have to be guessed.
+ 3. A PDF is shown "inside the file view".
+ 
++#### Build order after the review, and the plan for files (2026-12-19 01:13)
++
++The GM: "let's swarm this shit" and "bult 1b1" (build one by one). So the remaining features are built one at a time, each reported and tried, helpers allowed. Order (Claude's): files at the table, big pictures in two sizes, one logic for all links, polish items; music and the board wait for his points.
++
++Files at the table, what is built (from the canvas rows F1 to F3 and his rules above):
++
++| Part | Built as | Whose call |
++|---|---|---|
++| Two sizes | The files open WIDE over the middle of the table (faces in a strip on top); "To the side" moves them into the right panel, "Open wide" back. Opened from the Files icon in the rail: wide first | Claude's (he did not answer wide or side) |
++| Yours or read only | "Yours, you can edit" notice and a YOURS badge; for the GM on a player's files a lock on each player's name, a READ ONLY badge and notice, a different background, and no editing buttons at all | His rule |
++| Kinds for players | .md notes, pictures, PDF; nothing else is offered | His rule |
++| PDF | Read inside the file view (the browser's own PDF viewer in a frame), never edited | His answer |
++| Writing a note | Wide: typed on the left, shown formatted on the right as you write. Side: one column with an Edit / Read switch | Claude's: true in-place formatting needs a large editor library and he distrusts extra packages; to ask before adding one |
++| Saving | A moment after typing stops, every few seconds while typing goes on, on closing the note or the panel, when the page is hidden; again by itself after a failure, text kept on the device | His "best practices", chosen by Claude |
++| Saving sign | One sign with a bar: Saving, Saved with the time, NOT SAVED in red with a countdown; a red bar above the text with "Try now" and "Copy my text"; a red mark on the file in the list; a red dot on the Files icon in the rail | His rule (failures louder) |
++| Adding a file | A row "Going to the GM's computer" with a progress bar, then "on the GM's computer"; a file the GM put there is tagged "From the GM, new" until opened | His answer |
++| Undo | Undo and redo arrows beside the saving sign, Ctrl+Z and Ctrl+Shift+Z | His answer |
++
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+ Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

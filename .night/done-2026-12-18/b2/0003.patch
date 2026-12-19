@@ -1,0 +1,911 @@
+From 8787697a1e0aad4f5f41822584e0ce77d06b674a Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 00:53:49 +0000
+Subject: [PATCH 3/9] Fixes from review of N4/N6
+
+Chat files are held only as octet-stream bytes with no object URL; URLs are
+revoked when attachments are let go. Pasted non-pictures ask before sending.
+GM saves files as <id>.<ext>.bin and names them only after a successful save;
+saved attachments are not kept in the GM's memory, the sender drops its copy
+once the message comes back. Downloads tracked in the session (fetchFile).
+No links with userinfo or bidi characters; safeFileName strips U+2028/2029
+and trailing dots/spaces and is idempotent. Speaker layout slides only after
+the first measurement.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                 |  13 ++-
+ web/app/src/state/chat.test.ts    |  20 ++++
+ web/app/src/state/chat.ts         |  22 ++--
+ web/app/src/state/session.test.ts | 148 ++++++++++++++++++++++++--
+ web/app/src/state/session.ts      | 167 ++++++++++++++++++++++++------
+ web/app/src/styles.css            |  11 +-
+ web/app/src/ui/Chat.tsx           |  45 ++++----
+ web/app/src/ui/GmApp.tsx          |   5 +-
+ web/app/src/ui/Stage.tsx          |  13 ++-
+ web/app/src/ui/links.test.ts      |  15 +++
+ web/app/src/ui/links.ts           |  17 ++-
+ web/app/test/chat.mjs             |  36 ++++++-
+ web/docs/DEV-PLAN.md              |   4 +-
+ 13 files changed, 433 insertions(+), 83 deletions(-)
+
+diff --git a/web/app/README.md b/web/app/README.md
+index 48d6db0..da59af2 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -91,11 +91,18 @@ while the GM's page is away.
+   chat item: name made safe and at most 120 characters, type, size). It is shown as a chip
+   "📄 name · size" with a Download button: the click fetches its pieces, then the page hands
+   it to the browser as a download (always as `application/octet-stream`). The page never
+-  shows or opens it. The GM's page keeps it as `media/<id>.<ext>` (`.bin` without a plain
+-  extension), only when the log is on.
++  shows or opens it, and holds it only as plain bytes, with no object URL. The GM's page keeps
++  it as `media/<id>.<ext>.bin` (`<id>.bin` without a plain extension), only when the log is on.
++  A pasted file that is not a picture asks "Send name · size?" first; a pasted picture, the
++  paperclip and a drop send at once.
++- Memory: with the log on, the GM's page keeps no chat picture or file in memory once it is
++  saved, and reads it back from the folder when someone asks for it (or the GM opens it). A
++  player's page lets go of what it sent once the message comes back from the GM, and of a
++  file once it is handed over as a download.
+ - Web addresses (http and https) in messages are links that open in a new tab
+   (`rel="noopener noreferrer nofollow"`; `src/ui/links.ts`), built as React elements, never
+-  as HTML. Trailing punctuation stays outside the link. No previews.
++  as HTML. Trailing punctuation stays outside the link. No previews. No link for an address
++  with a user name or password, nor in a message with direction-changing characters.
+ - "To" sends a message, a picture or a file to one person. The GM is not shown private messages
+   between players, but they are in the log. With "Show me private messages" on in Game
+   settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can
+diff --git a/web/app/src/state/chat.test.ts b/web/app/src/state/chat.test.ts
+index 57d7de1..b27a0b7 100644
+--- a/web/app/src/state/chat.test.ts
++++ b/web/app/src/state/chat.test.ts
+@@ -112,6 +112,26 @@ describe('files (N4)', () => {
+     expect(safeFileName(name)).toBe(name);
+   });
+ 
++  it('line separators and trailing dots or spaces go too, and a second pass changes nothing (review of N4)', () => {
++    expect(safeFileName('a\u2028b\u2029c.txt')).toBe('abc.txt');
++    expect(safeFileName('run.exe. . ')).toBe('run.exe');
++    expect(safeFileName('notes.txt\u202E.')).toBe('notes.txt');
++    const nasty = [
++      '', ' ', '.', '. .', 'a.', ' . a . ', 'x\u2028', '\u2029.\u2029',
++      '../..\\ .hidden. ', 'evil\u202Egpj.exe', 'a\u00a0\u00a0b. \u3000',
++      'a'.repeat(119) + '.' + '.pdf', 'b'.repeat(118) + ' .' + 'c'.repeat(10),
++      'd'.repeat(119) + '\u{1F600}' + 'e'.repeat(20), ' '.repeat(5) + 'f'.repeat(200) + '. ',
++      'what?<>|*"name:.', 'tab\there\r\nnew.line',
++    ];
++    for (const raw of nasty) {
++      const once = safeFileName(raw);
++      expect(safeFileName(once), JSON.stringify(raw)).toBe(once);
++      expect(once.length).toBeLessThanOrEqual(120);
++      expect(once).not.toMatch(/^[.\s]|[.\s]$|[\u2028\u2029\u202a-\u202e]/);
++      expect(validFile({ name: once, type: 'text/plain', bytes: 1 })).toBe(true);
++    }
++  });
++
+   it('saved with a plain extension of its own name, else .bin', () => {
+     expect(safeExt('Map.PDF')).toBe('pdf');
+     expect(safeExt('archive.tar.gz')).toBe('gz');
+diff --git a/web/app/src/state/chat.ts b/web/app/src/state/chat.ts
+index 0d67feb..eec9179 100644
+--- a/web/app/src/state/chat.ts
++++ b/web/app/src/state/chat.ts
+@@ -68,21 +68,25 @@ export function safeType(type: string): string {
+ }
+ 
+ /**
+- * A file name that is safe to show and to offer as a download name: no folders, no control
+- * or direction-changing characters (which can make "gpj.exe" read as "exe.jpg"), no
+- * leading dots, at most MAX_FILE_NAME characters, keeping the extension when shortened.
++ * A file name that is safe to show and to offer as a download name: no folders, no control,
++ * line-separator or direction-changing characters (which can make "gpj.exe" read as
++ * "exe.jpg"), no dots or spaces at either end (Windows drops trailing ones, so "a.exe."
++ * would be saved as "a.exe"), at most MAX_FILE_NAME characters, keeping the extension when
++ * shortened. Applying it twice gives the same name as once: validFile() relies on that.
+  */
+ export function safeFileName(raw: string): string {
+-  let name = raw
+-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
++  const ends = (s: string) => s.replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
++  let name = ends(raw
++    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+     .replace(/.*[\\/]/, '')
+     .replace(/[<>:"|?*]/g, '_')
+-    .replace(/\s+/g, ' ')
+-    .trim()
+-    .replace(/^[.\s]+/, '');
++    .replace(/\s+/g, ' '));
+   if (name.length > MAX_FILE_NAME) {
+     const ext = /\.[A-Za-z0-9]{1,10}$/.exec(name)?.[0] ?? '';
+-    name = name.slice(0, MAX_FILE_NAME - ext.length).trimEnd() + ext;
++    let stem = name.slice(0, MAX_FILE_NAME - ext.length);
++    // Do not leave half of a character that takes two UTF-16 units.
++    if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1);
++    name = ends(ends(stem) + ext);
+   }
+   return name || 'file';
+ }
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index 657290e..fe71195 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -97,6 +97,15 @@ async function table(extra: Partial<Game> = {}) {
+   await settle();
+   return { gm, a, b, w, ann, bob };
+ }
++/** Gives the GM's page a media folder in memory, as GmApp gives it the game folder. */
++function folder(gm: Session): Map<string, Blob> {
++  const saved = new Map<string, Blob>();
++  Object.assign((gm as unknown as { opts: { gm: object } }).opts.gm, {
++    saveMedia: async (f: string, b: Blob) => { saved.set(f, b); },
++    loadMedia: async (f: string) => saved.get(f) ?? null,
++  });
++  return saved;
++}
+ const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:${i.roll?.total ?? 'hidden'}`);
+ 
+ beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
+@@ -411,8 +420,7 @@ describe('pictures in the chat', () => {
+ 
+   it('a player sends a picture: everyone gets the message with its preview, the GM keeps the file', async () => {
+     const t = await table();
+-    const saved = new Map<string, Blob>();
+-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
++    const saved = folder(t.gm);
+     expect(bytes.length * 4 / 3).toBeGreaterThan(PART_CHARS);
+     expect(t.a.sayImage(picture(), meta())).toBe(true);
+     await long();
+@@ -439,12 +447,53 @@ describe('pictures in the chat', () => {
+     await long();
+     expect(t.b.mediaOf(id)?.state).toBe('ready');
+     expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
+-    // The sender and the GM already have it.
++    // The GM's page (no folder here) keeps it in memory. The sender let go of its copy
++    // once the message came back, and fetches it like anyone else (review of N4).
++    t.gm.openMedia(id);
++    expect(t.gm.mediaOf(id)?.state).toBe('ready');
++    expect(await same(t.gm.mediaOf(id)?.url)).toBe(true);
+     t.a.openMedia(id);
++    expect(t.a.mediaOf(id)?.state).toBe('loading');
++    await long();
++    expect(await same(t.a.mediaOf(id)?.url)).toBe(true);
++  });
++
++  it('with a folder, the GM keeps no copy in memory: it serves and shows the picture from the saved file (review of N4)', async () => {
++    const t = await table();
++    const saved = folder(t.gm);
++    t.a.sayImage(picture(), meta());
++    await long();
++    const id = t.gm.chatView()[0].id;
++    expect(saved.size).toBe(1);
++    expect(t.gm.mediaOf(id)).toBeUndefined();
++    t.b.openMedia(id);
++    await long();
++    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
++    // The GM's own lightbox reads it back from the folder, and lets go when it closes.
+     t.gm.openMedia(id);
+-    expect(t.a.mediaOf(id)?.state).toBe('ready');
++    await long();
+     expect(t.gm.mediaOf(id)?.state).toBe('ready');
+     expect(await same(t.gm.mediaOf(id)?.url)).toBe(true);
++    t.gm.doneWith(id);
++    expect(t.gm.mediaOf(id)).toBeUndefined();
++    // A player's page keeps what it fetched.
++    t.b.doneWith(id);
++    expect(t.b.mediaOf(id)?.state).toBe('ready');
++  });
++
++  it('a save that fails leaves the picture in the GM\'s memory, not named in the log', async () => {
++    const t = await table();
++    Object.assign((t.gm as unknown as { opts: { gm: object } }).opts.gm, {
++      saveMedia: async () => { throw new Error('disk full'); },
++      loadMedia: async () => null,
++    });
++    t.a.sayImage(picture(), meta());
++    await long();
++    const id = t.gm.chatView()[0].id;
++    expect(t.gm.chatView()[0].image?.file).toBeUndefined();
++    t.b.openMedia(id);
++    await long();
++    expect(await same(t.b.mediaOf(id)?.url)).toBe(true);
+   });
+ 
+   it('a private picture reaches its two people only, and nobody else can fetch it', async () => {
+@@ -527,10 +576,9 @@ describe('files in the chat (N4)', () => {
+   };
+   const long = () => new Promise((r) => setTimeout(r, 150));
+ 
+-  it('a player sends a file: everyone gets a chip, the GM keeps it as media/<id>.<ext> and logs it', async () => {
++  it('a player sends a file: everyone gets a chip, the GM keeps it as media/<id>.<ext>.bin and logs it', async () => {
+     const t = await table();
+-    const saved = new Map<string, Blob>();
+-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string, blob: Blob) => { saved.set(file, blob); };
++    const saved = folder(t.gm);
+     expect(t.a.sayFile(doc(), 'rules/Map v2.PDF')).toBe(true);
+     await long();
+     for (const s of [t.gm, t.a, t.b, t.w]) {
+@@ -540,7 +588,7 @@ describe('files in the chat (N4)', () => {
+     }
+     expect([...saved.keys()]).toHaveLength(1);
+     const file = [...saved.keys()][0];
+-    expect(file).toMatch(/^[A-Za-z0-9_-]+\.pdf$/);
++    expect(file).toMatch(/^[A-Za-z0-9_-]+\.pdf\.bin$/);
+     expect(await same(saved.get(file))).toBe(true);
+     const logged = log.find((e) => e.type === 'chat') as { item: ChatItem };
+     expect(logged.item.file?.file).toBe(file);
+@@ -548,11 +596,11 @@ describe('files in the chat (N4)', () => {
+ 
+   it('a file of no known type or extension is kept as .bin and fetched whole on request', async () => {
+     const t = await table();
+-    const saved: string[] = [];
+-    (t.gm as unknown as { opts: { gm: { saveMedia: unknown } } }).opts.gm.saveMedia = async (file: string) => { saved.push(file); };
++    folder(t.gm);
+     t.a.sayFile(doc(''), 'notes');
+     await long();
+-    expect(saved[0]).toMatch(/\.bin$/);
++    expect(t.gm.chatView()[0].file?.file).toMatch(/^[A-Za-z0-9_-]+\.bin$/);
++    expect(t.gm.chatView()[0].file?.file).not.toMatch(/\.bin\.bin$/);
+     const item = t.b.chatView()[0];
+     expect(item.file?.type).toBe('application/octet-stream');
+     t.b.openMedia(item.id);
+@@ -596,6 +644,84 @@ describe('files in the chat (N4)', () => {
+     expect(log).toEqual([]);
+   });
+ 
++  it('a file is held as plain bytes with no page address, whatever its sender called it (review of N4)', async () => {
++    const t = await table();
++    const saved = folder(t.gm);
++    t.a.sayFile(doc('text/html'), 'notes.html');
++    await long();
++    const item = t.b.chatView()[0];
++    // The chip still says what the sender's browser called it.
++    expect(item.file?.type).toBe('text/html');
++    expect(item.file?.file).toMatch(/\.html\.bin$/);
++    expect([...saved.values()][0].type).toBe('application/octet-stream');
++    t.b.openMedia(item.id);
++    await long();
++    expect(t.b.mediaOf(item.id)?.state).toBe('ready');
++    expect(t.b.mediaOf(item.id)?.url).toBeUndefined();
++    expect(t.b.mediaBlob(item.id)?.type).toBe('application/octet-stream');
++  });
++
++  it('an extension that could run is saved behind ".bin"', async () => {
++    const t = await table();
++    const saved = folder(t.gm);
++    t.a.sayFile(doc('application/x-msdownload'), 'map.exe');
++    await long();
++    expect([...saved.keys()][0]).toMatch(/^[A-Za-z0-9_-]+\.exe\.bin$/);
++    expect(t.b.chatView()[0].file?.name).toBe('map.exe');
++  });
++
++  it('downloads: several at once, handed over whole, then let go; the GM reads its own from the folder', async () => {
++    const t = await table();
++    folder(t.gm);
++    t.a.sayFile(doc(), 'one.pdf');
++    await long();
++    t.a.sayFile(doc(), 'two.pdf');
++    await long();
++    const [one, two] = t.b.chatView().map((it) => it.id);
++    const got: string[] = [];
++    const blobs: Blob[] = [];
++    const deliver = (blob: Blob, name: string) => { got.push(name); blobs.push(blob); };
++    t.b.fetchFile(one, deliver);
++    t.b.fetchFile(two, deliver);
++    expect(t.b.mediaOf(one)?.state).toBe('loading');
++    expect(t.b.mediaOf(two)?.state).toBe('loading');
++    await long();
++    expect(got.sort()).toEqual(['one.pdf', 'two.pdf']);
++    for (const b of blobs) expect(await same(b)).toBe(true);
++    // Not kept after the download: the chip shows "Download" again.
++    expect(t.b.mediaOf(one)).toBeUndefined();
++    // The GM's page keeps none in memory and reads its own download from the folder.
++    expect(t.gm.mediaOf(one)).toBeUndefined();
++    const gmGot: Blob[] = [];
++    t.gm.fetchFile(one, (b) => gmGot.push(b));
++    await long();
++    expect(gmGot).toHaveLength(1);
++    expect(await same(gmGot[0])).toBe(true);
++  });
++
++  it('log off: a download on the GM\'s page keeps its only copy', async () => {
++    const t = await table({ saveLog: false });
++    t.a.sayFile(doc(), 'one.pdf');
++    await long();
++    const id = t.gm.chatView()[0].id;
++    let n = 0;
++    t.gm.fetchFile(id, () => n++);
++    expect(n).toBe(1);
++    t.b.fetchFile(id, () => n++);
++    await long();
++    expect(n).toBe(2);
++  });
++
++  it('the sender lets go of what it sent once the GM passes the message back', async () => {
++    const t = await table();
++    const sent = (t.a as unknown as { sent: Map<string, Blob> }).sent;
++    t.a.sayFile(doc(), 'one.pdf');
++    expect(sent.size).toBe(1);
++    await long();
++    expect(t.a.chatView()).toHaveLength(1);
++    expect(sent.size).toBe(0);
++  });
++
+   it('an empty or too large file, or one from a spectator, is not sent', async () => {
+     const t = await table();
+     expect(t.a.sayFile(new Blob([]), 'empty.txt')).toBe(false);
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index e0b956c..e30d726 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -23,6 +23,10 @@ import { admit, savesLog, type Game } from './game';
+ /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
+ export const MEDIA_TIMEOUT_MS = 20_000;
+ const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
++/** The type that means "just bytes": what a chat file is kept as, whatever its sender called it. */
++const OCTET = 'application/octet-stream';
++/** The start of a saved attachment's name in the game's media folder: the message ID, made plain. */
++const diskName = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_');
+ /** What travels in pieces with a message or chat item: its picture or its file (N4). */
+ const attached = (m: { image?: ChatImage; file?: ChatFile }) => m.image ?? m.file;
+ 
+@@ -318,10 +322,21 @@ export class Session {
+ 
+   // --- pictures in the chat ---
+ 
+-  /** Pictures this page has, or is fetching, by chat message ID. */
++  /**
++   * Pictures and files this page has, or is fetching, by chat message ID. Only a picture
++   * gets an object URL (for the lightbox); a file is kept as plain bytes and only ever
++   * handed over as a download. On the GM's page an attachment saved with the game is not
++   * kept here at all: it is read back from the folder when it is wanted.
++   */
+   private readonly media = new Map<string, MediaState & { blob?: Blob; parts?: string[]; got?: number; at?: number }>();
+-  /** Pictures this page sent, by its own message number, so it need not fetch them back. */
++  /**
++   * Player pages: what this page sent, by its own message number, until the GM's page
++   * passes the message back; from then on it is fetched like anyone else's, so a long
++   * session does not hold every sent file in memory.
++   */
+   private readonly sent = new Map<string, Blob>();
++  /** Downloads asked for and not yet handed over, by chat message ID (see fetchFile). */
++  private readonly downloads = new Map<string, (blob: Blob, name: string) => void>();
+   /** GM: pictures being received from players, by sender. One at a time per person. */
+   private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number; gmOn: boolean }>();
+ 
+@@ -340,20 +355,23 @@ export class Session {
+    */
+   sayFile(blob: Blob, name: string, to?: string): boolean {
+     if (blob.size === 0 || blob.size > MAX_FILE_BYTES) return false;
+-    return this.sayAttached(blob, { file: { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size } }, to);
++    // The type the sender's browser named only travels as a word on the chip; the bytes are
++    // kept as plain bytes everywhere, so no page ever holds them as, say, text/html.
++    const file = { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size };
++    return this.sayAttached(new Blob([blob], { type: OCTET }), { file }, to);
+   }
+ 
+   private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
+     if (!this.canSay) return false;
+     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
+     const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
+-    this.sent.set(id, blob);
+     if (this.opts.gm) {
+       void this.accept(msg, blob);
+       return true;
+     }
+     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+     if (!uuid) return false;
++    this.sent.set(id, blob);
+     this.room.send(msg, uuid);
+     void this.sendParts(blob, id, uuid);
+     return true;
+@@ -379,6 +397,66 @@ export class Session {
+     return this.media.get(itemId)?.blob;
+   }
+ 
++  /**
++   * Someone clicked "Download" on a file: fetch it and hand it to `deliver` once it is
++   * whole. Kept here rather than in the chat panel, so several downloads can run at once
++   * and one still arrives when the panel is closed while it is fetched. The bytes are let
++   * go once handed over; a second download fetches them again.
++   */
++  fetchFile(itemId: string, deliver: (blob: Blob, name: string) => void): void {
++    const item = this.chat.find((it) => it.id === itemId);
++    if (!item?.file) return;
++    this.downloads.set(itemId, deliver);
++    const have = this.media.get(itemId);
++    if (have?.state === 'ready' && have.blob) return this.handOver(itemId, have.blob);
++    // A fetch that went wrong earlier starts again.
++    if (have && have.state !== 'loading') this.media.delete(itemId);
++    this.openMedia(itemId);
++  }
++
++  private handOver(itemId: string, blob: Blob): void {
++    const deliver = this.downloads.get(itemId);
++    const item = this.chat.find((it) => it.id === itemId);
++    this.downloads.delete(itemId);
++    if (!deliver || !item?.file) return;
++    deliver(blob, item.file.name);
++    // Not on the GM's page when this memory is the only copy (log off, or saving failed).
++    if (!this.opts.gm || item.file.file) {
++      this.forget(itemId);
++      this.emit();
++    }
++  }
++
++  /**
++   * The lightbox closed. On the GM's page a picture saved with the game is let go again:
++   * it is read back from the folder if it is opened once more.
++   */
++  doneWith(itemId: string): void {
++    const item = this.chat.find((it) => it.id === itemId);
++    if (!this.opts.gm || !item || !attached(item)?.file) return;
++    this.forget(itemId);
++    this.emit();
++  }
++
++  /** Lets go of a chat attachment on this page, with its object URL. */
++  private forget(itemId: string): void {
++    const url = this.media.get(itemId)?.url;
++    if (url) URL.revokeObjectURL(url);
++    this.media.delete(itemId);
++  }
++
++  /**
++   * The chat changed: let go of attachments whose message fell off the end (HISTORY), and
++   * of what this page sent once the GM's page has passed the message back.
++   */
++  private tidyMedia(): void {
++    if (this.media.size === 0 && this.sent.size === 0) return;
++    const ids = new Set(this.chat.map((it) => it.id));
++    for (const id of [...this.media.keys()]) if (!ids.has(id)) this.forget(id);
++    const mine = this.opts.id + ':';
++    for (const id of ids) if (id.startsWith(mine)) this.sent.delete(id.slice(mine.length));
++  }
++
+   /** Someone opened a picture or downloads a file: fetch it from the GM's page unless it is already here. */
+   openMedia(itemId: string): void {
+     const have = this.media.get(itemId);
+@@ -387,6 +465,7 @@ export class Session {
+     const what = item && attached(item);
+     if (!item || !what) return;
+     // This page sent it: no need to fetch.
++    // (Only between sending and the message coming back from the GM's page.)
+     const own = item.from === this.opts.id ? this.sent.get(itemId.slice(this.opts.id.length + 1)) : undefined;
+     if (own) return this.haveMedia(itemId, own);
+     this.media.set(itemId, { state: 'loading', at: Date.now() });
+@@ -422,11 +501,23 @@ export class Session {
+   }
+ 
+   private haveMedia(itemId: string, blob: Blob): void {
+-    this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
++    const item = this.chat.find((it) => it.id === itemId);
++    if (!item) return;
++    this.forget(itemId);
++    if (item.image) {
++      this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
++    } else {
++      // A file gets no address of this page's origin: it is only ever downloaded.
++      const bytes = blob.type === OCTET ? blob : new Blob([blob], { type: OCTET });
++      this.media.set(itemId, { state: 'ready', blob: bytes });
++      if (this.downloads.has(itemId)) return this.handOver(itemId, bytes);
++    }
+     this.emit();
+   }
+ 
+   private failMedia(itemId: string, state: 'failed' | 'gone' = 'failed'): void {
++    this.downloads.delete(itemId);
++    this.forget(itemId);
+     this.media.set(itemId, { state });
+     this.emit();
+   }
+@@ -441,7 +532,7 @@ export class Session {
+       this.uploads.delete(msg.from);
+       let blob: Blob;
+       try {
+-        blob = base64ToBlob(up.parts.join(''), attached(up.msg)!.type);
++        blob = base64ToBlob(up.parts.join(''), up.msg.image ? up.msg.image.type : OCTET);
+       } catch {
+         return;
+       }
+@@ -458,10 +549,10 @@ export class Session {
+     m.at = Date.now();
+     if (m.got < msg.n) return;
+     const item = this.chat.find((it) => it.id === msg.id);
+-    const type = item && attached(item)?.type;
++    const what = item && attached(item);
+     try {
+-      if (!type) throw new Error('no such message');
+-      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), type));
++      if (!what) throw new Error('no such message');
++      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), item.image ? what.type : OCTET));
+     } catch {
+       this.failMedia(msg.id);
+     }
+@@ -525,6 +616,7 @@ export class Session {
+       return;
+     }
+     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
++    let held: (MediaState & { blob: Blob }) | undefined;
+     if (msg.roll !== undefined) {
+       // A roll never follows "To" (GM, 2026-12-17): /r is for everyone, /br for the GM's
+       // eyes. Enforced here as well as in the input, so an old page cannot do otherwise.
+@@ -542,33 +634,20 @@ export class Session {
+       }
+       item.at = Date.now();
+     } else if (msg.image && picture) {
+-      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4). Without
+-      // a log (N3) it is kept in this page's memory only, which serves it to the others.
++      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4).
+       const ext = picture.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
+-      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${ext}` : undefined;
++      const { file, held: h } = await this.keep(`${diskName(id)}.${ext}`, picture, true);
++      held = h;
+       item.image = { ...msg.image, type: picture.type, bytes: picture.size, file };
+-      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
+-      if (file) {
+-        try {
+-          await gm.saveMedia?.(file, picture);
+-        } catch {
+-          /* the picture still reaches everyone now; it just will not survive a reload */
+-        }
+-      }
+       item.at = Date.now();
+     } else if (msg.file && picture) {
+-      // A file (N4): kept and named like a picture, with the extension of its own name
+-      // when that is plain, so the GM can open it from the folder; ".bin" otherwise.
+-      const file = this.saveLog ? `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.${safeExt(msg.file.name)}` : undefined;
+-      item.file = { name: safeFileName(msg.file.name), type: safeType(picture.type || msg.file.type), bytes: picture.size, file };
+-      this.media.set(id, { state: 'ready', url: URL.createObjectURL(picture), blob: picture });
+-      if (file) {
+-        try {
+-          await gm.saveMedia?.(file, picture);
+-        } catch {
+-          /* it still reaches everyone now; it just will not survive a reload */
+-        }
+-      }
++      // A file (N4): kept like a picture, but always ending in ".bin", so a double-click in
++      // the game folder never runs or opens something a player sent ("map.exe" becomes
++      // "<id>.exe.bin"). The plain extension of its own name stays in front, to tell what it is.
++      const ext = safeExt(msg.file.name);
++      const { file, held: h } = await this.keep(`${diskName(id)}${ext === 'bin' ? '' : `.${ext}`}.bin`, picture, false);
++      held = h;
++      item.file = { name: safeFileName(msg.file.name), type: safeType(msg.file.type), bytes: picture.size, file };
+       item.at = Date.now();
+     } else {
+       item.text = msg.text;
+@@ -582,11 +661,34 @@ export class Session {
+       if (msg.from !== me && to !== me && gmOn && msg.gmReads) item.gmSees = true;
+     }
+     this.chat = upsert(this.chat, [item]);
++    if (held) this.media.set(id, held);
++    this.tidyMedia();
+     this.log({ type: 'chat', item });
+     this.deliver(item);
+     this.emit();
+   }
+ 
++  /**
++   * GM: keep a chat attachment. With the log on it is saved with the game and not held in
++   * memory: it is read back from the folder when someone asks for it. Without a log (N3),
++   * or when saving failed, this page's memory is the only copy, which serves it to the
++   * others. Returns the saved file's name, or what to hold in memory (put in place by
++   * accept() once the message is in the chat, so tidyMedia() of another message that
++   * finishes meanwhile does not drop it).
++   */
++  private async keep(name: string, blob: Blob, picture: boolean): Promise<{ file?: string; held?: MediaState & { blob: Blob } }> {
++    const gm = this.opts.gm;
++    if (this.saveLog && gm?.saveMedia && gm.loadMedia) {
++      try {
++        await gm.saveMedia(name, blob);
++        return { file: name };
++      } catch {
++        /* it still reaches everyone now; it just will not survive a reload */
++      }
++    }
++    return { held: picture ? { state: 'ready', url: URL.createObjectURL(blob), blob } : { state: 'ready', blob } };
++  }
++
+   /** GM: pass a message on to every admitted page that may see it. */
+   private deliver(item: ChatItem): void {
+     const me = this.opts.id;
+@@ -835,6 +937,7 @@ export class Session {
+       this.emit();
+     } else if (msg.t === 'chat') {
+       this.chat = upsert(this.chat, msg.items);
++      this.tidyMedia();
+       this.emit();
+     } else if (msg.t === 'part') {
+       this.takePart(msg);
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index cbcf080..7099f65 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -256,6 +256,10 @@ img.avatar.picture { object-fit: cover; display: block; }
+ .chat-row input { flex: 1; min-width: 0; }
+ .chat-row button { padding: 6px 12px; }
+ .chat-note { color: var(--bad-text); font-size: 13px; }
++/* A pasted file that is not a picture waits for a yes (review of N4). */
++.chat-paste { display: flex; align-items: center; gap: 8px; font-size: 13px; }
++.chat-paste-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.chat-paste button { padding: 3px 10px; }
+ @media (max-width: 820px) { .chat { width: 260px; } }
+ .chat-item { flex: none; }
+ .chat { position: relative; max-width: 60vw; }
+@@ -285,9 +289,12 @@ body.resizing { cursor: col-resize; user-select: none; }
+ .faces > .tile { flex: none; width: var(--tile-w); height: var(--tile-h); }
+ /* "Speaker big" (N6): every tile placed by hand, so one that moves stays the same element. */
+ .stage-inner.placed { display: block; }
+-.stage-inner.placed > .slot, .stage-inner.placed > .share { position: absolute; transition: left .25s, top .25s, width .25s, height .25s; }
++/* Moves are animated only once the stage has been measured ("moving"), so the tiles do not
++   fly in from the top left corner on the first render, when every size is still 0. */
++.stage-inner.placed > .slot, .stage-inner.placed > .share { position: absolute; }
++.stage-inner.placed.moving > .slot, .stage-inner.placed.moving > .share { transition: left .25s, top .25s, width .25s, height .25s; }
+ .slot > .tile { width: 100%; height: 100%; }
+-@media (prefers-reduced-motion: reduce) { .stage-inner.placed > .slot, .stage-inner.placed > .share { transition: none; } }
++@media (prefers-reduced-motion: reduce) { .stage-inner.placed.moving > .slot, .stage-inner.placed.moving > .share { transition: none; } }
+ .share { position: relative; flex: none; border-radius: 10px; overflow: hidden; background: #000; }
+ .share video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+ .share:hover .tile-menu { opacity: 1; }
+diff --git a/web/app/src/ui/Chat.tsx b/web/app/src/ui/Chat.tsx
+index c6654bf..002da0a 100644
+--- a/web/app/src/ui/Chat.tsx
++++ b/web/app/src/ui/Chat.tsx
+@@ -158,13 +158,25 @@ export function Chat({ session, me, watch }: Props) {
+       setBusy(false);
+     }
+   };
++  // A pasted picture goes at once, like a screenshot. Any other pasted file is asked about
++  // first: a paste of copied files is easy to do by mistake, and a file cannot be taken back.
++  const [pasted, setPasted] = useState<File | null>(null);
+   const onPaste = (e: React.ClipboardEvent) => {
+-    // Any pasted file is sent; a picture first when the clipboard holds several.
+     const files = [...e.clipboardData.files];
+     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
+     if (!file) return;
+     e.preventDefault();
+-    void sendPicture(file);
++    setNote(undefined);
++    if (isPicture(file)) {
++      setPasted(null);
++      void sendPicture(file);
++    } else setPasted(file);
++  };
++  const sendPasted = () => {
++    const file = pasted;
++    setPasted(null);
++    input.current?.focus();
++    if (file) void sendPicture(file);
+   };
+   // Dropping a picture anywhere on the chat panel sends it (GM, 2026-12-17). The whole
+   // panel is the target: small targets get missed.
+@@ -217,20 +229,9 @@ export function Chat({ session, me, watch }: Props) {
+   const viewed = viewing ? items.find((it) => it.id === viewing) : undefined;
+ 
+   // A file is fetched from the GM's page on the click, then handed to the browser as a
+-  // download once all its pieces are here (N4). Never opened or shown.
+-  const [fetching, setFetching] = useState<string | null>(null);
+-  const fetched = fetching ? session.mediaOf(fetching) : undefined;
+-  useEffect(() => {
+-    if (!fetching || fetched?.state === 'loading') return;
+-    const it = items.find((x) => x.id === fetching);
+-    const blob = session.mediaBlob(fetching);
+-    if (fetched?.state === 'ready' && blob && it?.file) download(blob, it.file.name);
+-    setFetching(null);
+-  }, [fetching, fetched?.state, items, session]);
+-  const getFile = (itemId: string) => {
+-    session.openMedia(itemId);
+-    setFetching(itemId);
+-  };
++  // download once all its pieces are here (N4). Never opened or shown. The session keeps
++  // track of it, so several can be fetched at once and closing the panel loses none.
++  const getFile = (itemId: string) => session.fetchFile(itemId, download);
+ 
+   /** The "/" button: open the command list, or close it again. */
+   const slash = () => {
+@@ -321,12 +322,20 @@ export function Chat({ session, me, watch }: Props) {
+             />
+             <button className="primary" data-act="chat-send" disabled={!can || !text.trim()}>Send</button>
+           </div>
+-          {note
++          {pasted
++            ? (
++              <div className="chat-paste" data-chat-paste>
++                <span className="chat-paste-what">Send “{pasted.name || 'file'}” · {sizeText(pasted.size)}?</span>
++                <button type="button" className="primary" data-act="chat-paste-send" disabled={!can || busy} onClick={sendPasted}>Send</button>
++                <button type="button" className="quiet" data-act="chat-paste-cancel" onClick={() => { setPasted(null); input.current?.focus(); }}>Cancel</button>
++              </div>
++            )
++            : note
+             ? <div className="chat-note" data-chat-note>{note}</div>
+             : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
+         </form>
+       )}
+-      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => setViewing(null)} />}
++      {viewed?.image && <Lightbox it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} />}
+     </aside>
+   );
+ }
+diff --git a/web/app/src/ui/GmApp.tsx b/web/app/src/ui/GmApp.tsx
+index ce43d55..8f2545a 100644
+--- a/web/app/src/ui/GmApp.tsx
++++ b/web/app/src/ui/GmApp.tsx
+@@ -103,7 +103,10 @@ export function GmApp() {
+       if (live && store) store.log(live.gameId, logName(startedAt), event);
+     },
+     saveMedia: async (file, blob) => {
+-      if (live && store) await store.saveMedia(live.gameId, file, blob);
++      // Throws when nothing was written: the session then keeps the bytes in memory
++      // instead of counting on reading them back from the folder.
++      if (!live || !store || store.readOnly) throw new Error('not saved');
++      await store.saveMedia(live.gameId, file, blob);
+     },
+     loadMedia: async (file) => (live && store ? store.loadMedia(live.gameId, file) : null),
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+diff --git a/web/app/src/ui/Stage.tsx b/web/app/src/ui/Stage.tsx
+index 32a949d..dab72e2 100644
+--- a/web/app/src/ui/Stage.tsx
++++ b/web/app/src/ui/Stage.tsx
+@@ -38,6 +38,17 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+     return () => ro.disconnect();
+   }, []);
+ 
++  // "Speaker big" animates tiles that move, but not on the first render, when every size
++  // is still 0 and they would fly in from the corner. Once the real places are in the DOM,
++  // reading a size makes the browser take them as the start, and only then are moves animated.
++  const [moving, setMoving] = useState(false);
++  const measured = size.w > 0 && size.h > 0;
++  useLayoutEffect(() => {
++    if (!measured || moving || !box.current) return;
++    void box.current.offsetWidth;
++    setMoving(true);
++  }, [measured, moving]);
++
+   const p = plan(layout, !!share, tiles.length, size.w, size.h, share ? aspect : 16 / 9);
+ 
+   if (layout === 'speaker') {
+@@ -50,7 +61,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
+     return (
+       <main className="stage-area">
+-        <section className={'stage-inner placed ' + p.mode} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
++        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={share ? '1' : undefined}>
+           {share && <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={rect(at.big)} />}
+           {tiles.map((t) => {
+             const i = strip.indexOf(t);
+diff --git a/web/app/src/ui/links.test.ts b/web/app/src/ui/links.test.ts
+index 0d2c18c..c67f8c2 100644
+--- a/web/app/src/ui/links.test.ts
++++ b/web/app/src/ui/links.test.ts
+@@ -41,6 +41,21 @@ describe('links in chat messages (N4)', () => {
+     expect(splitLinks('https://')).toEqual([{ text: 'https://' }]);
+   });
+ 
++  it('no link for an address with a user name or password: it leads somewhere else than it seems (review of N4)', () => {
++    for (const t of ['https://bank.com@evil.example/', 'https://user:pw@example.org/x', 'http://:pw@example.org']) {
++      expect(splitLinks(`go ${t}`)).toEqual([{ text: `go ${t}` }]);
++    }
++  });
++
++  it('no links in a message with direction-changing characters', () => {
++    for (const c of ['\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u200e', '\u200f']) {
++      const text = `see ${c}https://example.org/moc.knab and https://a.org`;
++      expect(splitLinks(text)).toEqual([{ text }]);
++    }
++    // Without them the same message has its links.
++    expect(splitLinks('see https://example.org/x').some((p) => p.href)).toBe(true);
++  });
++
+   it('stops at quotes and angle brackets, so nothing can be smuggled into the address', () => {
+     const p = splitLinks('<https://a.org/x>"onmouseover="y');
+     expect(p.filter((x) => x.href).map((x) => x.text)).toEqual(['https://a.org/x']);
+diff --git a/web/app/src/ui/links.ts b/web/app/src/ui/links.ts
+index acde438..9ba2a38 100644
+--- a/web/app/src/ui/links.ts
++++ b/web/app/src/ui/links.ts
+@@ -25,17 +25,30 @@ function trim(url: string): string {
+ }
+ const count = (s: string, c: string) => s.split(c).length - 1;
+ 
+-/** A plain http(s) address the browser reads the same way; null for anything else. */
++/**
++ * Characters that change the direction text is shown in: with them a link can show one
++ * address and lead to another ("moc.knab" read backwards), so such text gets no links.
++ */
++const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
++
++/**
++ * A plain http(s) address the browser reads the same way; null for anything else. Also
++ * null with a user name or password in it: "https://yourbank.com@evil.example/" leads to
++ * evil.example, which is the trick it is used for.
++ */
+ function href(url: string): string | null {
++  if (BIDI.test(url)) return null;
+   try {
+     const u = new URL(url);
+-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u.href : null;
++    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname && !u.username && !u.password ? u.href : null;
+   } catch {
+     return null;
+   }
+ }
+ 
+ export function splitLinks(text: string): TextPiece[] {
++  // Direction marks anywhere in the message can move the shown address around: plain text.
++  if (BIDI.test(text)) return text ? [{ text }] : [];
+   const out: TextPiece[] = [];
+   let at = 0;
+   const plain = (to: number) => {
+diff --git a/web/app/test/chat.mjs b/web/app/test/chat.mjs
+index 2a32d51..dc97a57 100644
+--- a/web/app/test/chat.mjs
++++ b/web/app/test/chat.mjs
+@@ -370,15 +370,47 @@ try {
+     const ms = await until('the download', () => bob.evaluate(() => window.__downloads.length > 0), 20000);
+     const got = await bob.evaluate(() => window.__downloads[0]);
+     if (got.name !== 'session notes.txt' || got.text !== content) throw new Error('download: ' + JSON.stringify(got));
+-    // Kept in the game's folder as media/<id>.txt, and named in the log.
++    // Kept in the game's folder as media/<id>.txt.bin (never runnable by a double-click), and named in the log.
+     const media = await gm.evaluate(async () => {
+       const out = [];
+       async function walk(d, pre) { for await (const [n, h] of d) { if (h.kind === 'directory') await walk(h, pre + n + '/'); else out.push(pre + n); } }
+       await walk(await navigator.storage.getDirectory(), '');
+-      return out.filter((f) => f.includes('/media/') && f.endsWith('.txt'));
++      return out.filter((f) => f.includes('/media/') && f.endsWith('.txt.bin'));
+     });
+     if (media.length !== 1) throw new Error('media files: ' + media.join(', '));
+     if (!(await logText()).includes('"name":"session notes.txt"')) throw new Error('the file is not in the log');
++    // The GM downloads it too: read back from the folder, not from memory.
++    await gm.evaluate(() => {
++      window.__downloads = [];
++      const orig = HTMLAnchorElement.prototype.click;
++      HTMLAnchorElement.prototype.click = function () {
++        if (this.download) { const a = this; void fetch(a.href).then((r) => r.text()).then((t) => window.__downloads.push({ name: a.download, text: t })); return; }
++        return orig.call(this);
++      };
++    });
++    await click(gm, '[data-act=chat-file]');
++    await until('the GM\'s download', () => gm.evaluate(() => window.__downloads.length > 0), 20000);
++    if ((await gm.evaluate(() => window.__downloads[0].text)) !== content) throw new Error('the GM\'s download differs');
++    // A pasted file that is not a picture waits for a yes (review of N4).
++    const pasteFile = () => ann.evaluate(() => {
++      const dt = new DataTransfer();
++      dt.items.add(new File(['x'.repeat(50)], 'pasted.txt', { type: 'text/plain' }));
++      document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
++    });
++    await pasteFile();
++    await until('the question', () => has(ann, '[data-chat-paste]'), 5000);
++    if (!(await text(ann, '[data-chat-paste]')).includes('pasted.txt')) throw new Error('question: ' + await text(ann, '[data-chat-paste]'));
++    await click(ann, '[data-act=chat-paste-cancel]');
++    await sleep(1000);
++    if ((await files(gm)).length !== 1 || await has(ann, '[data-chat-paste]')) throw new Error('a cancelled paste was sent');
++    await pasteFile();
++    await until('the question again', () => has(ann, '[data-chat-paste]'), 5000);
++    await click(ann, '[data-act=chat-paste-send]');
++    await until('the pasted file', async () => (await files(bob)).length === 2, 20000);
++    // An address with a user name in it is not a link: it leads somewhere else than it reads.
++    await say(ann, 'login at https://example.org@example.com/x');
++    await until('Bob sees it', () => shows(bob, 'login at'), 10000);
++    if (await bob.evaluate(() => [...document.querySelectorAll('[data-chat-link]')].some((a) => a.textContent.includes('@')))) throw new Error('a link with a user name');
+     return `downloaded in ${ms} ms`;
+   });
+ 
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 1060daf..d215a16 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -298,9 +298,9 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N9 as built.** `game.showPrivate` (true or absent), a checkbox in its own row "🔒 PRIVATE MESSAGES" in Game settings (`data-game-show-private`), after the game log row. It takes effect at once (unlike N3 nothing is written that a change could cut in half): the roster carries `showPrivate: true`, and every chat (GM, players, spectators) shows a line under its header "👁 The GM can read private messages at this table" (`data-chat-gm-reads`). *How the GM's chat gets them:* the GM's page already holds every message (M3: logged, not shown), so nothing new travels to it. When a message between two players arrives while the setting is on, the GM's page puts `gmSees: true` on it, and `viewFor` lets the GM see a private message only when it has that mark. On the GM's page it shows as "🔒 private: Ann → Bob" (`data-private=overheard`). *A choice of mine:* **only messages sent while the setting is on** are shown to the GM, not the earlier private messages of the session. *Why:* those were written while everyone's chat promised privacy, and showing them later would be the "silently stops being private" that the plan's row warns about. The mark goes with the message to the two people too, so on their side it says "🔒 to Bob · the GM can read it"; it is in the log, so the GM sees the same after a reload. Messages to or from the GM are never marked. Optional fields only (`showPrivate` in the roster, `gmSees` on a chat item): **no PROTOCOL bump**. A page from before N9 would not show the notice, but every page loads the current site. **Not done:** the chat header still says "saved in the GM's session log" when N3's log is off (it was like that before this item; a roster field would fix it). **To check by eye:** the wording and colour of the notice line, and the "private: A → B" mark. Browser check added to `test/chat.mjs` (on: notice everywhere, the GM sees a new message from Ann to Bob, not the older one, the spectator gets nothing; off again: notice gone, private again); unit tests in `session.test.ts`. *Fix from review:* whether the GM sees a private message is decided when it arrives (for a picture, when it is announced, not when its last piece comes), and the sender's page adds `gmReads: true` to its `say` when its own chat showed the notice; the GM's page marks it only when both are true, so any race (the box ticked mid-upload, a roster not yet received) keeps a message private, and a page from before this fix never sends the mark, so its private messages stay private.
+ 
+-**N4 as built.** *Links:* `src/ui/links.ts` cuts a message into plain pieces and http(s) addresses (checked with `new URL`, a host required); the chat renders them as React `<a target="_blank" rel="noopener noreferrer nofollow">`, never as HTML. Trailing `. , ; : ! ? ' " * _ ~` stay outside the link, and a closing bracket only when its opening one is not inside the address (so `…/Dune_(novel)` keeps its bracket and `(see https://x.org)` does not). No previews. *Files:* the paperclip (no `accept` any more), paste and drop take any file; a PNG/JPEG/WebP/GIF still goes the picture way, anything else up to 3.2 MB (`MAX_FILE_BYTES` = `MAX_IMAGE_BYTES`) goes with `Session.sayFile` as a `file` (`ChatFile`: `name`, `type`, `bytes`, and on the GM's side `file`) through the same path: announced by `say`, pieces, `uploads`, `get`/`part`/`gone`, the 20 s timeout, `viewFor` and "To", spectators may download as they may open pictures. The GM's page saves it as `media/<id>.<ext>` only when the session writes its log (N3), with the extension of its own name when that is 1 to 10 letters or digits, else `.bin`; the log line carries the item with both names. The chip "📄 name · size" has a Download button; the click fetches the pieces, then hands the bytes to the browser through an object URL with the `download` attribute, always as `application/octet-stream`, so the browser never shows or runs it. Empty files are refused. *Choices of mine:* the name is made safe on both sides (`safeFileName`: no folders, no control or direction-changing characters, which can make "gpj.exe" read as "exe.jpg", no leading dots, `<>:"|?*` become `_`, at most 120 characters keeping the extension), and a type that is not a plain `kind/subkind` becomes `application/octet-stream`. **PROTOCOL 4 → 5**: a page from before would throw away a whole batch of chat messages that holds a file (its check needs a text, roll or picture), so it gets the "newer version, reload" banner instead. Notes changed: the paperclip's title, the drop overlay ("Drop the file to send it"), "One file at a time", "Sending…". **To check by eye:** the chip, the drop overlay's words, and that a real download lands with the right name in Chrome and Firefox. Browser check added to `test/chat.mjs` (link with its attributes and without the full stop; a dropped `.txt` reaches everyone as a chip, Bob downloads exactly its bytes, it is `media/*.txt` and in the log); unit tests in `links.test.ts`, `chat.test.ts`, `protocol.test.ts`, `session.test.ts`.
++**N4 as built.** *Links:* `src/ui/links.ts` cuts a message into plain pieces and http(s) addresses (checked with `new URL`, a host required); the chat renders them as React `<a target="_blank" rel="noopener noreferrer nofollow">`, never as HTML. Trailing `. , ; : ! ? ' " * _ ~` stay outside the link, and a closing bracket only when its opening one is not inside the address (so `…/Dune_(novel)` keeps its bracket and `(see https://x.org)` does not). No previews. *Files:* the paperclip (no `accept` any more), paste and drop take any file; a PNG/JPEG/WebP/GIF still goes the picture way, anything else up to 3.2 MB (`MAX_FILE_BYTES` = `MAX_IMAGE_BYTES`) goes with `Session.sayFile` as a `file` (`ChatFile`: `name`, `type`, `bytes`, and on the GM's side `file`) through the same path: announced by `say`, pieces, `uploads`, `get`/`part`/`gone`, the 20 s timeout, `viewFor` and "To", spectators may download as they may open pictures. The GM's page saves it as `media/<id>.<ext>` only when the session writes its log (N3), with the extension of its own name when that is 1 to 10 letters or digits, else `.bin`; the log line carries the item with both names. The chip "📄 name · size" has a Download button; the click fetches the pieces, then hands the bytes to the browser through an object URL with the `download` attribute, always as `application/octet-stream`, so the browser never shows or runs it. Empty files are refused. *Choices of mine:* the name is made safe on both sides (`safeFileName`: no folders, no control or direction-changing characters, which can make "gpj.exe" read as "exe.jpg", no leading dots, `<>:"|?*` become `_`, at most 120 characters keeping the extension), and a type that is not a plain `kind/subkind` becomes `application/octet-stream`. **PROTOCOL 4 → 5**: a page from before would throw away a whole batch of chat messages that holds a file (its check needs a text, roll or picture), so it gets the "newer version, reload" banner instead. Notes changed: the paperclip's title, the drop overlay ("Drop the file to send it"), "One file at a time", "Sending…". **To check by eye:** the chip, the drop overlay's words, and that a real download lands with the right name in Chrome and Firefox. Browser check added to `test/chat.mjs` (link with its attributes and without the full stop; a dropped `.txt` reaches everyone as a chip, Bob downloads exactly its bytes, it is `media/*.txt` and in the log); unit tests in `links.test.ts`, `chat.test.ts`, `protocol.test.ts`, `session.test.ts`. *Fixes from review:* a file is held only as `application/octet-stream` bytes with no object URL (only pictures get one), and object URLs are revoked when an attachment is let go or its message falls off the end of the chat. A pasted file that is not a picture asks "Send name · size?" (Send / Cancel) under the input first; a pasted picture, the paperclip and a drop still send at once. The GM's copy of a file is saved as `media/<id>.<ext>.bin` (`<id>.bin` without a plain extension; pictures keep their image extension), so a double-click in the folder never runs "map.exe", and an item names its file only after `saveMedia` succeeded (GmApp's `saveMedia` now throws when it wrote nothing, e.g. a read-only folder). With the log on, the GM's page keeps no attachment in memory once saved and reads it back with `loadMedia` for `get`, for its own lightbox (let go again when it closes) and for its own downloads; a player's page drops its `sent` copy once the GM passes the message back, so its own full picture is fetched again (the thumbnail stays). Downloads are tracked in the session (`fetchFile`), so several run at once and one still lands when the chat panel is closed mid-fetch; a player's file bytes are let go once handed over. Links: no link for an address with a user name or password, and none at all in a message with direction-changing characters (U+200E/200F, U+202A–202E, U+2066–2069). `safeFileName` also strips U+2028/U+2029 and trailing dots and spaces, and applying it twice changes nothing (unit test with nasty names); names ending in a dot from before no longer pass `validFile`.
+ 
+-**N6 as built.** A fifth layout `speaker` ("Speaker big", icon: a person in the big box with the faces beside it) in `layout.ts` and Settings; the Settings line under the icons no longer says "without a shared screen the faces fill the space" for it. *Without a share* and with at least two tiles, `plan()` gives one tile the big place and the other n − 1 the strip, at the side or on top, whichever leaves the big tile larger (as Auto does for a share); one tile alone is the grid. *With a share* it is exactly Auto. *Who is big:* `nextSpeaker` in `src/ui/speaker.ts`, a pure function with unit tests, fed from `voices.speaking` in `Table.tsx` through the hook `useSpeaker`: only the others shown count (this page's own person is never made big, and their talking is ignored); the GM is big first (or the first person on the GM's page and where the GM is absent); someone else becomes big after `SWITCH_MS` = 1500 ms of speaking without a break (a pause longer than the outline's 0.5 s hold starts the count again); while the big person is still talking nobody takes over; when only you talk the last other speaker stays; when the big person leaves, the GM (or the first) is big at once. Voices reports only changes, so the hook sets a timer for the moment a switch is due. *A choice of mine:* in this layout `Stage` places every tile itself, by boxes from a new pure `place()` (same places as the flex layout, unit-tested: inside the stage, no overlaps), all as children of one element. *Why:* moving a tile between the strip and the big place in two different parent elements would make React build it anew, with a short cut in that person's video and sound at every switch. Tiles slide to their new places in 0.25 s (none with "reduce motion"). Pages and the recording link are unchanged; nothing travels between pages: **no PROTOCOL change**. **To check by eye and ear with real people:** that 1.5 s feels right (not too slow, no jumping), and that the big tile's sound does not drop at a switch. Browser check added to `test/share.mjs` (the big tile is never your own, faces keep playing, a share turns it into Auto and back); unit tests in `speaker.test.ts` and `layout.test.ts`.
++**N6 as built.** A fifth layout `speaker` ("Speaker big", icon: a person in the big box with the faces beside it) in `layout.ts` and Settings; the Settings line under the icons no longer says "without a shared screen the faces fill the space" for it. *Without a share* and with at least two tiles, `plan()` gives one tile the big place and the other n − 1 the strip, at the side or on top, whichever leaves the big tile larger (as Auto does for a share); one tile alone is the grid. *With a share* it is exactly Auto. *Who is big:* `nextSpeaker` in `src/ui/speaker.ts`, a pure function with unit tests, fed from `voices.speaking` in `Table.tsx` through the hook `useSpeaker`: only the others shown count (this page's own person is never made big, and their talking is ignored); the GM is big first (or the first person on the GM's page and where the GM is absent); someone else becomes big after `SWITCH_MS` = 1500 ms of speaking without a break (a pause longer than the outline's 0.5 s hold starts the count again); while the big person is still talking nobody takes over; when only you talk the last other speaker stays; when the big person leaves, the GM (or the first) is big at once. Voices reports only changes, so the hook sets a timer for the moment a switch is due. *A choice of mine:* in this layout `Stage` places every tile itself, by boxes from a new pure `place()` (same places as the flex layout, unit-tested: inside the stage, no overlaps), all as children of one element. *Why:* moving a tile between the strip and the big place in two different parent elements would make React build it anew, with a short cut in that person's video and sound at every switch. Tiles slide to their new places in 0.25 s (none with "reduce motion"). Pages and the recording link are unchanged; nothing travels between pages: **no PROTOCOL change**. **To check by eye and ear with real people:** that 1.5 s feels right (not too slow, no jumping), and that the big tile's sound does not drop at a switch. Browser check added to `test/share.mjs` (the big tile is never your own, faces keep playing, a share turns it into Auto and back); unit tests in `speaker.test.ts` and `layout.test.ts`. *Fix from review:* the slide is switched on (class `moving`) only after the first measurement, so tiles no longer fly in from the top left corner on the first render; switching to or from Speaker in Settings still builds the tiles anew once (a one-time cut in video and sound), which is accepted.
+ 
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,5 @@
+CONTROL (GM present): note still open after chat and back to files: false
+BEFORE flows Ann {"GM":{"audioKbps":25,"videoKbps":217},"Bob":{"audioKbps":24,"videoKbps":216}} chat counts {"gm":1,"Ann":1,"Bob":1}
+NOTICE after ms {"Ann":38,"Bob":39} banners Ann: ["The GM is not connected right now. The call goes on; new people can join when the GM is back."]
+BACK {"gmInAfterMs":301,"gmPageAt":"table","AnnNoticeGoneMs":803,"AnnSeesGmMs":1556,"AnnPhase":"in","BobNoticeGoneMs":1557,"BobSeesGmMs":1557,"BobPhase":"in","annFlows":{"Bob":{"audioKbps":24,"videoKbps":291},"GM":{"audioKbps":25,"videoKbps":129}},"music":false,"share":false,"gmMusicState":"off","filesList":"Sheet.md","noteOpen":false,"noteText":null,"noteSave":{"state":null,"says":""},"noteOpenAfterClick":{"open":true,"text":"before"},"chatCounts":{"gm":1,"Ann":1,"Bob":1},"gmHasHelloBefore":true,"annHasHelloBefore":true,"chatAfter":{"send":"sent","gmGotIt":true,"bobGotIt":true},"diceAfter":true,"timer":"⏱ 0:00:28"}
+page errors: []

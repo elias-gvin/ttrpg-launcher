@@ -1,0 +1,10 @@
+file:///home/oleksandr/workspace/rpg_launcher/web/app/test/_lib.mjs:79
+export const attr = (page, sel, name) => page.evaluate((s, n) => document.querySelector(s)?.getAttribute(n) ?? null, sel, name);
+                                              ^
+
+TypeError: Cannot read properties of undefined (reading 'evaluate')
+    at attr (file:///home/oleksandr/workspace/rpg_launcher/web/app/test/_lib.mjs:79:47)
+    at openFiles (file:///home/oleksandr/workspace/rpg_launcher/web/app/test/_gmleave.mjs:33:45)
+    at file:///home/oleksandr/workspace/rpg_launcher/web/app/test/_gmleave.mjs:56:7
+
+Node.js v24.15.0

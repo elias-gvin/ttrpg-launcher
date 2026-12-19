@@ -1,0 +1,1023 @@
+From 97770c86ca5f72b936372d58f681c917d0a5e80e Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 01:39:55 +0000
+Subject: [PATCH 8/9] Fixes from review of N10
+
+Board: a saved board that cannot be read is copied aside and never saved over;
+elements and the background are checked one by one (web embeds dropped, colour
+names taken); any other version from the GM wins; the board keeps one Excalidraw
+across layout changes (portal); bget rate-limited, payloads made when sent,
+back-pressure on the data channel, closing drops the queue; background-only
+changes saved; refused pictures and too-large boards shown to the GM.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                 |  14 +-
+ web/app/src/rtc/room.ts           |  14 ++
+ web/app/src/state/board.test.ts   | 144 ++++++++++++++++++-
+ web/app/src/state/board.ts        | 224 +++++++++++++++++++++++-------
+ web/app/src/state/session.test.ts |  18 +++
+ web/app/src/state/session.ts      |  13 +-
+ web/app/src/state/store.ts        |  17 +++
+ web/app/src/styles.css            |   2 +-
+ web/app/src/ui/Board.tsx          |  76 ++++++++--
+ web/app/src/ui/GmApp.tsx          |   4 +
+ web/app/src/ui/Stage.tsx          |  24 +++-
+ web/app/test/share.mjs            |  13 ++
+ web/docs/DEV-PLAN.md              |   2 +-
+ 13 files changed, 489 insertions(+), 76 deletions(-)
+
+diff --git a/web/app/README.md b/web/app/README.md
+index b2961dd..5a7cb73 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -144,7 +144,9 @@ roster says `board: true` while it is shown. The GM's page draws; everyone else
+ spectators, the recording link) sees it in view mode. Pages that show it send `bget` to the
+ GM's page, which answers with the whole scene and from then on sends only the elements
+ whose version changed (150 ms after the GM stops for a moment), and each picture on the
+-board once per page; everything as JSON text cut into `board` pieces like chat pictures
++board once per page; everything as JSON text cut into `board` pieces like chat pictures,
++made only when its turn in one queue comes, waiting while the data channel holds over 1 MB
++(`Room.buffered`), at most one whole copy per page every 5 s
+ (`src/state/board.ts`: `BoardHost` on the GM's page, `BoardClient` elsewhere, pure and
+ unit-tested). The GM's view goes out as `bview` (the centre and the visible width and height
+ in board units, 200 ms after it stops moving); each page fits that part into its own space.
+@@ -152,10 +154,14 @@ A person who moves the view themselves stops following and gets "Follow the GM"
+ (`data-act=board-follow`); the recording link always follows. The GM's page saves the board
+ as `games/<id>/board.excalidraw` a second after the last change and when it is closed,
+ **whatever "Save full game log" says** (the board is game content, not the session log),
+-and opens it from there. A board that was shown stays shown after a reload of the GM's page
++and opens it from there; a saved board that cannot be read is copied aside as
++`board.unreadable-<time>.excalidraw` and never written over. `Stage` draws the board through
++a portal into one element that only moves between layouts, so Excalidraw is not made anew
++when the layout changes. A board that was shown stays shown after a reload of the GM's page
+ (`table.gm.live` remembers it). Pictures dropped or pasted onto the board work as in
+-Excalidraw; one over 3.2 MB is not sent (the GM's board says so). Viewing pages take no
+-SVG pictures and no embedded web pages. The log gets `board` lines for on and off.
++Excalidraw; one over 3.2 MB, or not PNG/JPEG/WebP/GIF, is not sent, nor are web embeds,
++and a board too large to send is not counted as sent (the GM's board says each of these).
++Elements are checked one by one: one that is not taken is dropped alone. The log gets `board` lines for on and off.
+ 
+ `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
+ fits, and with a share the share in the middle and the faces in a strip at the side or
+diff --git a/web/app/src/rtc/room.ts b/web/app/src/rtc/room.ts
+index d867846..1a864d1 100644
+--- a/web/app/src/rtc/room.ts
++++ b/web/app/src/rtc/room.ts
+@@ -274,6 +274,20 @@ export class Room {
+     }
+   }
+ 
++  /**
++   * How much is still waiting to go in the data channel to one connection (bytes), as
++   * sendData would pick it (publisher side first); undefined when no channel is open.
++   * The board (N10) waits on it before it sends more.
++   */
++  buffered(uuid: string): number | undefined {
++    const conns = this.sdk?.connections?.get(uuid) as { publisher?: { dataChannel?: RTCDataChannel | null }; viewer?: { dataChannel?: RTCDataChannel | null } } | undefined;
++    for (const c of [conns?.publisher, conns?.viewer]) {
++      const dc = c?.dataChannel;
++      if (dc && dc.readyState === 'open') return dc.bufferedAmount;
++    }
++    return undefined;
++  }
++
+   private sayBye(): void {
+     this.send(make<ByeMsg>(this.opts.id, { t: 'bye' }));
+   }
+diff --git a/web/app/src/state/board.test.ts b/web/app/src/state/board.test.ts
+index ef95d7f..84bc5a6 100644
+--- a/web/app/src/state/board.test.ts
++++ b/web/app/src/state/board.test.ts
+@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { PART_CHARS } from './chat';
+ import {
+   BoardClient, BoardHost, cut, diff, differs, fileIdsOf, MAX_BOARD_PARTS, merge, parsePayload, Pieces, scrollFor,
+-  SEND_MS, validBoardFile, validEl, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
++  SEND_MS, validBg, validBoardFile, validEl, ASK_MS, HIGH_WATER, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
+ } from './board';
+ 
+ const el = (id: string, version = 1, more: Partial<BoardEl> = {}): BoardEl => ({ id, type: 'rectangle', version, versionNonce: version * 7, index: `a${id}`, x: 0, y: 0, ...more });
+@@ -43,6 +43,11 @@ describe('board payloads', () => {
+     expect(cut({ k: 'els', els: [el('a', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) })] }, 'z')).toBeNull();
+   });
+ 
++  it('background colours: what Excalidraw offers and takes, nothing that loads anything', () => {
++    for (const ok of ['#fff', '#ffffff80', 'transparent', 'red', 'rgb(1, 2, 3)', 'rgba(1,2,3,.5)', 'hsl(120deg 50% 50% / 0.5)', 'hsla(1,2%,3%,1)']) expect(validBg(ok), ok).toBe(true);
++    for (const bad of ['url(x)', 'var(--a)', 'red;x', 'rgb(a)', '#ggg', '', 'a'.repeat(41), 7]) expect(validBg(bad), String(bad)).toBe(false);
++  });
++
+   it('checks elements, pictures and the whole payload', () => {
+     expect(validEl(el('a'))).toBe(true);
+     expect(validEl({ ...el('a'), type: 'embeddable' })).toBe(false);
+@@ -57,8 +62,12 @@ describe('board payloads', () => {
+     expect(validBoardFile({ ...png('f1'), dataURL: 'data:image/png;base64,<script>' })).toBe(false);
+     expect(validBoardFile(png('f1', 4_300_000))).toBe(false);
+     expect(parsePayload('nonsense')).toBeNull();
+-    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a'), { id: 'b' }] }))).toBeNull();
+-    expect(parsePayload(JSON.stringify({ k: 'els', els: [], bg: 'url(x)' }))).toBeNull();
++    expect(parsePayload(JSON.stringify({ k: 'els', els: 'x' }))).toBeNull();
++    // One element that is not taken is dropped alone; the rest of the payload stands.
++    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a'), { id: 'b' }, { ...el('c'), type: 'embeddable' }] }))).toEqual({ k: 'els', els: [el('a')] });
++    // A background that is not taken is left out, not the payload.
++    expect(parsePayload(JSON.stringify({ k: 'els', els: [el('a')], bg: 'url(x)' }))).toEqual({ k: 'els', els: [el('a')] });
++    expect(parsePayload(JSON.stringify({ k: 'els', els: [], gone: ['a', '../b'] }))).toEqual({ k: 'els', els: [], gone: ['a'] });
+     expect(parsePayload(JSON.stringify({ k: 'els', els: [], gone: ['a'], bg: '#fff' }))).toEqual({ k: 'els', els: [], gone: ['a'], bg: '#fff' });
+     // Only the known fields of a picture are kept.
+     expect(parsePayload(JSON.stringify({ k: 'file', file: { ...png('f'), extra: 1 } }))).toEqual({ k: 'file', file: png('f') });
+@@ -73,12 +82,16 @@ describe('changes between the GM and a page', () => {
+     expect(gone).toEqual(['c']);
+   });
+ 
+-  it('merge: newer versions win, late older ones change nothing, gone ones go, order by index', () => {
++  it('merge: any other version wins (also a lower one: an older copy opened), gone ones go, order by index', () => {
+     let have = merge([], { els: [el('b', 1), el('a', 1)], full: true });
+     expect(have.map((e) => e.id)).toEqual(['a', 'b']);
+     have = merge(have, { els: [el('a', 3, { x: 30 })] });
+-    have = merge(have, { els: [el('a', 2, { x: 20 })] });
+     expect(have.find((e) => e.id === 'a')!.x).toBe(30);
++    have = merge(have, { els: [el('a', 2, { x: 20 })] });
++    expect(have.find((e) => e.id === 'a')!.x).toBe(20);
++    // The same version again changes nothing.
++    const same = merge(have, { els: [el('a', 2, { x: 99 })] });
++    expect(same.find((e) => e.id === 'a')!.x).toBe(20);
+     have = merge(have, { els: [el('c', 1, { index: 'a0' })], gone: ['b'] });
+     expect(have.map((e) => e.id)).toEqual(['c', 'a']);
+     // A full scene replaces everything, without the deleted ones.
+@@ -218,6 +231,127 @@ describe('BoardHost and BoardClient', () => {
+     expect(host.watching).toBe(0);
+   });
+ 
++  it('the GM opens an older copy of the board: the pages take its lower versions', async () => {
++    const { host, join } = wire();
++    host.setScene([el('a', 9, { x: 9 })], {});
++    host.flush();
++    const ann = join('ann', 'u1');
++    await drain();
++    host.setScene([el('a', 4, { x: 4 })], {});
++    await drain();
++    expect(ann.els[0].x).toBe(4);
++  });
++
++  it('a web embed and an odd background are not sent; the rest is', async () => {
++    const { host, join } = wire();
++    host.setScene([el('a'), el('w', 1, { type: 'embeddable' }), el('f', 1, { type: 'iframe' })], {}, 'red');
++    host.flush();
++    const ann = join('ann', 'u1');
++    await drain();
++    expect(ann.els.map((e) => e.id)).toEqual(['a']);
++    expect(ann.bg).toBe('red');
++    host.setScene([el('a', 2)], {}, 'url(x)');
++    await drain();
++    expect(ann.els[0].version).toBe(2);
++    expect(ann.bg).toBe('red');
++  });
++
++  it('asking for the whole board again within a few seconds, or while it is still queued, adds nothing', async () => {
++    const { host, join, sent } = wire();
++    host.setScene([el('a')], {});
++    host.flush();
++    join('ann', 'u1');
++    host.subscribe('ann', 'u1');
++    await drain();
++    const n = sent.length;
++    expect(n).toBe(1);
++    host.subscribe('ann', 'u1');
++    await drain();
++    expect(sent.length).toBe(n);
++    await vi.advanceTimersByTimeAsync(ASK_MS);
++    host.subscribe('ann', 'u1');
++    await drain();
++    expect(sent.length).toBe(n + 1);
++  });
++
++  it('pictures the pages do not take (SVG, AVIF, BMP) are not sent', async () => {
++    const { host, join } = wire();
++    const svg: BoardFile = { id: 's1', mimeType: 'image/svg+xml', dataURL: 'data:image/svg+xml;base64,AAAA', created: 1 };
++    host.setScene([el('i', 1, { type: 'image', fileId: 's1' }), el('j', 1, { type: 'image', fileId: 'p1' })], { s1: svg, p1: png('p1') });
++    host.flush();
++    const ann = join('ann', 'u1');
++    await drain();
++    expect([...ann.files.keys()]).toEqual(['p1']);
++  });
++
++  it('a change too large to send: the GM is told, it is not counted as sent, and goes once it is small again', async () => {
++    const { host, join } = wire();
++    host.setScene([el('a')], {});
++    host.flush();
++    const ann = join('ann', 'u1');
++    await drain();
++    let notes = 0;
++    host.onNote = () => notes++;
++    const huge = el('h', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) });
++    host.setScene([el('a'), huge], {});
++    host.flush();
++    await drain();
++    expect(host.tooLarge).toBe(true);
++    expect(notes).toBe(1);
++    expect(ann.els.map((e) => e.id)).toEqual(['a']);
++    // Made smaller: the same element, now small, goes.
++    host.setScene([el('a'), el('h', 2)], {});
++    host.flush();
++    await drain();
++    expect(host.tooLarge).toBe(false);
++    expect(ann.els.map((e) => e.id)).toEqual(['a', 'h']);
++  });
++
++  it('a whole board too large to send: the GM is told, and the page may ask again', async () => {
++    const { host, join } = wire();
++    host.setScene([el('h', 1, { text: 'x'.repeat(PART_CHARS * MAX_BOARD_PARTS) })], {});
++    host.flush();
++    const ann = join('ann', 'u1');
++    await drain();
++    expect(host.tooLarge).toBe(true);
++    expect(ann.whole).toBe(false);
++    expect(host.watching).toBe(0);
++    host.setScene([el('h', 2)], {});
++    host.flush();
++    host.subscribe('ann', 'u1');
++    await drain();
++    expect(ann.whole).toBe(true);
++    expect(host.tooLarge).toBe(false);
++  });
++
++  it('closing the board drops what is still queued', async () => {
++    const { host, join, sent } = wire();
++    host.setScene([el('i', 1, { type: 'image', fileId: 'f1' })], { f1: png('f1', 400_000) });
++    host.flush();
++    join('ann', 'u1');
++    await vi.advanceTimersByTimeAsync(20);
++    const n = sent.length;
++    expect(n).toBeGreaterThan(0);
++    host.reset();
++    await drain();
++    await drain();
++    expect(sent.length).toBe(n);
++  });
++
++  it('waits while the data channel holds too much', async () => {
++    let buffered = HIGH_WATER * 2;
++    const got: BoardPiece[] = [];
++    const host = new BoardHost({ piece: (_u, p) => got.push(p), view: () => undefined, uuidOf: () => 'u1', buffered: () => buffered });
++    host.setScene([el('a')], {});
++    host.flush();
++    host.subscribe('ann', 'u1');
++    await drain();
++    expect(got.length).toBe(0);
++    buffered = 0;
++    await drain();
++    expect(got.length).toBe(1);
++  });
++
+   it('a page ignores changes until it has the whole board, and starts over after reset', () => {
+     const c = new BoardClient();
+     for (const p of cut({ k: 'els', els: [el('a')] }, 'd1')!) c.take(p);
+diff --git a/web/app/src/state/board.ts b/web/app/src/state/board.ts
+index 4c70998..2cf3e89 100644
+--- a/web/app/src/state/board.ts
++++ b/web/app/src/state/board.ts
+@@ -29,6 +29,17 @@ export const MAX_BOARD_PARTS = 640;
+ export const MAX_BOARD_FILE_BYTES = MAX_IMAGE_BYTES;
+ /** A payload whose pieces stop coming for this long is thrown away (ms). */
+ const STALE_MS = 60_000;
++/** A page that asked for the whole board is not served again within this time (ms): asking costs the GM a whole copy. */
++export const ASK_MS = 5000;
++/** While this much is still waiting in a page's data channel, the next piece waits (bytes). */
++export const HIGH_WATER = 1_000_000;
++/**
++ * Without a way to see the data channel's queue, a pause after every piece that keeps the
++ * board to about 2 MB/s (ms per piece).
++ */
++export const PIECE_MS = Math.ceil(PART_CHARS / 2000);
++/** A piece that cannot go for this long (the channel is stuck) gives up the rest of its payload (ms). */
++const STUCK_MS = 30_000;
+ 
+ /**
+  * Element types a viewing page takes. Not "embeddable" or "iframe": those make every
+@@ -38,6 +49,8 @@ const STALE_MS = 60_000;
+ const TYPES = new Set(['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'image', 'frame', 'magicframe', 'selection']);
+ /** Pictures a viewing page takes; no SVG, as in the chat (it can carry scripts). */
+ const FILE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
++/** A picture the others can be sent: of a type they take, and not too large. */
++export const sendableFile = (f: BoardFile) => FILE_TYPES.has(f.mimeType) && fileBytes(f) <= MAX_BOARD_FILE_BYTES;
+ const ID = /^[A-Za-z0-9_-]{1,100}$/;
+ 
+ /** One Excalidraw element, as plain JSON. Only the fields this file reads are named. */
+@@ -102,9 +115,18 @@ export function validView(x: unknown): x is BoardView {
+     && Math.abs(v.x) <= BIG && Math.abs(v.y) <= BIG && v.w > 0 && v.h > 0 && v.w <= BIG && v.h <= BIG;
+ }
+ 
+-const validBg = (v: unknown): v is string => typeof v === 'string' && /^(#[0-9a-fA-F]{3,8}|transparent)$/.test(v);
++/**
++ * A background colour as Excalidraw lets the GM pick or type it: hex, rgb()/hsl() with
++ * numbers, or a colour name ("red", "transparent"). Nothing that could be url() or var().
++ */
++const COLOR = /^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?)\((?:[0-9.,%\s/+-]|deg)*\)|[A-Za-z]+)$/;
++export const validBg = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && COLOR.test(v);
+ 
+-/** A whole payload, checked; null when anything in it is wrong. */
++/**
++ * A whole payload, checked; null when its shape is wrong. Elements that are not taken
++ * (a web embed, a bad ID) are dropped one by one, and a background colour that is not
++ * taken is left out, so one odd thing on the board does not stop everything else.
++ */
+ export function parsePayload(text: string): BoardPayload | null {
+   let d: Record<string, unknown>;
+   try {
+@@ -114,21 +136,27 @@ export function parsePayload(text: string): BoardPayload | null {
+   }
+   if (!d || typeof d !== 'object') return null;
+   if (d.k === 'file') return validBoardFile(d.file) ? { k: 'file', file: { id: d.file.id, mimeType: d.file.mimeType, dataURL: d.file.dataURL, created: d.file.created } } : null;
+-  if (d.k !== 'els' || !Array.isArray(d.els) || !d.els.every(validEl)) return null;
+-  if (d.gone !== undefined && (!Array.isArray(d.gone) || !d.gone.every((g) => typeof g === 'string' && ID.test(g)))) return null;
+-  if (d.bg !== undefined && !validBg(d.bg)) return null;
++  if (d.k !== 'els' || !Array.isArray(d.els)) return null;
++  if (d.gone !== undefined && !Array.isArray(d.gone)) return null;
++  const gone = Array.isArray(d.gone) ? d.gone.filter((g): g is string => typeof g === 'string' && ID.test(g)) : [];
+   return {
+     k: 'els',
+-    els: d.els as BoardEl[],
++    els: d.els.filter(validEl),
+     ...(d.full === true ? { full: true as const } : {}),
+-    ...(Array.isArray(d.gone) && d.gone.length ? { gone: d.gone as string[] } : {}),
++    ...(gone.length ? { gone } : {}),
+     ...(validBg(d.bg) ? { bg: d.bg } : {}),
+   };
+ }
+ 
+ /** Cuts a payload into pieces; null when it is too large to send at all. */
+ export function cut(payload: BoardPayload, id: string): BoardPiece[] | null {
+-  const text = JSON.stringify(payload);
++  return cutText(JSON.stringify(payload), id);
++}
++
++/** True when a payload's text is too large to send at all. */
++const tooLarge = (text: string) => Math.ceil(text.length / PART_CHARS) > MAX_BOARD_PARTS;
++
++function cutText(text: string, id: string): BoardPiece[] | null {
+   const n = Math.max(1, Math.ceil(text.length / PART_CHARS));
+   if (n > MAX_BOARD_PARTS) return null;
+   const out: BoardPiece[] = [];
+@@ -193,16 +221,17 @@ function ordered(els: BoardEl[]): BoardEl[] {
+ }
+ 
+ /**
+- * A viewing page's scene after a payload: newer versions win (an older or equal version
+- * that arrives late changes nothing), gone IDs are dropped, and a full scene replaces
+- * everything.
++ * A viewing page's scene after a payload: any version other than the one held wins, also
++ * a lower one (the GM opened an older copy of the board, whose versions start lower).
++ * Payloads come from the GM's page alone, in the order it made them, so the last one is
++ * the GM's. Gone IDs are dropped, and a full scene replaces everything.
+  */
+ export function merge(have: readonly BoardEl[], p: { els: BoardEl[]; full?: true; gone?: string[] }): BoardEl[] {
+   if (p.full) return ordered(p.els.filter((e) => !e.isDeleted));
+   const byId = new Map(have.map((e) => [e.id, e]));
+   for (const e of p.els) {
+     const old = byId.get(e.id);
+-    if (!old || e.version > old.version) byId.set(e.id, e);
++    if (!old || e.version !== old.version) byId.set(e.id, e);
+   }
+   for (const id of p.gone ?? []) byId.delete(id);
+   return ordered([...byId.values()]);
+@@ -263,8 +292,16 @@ export interface HostIo {
+   view(uuid: string, v: BoardView): void;
+   /** The connection a page is on now; undefined when it left. */
+   uuidOf(id: string): string | undefined;
++  /**
++   * How much is still waiting in the data channel to this connection (bytes); undefined
++   * when that cannot be seen. Pieces wait while it is high, so a big board does not pile
++   * up in the browser while the voices wait behind it.
++   */
++  buffered?(uuid: string): number | undefined;
+ }
+ 
++const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
++
+ /**
+  * The GM's page: holds the board as the GM's Excalidraw last reported it, and keeps every
+  * page that asked for it up to date. Excalidraw itself lives in the board component; this
+@@ -275,26 +312,42 @@ export class BoardHost {
+   files = new Map<string, BoardFile>();
+   bg: string | undefined;
+   view: BoardView | null = null;
++  /** The board, or one change of it, was too large to send: the GM's board says so. */
++  tooLarge = false;
++  /** Called when `tooLarge` changes. */
++  onNote: () => void = () => undefined;
++  /** What was too large: the last change, or the whole board for a page that asked. */
++  private readonly big = { change: false, board: false };
+   /** Element versions as last sent to everyone. */
+   private readonly sent = new Map<string, number>();
+   private sentBg: string | undefined;
+   private sentView: BoardView | null = null;
+   /** Pages that asked for the board, by stream ID: their connection and the pictures they have. */
+   private readonly subs = new Map<string, { uuid: string; files: Set<string> }>();
++  /** When each connection was last given the whole board (ASK_MS). */
++  private readonly served = new Map<string, number>();
++  /** Connections whose whole board is still waiting in the queue: asking again adds nothing. */
++  private readonly fullWaiting = new Set<string>();
+   private sendTimer: ReturnType<typeof setTimeout> | null = null;
+   private viewTimer: ReturnType<typeof setTimeout> | null = null;
+   /** One queue for everything sent, so a page gets payloads in the order they were made. */
+   private queue: Promise<void> = Promise.resolve();
++  /** Goes up when the board closes; whatever is still queued from before is dropped. */
++  private gen = 0;
+   private seq = 0;
+   private readonly tag = Math.random().toString(36).slice(2, 6);
+ 
+   constructor(private readonly io: HostIo) {}
+ 
+-  /** The GM's Excalidraw changed. Sent SEND_MS after the last change. */
++  /**
++   * The GM's Excalidraw changed. Sent SEND_MS after the last change. Elements the others
++   * do not take (web embeds) and a background they do not take are not sent; the GM's
++   * board says so (Board.tsx).
++   */
+   setScene(els: readonly BoardEl[], files: Record<string, BoardFile>, bg?: string): void {
+-    this.els = [...els];
++    this.els = els.filter(validEl);
+     for (const f of Object.values(files)) if (!this.files.has(f.id)) this.files.set(f.id, f);
+-    this.bg = bg;
++    if (bg === undefined || validBg(bg)) this.bg = bg;
+     if (this.sendTimer) clearTimeout(this.sendTimer);
+     this.sendTimer = setTimeout(() => this.flush(), SEND_MS);
+   }
+@@ -307,30 +360,50 @@ export class BoardHost {
+     this.viewTimer = setTimeout(() => this.flushView(), VIEW_MS);
+   }
+ 
+-  /** A page asks for the whole board (it opened it, or reloaded). */
+-  subscribe(id: string, uuid: string): void {
++  /**
++   * A page asks for the whole board (it opened it, or reloaded). Not again within ASK_MS
++   * on the same connection, nor while its last copy is still waiting to go: every copy
++   * is the whole board and all its pictures.
++   */
++  subscribe(id: string, uuid: string, now = Date.now()): void {
++    const last = this.served.get(uuid);
++    if ((last !== undefined && now - last < ASK_MS) || this.fullWaiting.has(uuid)) return;
++    this.served.set(uuid, now);
+     const sub = { uuid, files: new Set<string>() };
+     this.subs.set(id, sub);
+     const live = this.els.filter((e) => !e.isDeleted);
+-    this.enqueue(uuid, { k: 'els', els: live, full: true, ...(this.bg ? { bg: this.bg } : {}) });
++    const payload: BoardPayload = { k: 'els', els: live, full: true, ...(this.bg ? { bg: this.bg } : {}) };
++    this.fullWaiting.add(uuid);
++    this.enqueue(uuid, () => JSON.stringify(payload), {
++      still: () => this.subs.get(id) === sub,
++      done: () => this.fullWaiting.delete(uuid),
++      // Not marked as sent: the page asks again, and gets it once the GM made the board smaller.
++      tooLarge: () => {
++        if (this.subs.get(id) === sub) this.subs.delete(id);
++        this.served.delete(uuid);
++      },
++    });
+     this.sendFiles(id, sub, live);
+-    if (this.view) {
+-      const v = this.view;
+-      this.queue = this.queue.then(() => this.io.view(uuid, v));
+-    }
++    if (this.view) this.queueView(uuid, this.view);
+   }
+ 
+-  /** The board was closed: forget who watched it and what was sent. */
++  /** The board was closed: forget who watched it and what was sent, and drop what is still queued. */
+   reset(): void {
+     if (this.sendTimer) clearTimeout(this.sendTimer);
+     if (this.viewTimer) clearTimeout(this.viewTimer);
+     this.sendTimer = this.viewTimer = null;
++    this.gen++;
++    this.queue = Promise.resolve();
+     this.subs.clear();
++    this.served.clear();
++    this.fullWaiting.clear();
+     this.sent.clear();
+     this.els = [];
+     this.files.clear();
+     this.bg = this.sentBg = undefined;
+     this.view = this.sentView = null;
++    this.setTooLarge('change', false);
++    this.setTooLarge('board', false);
+   }
+ 
+   /** How many pages watch the board now (tests, and the GM's note). */
+@@ -343,12 +416,22 @@ export class BoardHost {
+     this.prune();
+     const { changed, gone } = diff(this.sent, this.els);
+     const bgChanged = this.bg !== this.sentBg;
+-    for (const e of this.els) this.sent.set(e.id, e.version);
+-    for (const id of gone) this.sent.delete(id);
+-    this.sentBg = this.bg;
+     if (changed.length || gone.length || bgChanged) {
+-      const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), ...(this.bg ? { bg: this.bg } : {}) };
+-      for (const sub of this.subs.values()) this.enqueue(sub.uuid, payload);
++      // Made into text once for every page, now, so that it can be checked before it is
++      // counted as sent: a change too large to send is tried again with the next one.
++      let ok = true;
++      if (this.subs.size) {
++        const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), ...(this.bg ? { bg: this.bg } : {}) };
++        const text = JSON.stringify(payload);
++        ok = !tooLarge(text);
++        if (ok) for (const [id, sub] of this.subs) this.enqueue(sub.uuid, text, { still: () => this.subs.get(id) === sub });
++        this.setTooLarge('change', !ok);
++      }
++      if (ok) {
++        for (const e of this.els) this.sent.set(e.id, e.version);
++        for (const id of gone) this.sent.delete(id);
++        this.sentBg = this.bg;
++      }
+     }
+     const live = this.els.filter((e) => !e.isDeleted);
+     for (const [id, sub] of this.subs) this.sendFiles(id, sub, live);
+@@ -360,15 +443,30 @@ export class BoardHost {
+     if (!v || (this.sentView && !viewChanged(this.sentView, v))) return;
+     this.sentView = v;
+     this.prune();
+-    for (const sub of this.subs.values()) {
+-      const uuid = sub.uuid;
+-      this.queue = this.queue.then(() => this.io.view(uuid, v));
+-    }
++    for (const sub of this.subs.values()) this.queueView(sub.uuid, v);
++  }
++
++  private queueView(uuid: string, v: BoardView): void {
++    const gen = this.gen;
++    this.queue = this.queue.then(() => { if (gen === this.gen) this.io.view(uuid, v); });
++  }
++
++  private setTooLarge(what: keyof BoardHost['big'], on: boolean): void {
++    this.big[what] = on;
++    const now = this.big.change || this.big.board;
++    if (this.tooLarge === now) return;
++    this.tooLarge = now;
++    this.onNote();
+   }
+ 
+   /** Pages that left, or came back on another connection (they ask again), are dropped. */
+   private prune(): void {
+-    for (const [id, sub] of this.subs) if (this.io.uuidOf(id) !== sub.uuid) this.subs.delete(id);
++    for (const [id, sub] of this.subs) {
++      if (this.io.uuidOf(id) !== sub.uuid) {
++        this.subs.delete(id);
++        this.served.delete(sub.uuid);
++      }
++    }
+   }
+ 
+   private sendFiles(id: string, sub: { uuid: string; files: Set<string> }, live: readonly BoardEl[]): void {
+@@ -376,27 +474,57 @@ export class BoardHost {
+       if (sub.files.has(fid)) continue;
+       const f = this.files.get(fid);
+       if (!f) continue; // Excalidraw has not given it to us yet; the next change brings it
+-      // Too large to send: the GM's board says so (Board.tsx).
+-      if (fileBytes(f) > MAX_BOARD_FILE_BYTES) continue;
++      // Too large, or a kind the others do not take (SVG...): the GM's board says so (Board.tsx).
++      if (!sendableFile(f)) continue;
+       sub.files.add(fid);
+-      this.enqueue(sub.uuid, { k: 'file', file: f }, () => this.subs.get(id) === sub);
++      this.enqueue(sub.uuid, () => JSON.stringify({ k: 'file', file: f } satisfies BoardPayload), { still: () => this.subs.get(id) === sub });
+     }
+   }
+ 
+-  private enqueue(uuid: string, payload: BoardPayload, still: () => boolean = () => true): void {
+-    const pieces = cut(payload, `${this.tag}${(this.seq++).toString(36)}`);
+-    if (!pieces) {
+-      console.warn('The board is too large to send');
+-      return;
+-    }
++  /**
++   * Queues one payload for one connection. The text is made (for a whole board) and cut
++   * only when its turn comes, so a queue holds plain references, not copies.
++   */
++  private enqueue(uuid: string, text: string | (() => string), o: { still: () => boolean; done?: () => void; tooLarge?: () => void }): void {
++    const gen = this.gen;
++    const id = `${this.tag}${(this.seq++).toString(36)}`;
++    const go = () => gen === this.gen && o.still();
+     this.queue = this.queue.then(async () => {
+-      for (const p of pieces) {
+-        if (!still()) return;
+-        this.io.piece(uuid, p);
+-        // A breath every few pieces, so a big picture does not push the voices aside.
+-        if (p.i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
++      try {
++        if (!go()) return;
++        const pieces = cutText(typeof text === 'string' ? text : text(), id);
++        if (!pieces) {
++          o.tooLarge?.();
++          return this.setTooLarge('board', true);
++        }
++        for (const p of pieces) {
++          if (!(await this.room(uuid, go))) return;
++          this.io.piece(uuid, p);
++        }
++        if (o.tooLarge) this.setTooLarge('board', false);
++      } finally {
++        if (gen === this.gen) o.done?.();
+       }
+-    });
++    }).catch((e) => console.warn('The board could not be sent', e));
++  }
++
++  /**
++   * Waits until a piece may go to this connection: while its data channel holds more
++   * than HIGH_WATER, or, when that cannot be seen, for PIECE_MS. False when the payload
++   * should be given up (the board closed, the page left, the channel is stuck).
++   */
++  private async room(uuid: string, go: () => boolean): Promise<boolean> {
++    const first = this.io.buffered?.(uuid);
++    if (first === undefined) {
++      await sleep(PIECE_MS);
++      return go();
++    }
++    const start = Date.now();
++    for (let b: number | undefined = first; b !== undefined && b > HIGH_WATER; b = this.io.buffered?.(uuid)) {
++      if (!go() || Date.now() - start > STUCK_MS) return false;
++      await sleep(20);
++    }
++    return go();
+   }
+ }
+ 
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index 388cd4e..f63f273 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -1090,6 +1090,24 @@ describe('the board (N10)', () => {
+     expect(ids(t.a)).toEqual(['r1', 'r9']);
+   });
+ 
++  it('the board shown again on the same page (a change of layout) keeps what came, without asking again', async () => {
++    const t = await table();
++    await t.gm.openBoard();
++    t.gm.boardHost.setScene([el('r1')] as never, {});
++    t.gm.boardHost.flush();
++    t.a.wantBoard(true);
++    await wait();
++    expect(ids(t.a)).toEqual(['r1']);
++    const asked = vi.spyOn(t.gm.boardHost, 'subscribe');
++    t.a.wantBoard(false);
++    t.a.wantBoard(true);
++    tick(t.a);
++    await wait();
++    expect(asked).not.toHaveBeenCalled();
++    expect(ids(t.a)).toEqual(['r1']);
++    expect(t.gm.boardHost.watching).toBe(1);
++  });
++
+   it('board pieces from anyone but the GM page that let this page in are ignored', async () => {
+     const t = await table();
+     await t.gm.openBoard();
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index b5659c5..3cc223d 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -51,6 +51,8 @@ export interface GmSide {
+   saveBoard?(text: string): Promise<void>;
+   /** The saved board, or null when there is none. */
+   loadBoard?(): Promise<string | null>;
++  /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
++  setAsideBoard?(text: string): Promise<string>;
+ }
+ 
+ /**
+@@ -277,6 +279,8 @@ export class Session {
+     piece: (uuid, p) => this.room.send(make<BoardMsg>(this.opts.id, { t: 'board', ...p }), uuid),
+     view: (uuid, v) => this.room.send(make<BoardViewMsg>(this.opts.id, { t: 'bview', ...v }), uuid),
+     uuidOf: (id) => (this.roster.has(id) ? this.room.peers.get(id)?.uuid ?? undefined : undefined),
++    // Optional: the tests' room has no data channels to look at.
++    buffered: (uuid) => this.room.buffered?.(uuid),
+   });
+   /** Other pages: the board as it came from the GM's page. */
+   readonly boardClient = new BoardClient();
+@@ -319,6 +323,11 @@ export class Session {
+     return this.opts.gm?.loadBoard?.() ?? Promise.resolve(null);
+   }
+ 
++  /** GM: copy a saved board that could not be read aside; resolves with the copy's file name. */
++  setAsideBoardFile(text: string): Promise<string> {
++    return this.opts.gm?.setAsideBoard?.(text) ?? Promise.reject(new Error('no folder to keep it in'));
++  }
++
+   /** GM: keep the board with the game (whatever the log switch says: the board is game content, not the session log). */
+   saveBoardFile(text: string): Promise<void> {
+     return this.opts.gm?.saveBoard?.(text) ?? Promise.resolve();
+@@ -336,10 +345,12 @@ export class Session {
+ 
+   private askBoard(): void {
+     if (this.opts.gm || !this.opts.gmId) return;
+-    if (!this.boardOn || this.boardWanted === 0 || this.phase !== 'in') {
++    if (!this.boardOn || this.phase !== 'in') {
+       this.boardAsked = null;
+       return;
+     }
++    // No board shown for a moment (the layout changed): what came stays, and is not asked again.
++    if (this.boardWanted === 0) return;
+     const uuid = this.rosterUuid;
+     if (!uuid || this.room.peers.get(this.opts.gmId)?.uuid !== uuid) return;
+     // Asked already on this connection: again only when the whole scene has not come within 15 s.
+diff --git a/web/app/src/state/store.ts b/web/app/src/state/store.ts
+index 00bc0dd..ab533fd 100644
+--- a/web/app/src/state/store.ts
++++ b/web/app/src/state/store.ts
+@@ -321,6 +321,23 @@ export class Store {
+     });
+   }
+ 
++  /**
++   * A saved board that could not be read is copied aside before anything else is done,
++   * as board.unreadable-<time>.excalidraw next to it, so nothing the GM drew is lost.
++   * Returns the name of the copy.
++   */
++  async setAsideBoard(gameId: string, text: string): Promise<string> {
++    if (this.readOnly) throw new Error('the folder is read-only');
++    const name = `board.unreadable-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.excalidraw`;
++    await this.inTurn(async () => {
++      const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
++      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
++      await w.write(text);
++      await w.close();
++    });
++    return name;
++  }
++
+   /** The game's board as text, or null when it has none. */
+   async loadBoard(gameId: string): Promise<string | null> {
+     // In turn with the writes, so a board closed and opened again at once reads what was just saved.
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 91e73a1..9d1687b 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -307,7 +307,7 @@ body.resizing { cursor: col-resize; user-select: none; }
+ .faces > .board.tile { display: block; }
+ .stage-inner.placed > .board { position: absolute; }
+ .stage-inner.placed.moving > .board { transition: left .25s, top .25s, width .25s, height .25s; }
+-.board-in { position: absolute; inset: 0; }
++.board-home, .board-in { position: absolute; inset: 0; }
+ .board-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+ .board-wait.bad, .board-note.bad { color: var(--bad); }
+ .board-note { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 4; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; font-size: .9em; pointer-events: none; }
+diff --git a/web/app/src/ui/Board.tsx b/web/app/src/ui/Board.tsx
+index b3cfbd3..d02fb3c 100644
+--- a/web/app/src/ui/Board.tsx
++++ b/web/app/src/ui/Board.tsx
+@@ -12,7 +12,7 @@ import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMen
+ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+ import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+ import '@excalidraw/excalidraw/index.css';
+-import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
++import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+ import type { Session } from '../state/session';
+ 
+ // Excalidraw's fonts come from this site (copied next to the build by vite.config.ts), not
+@@ -35,6 +35,11 @@ function usePageTheme(): 'dark' | 'light' {
+ 
+ const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
+ 
++/** What decides whether the board needs saving: the elements, the pictures, and the background. */
++const saveKey = (els: readonly OrderedExcalidrawElement[], files: BinaryFiles, bg: string) => `${getSceneVersion(els)}:${Object.keys(files).length}:${bg}`;
++
++const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
++
+ /** For tests and for a look in the page's inspector: how many elements are shown, and at what zoom. */
+ function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] | null, app: AppState | null) {
+   if (!box) return;
+@@ -53,9 +58,16 @@ function GmBoard({ session }: { session: Session }) {
+   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
+   const ready = useRef(false);
+   const seen = useRef({ version: -1, files: 0, bg: '' });
+-  const saved = useRef(-1);
++  const saved = useRef('');
++  /**
++   * The saved board could not be read: this board is never saved, or the empty board would
++   * be written over the GM's drawing a second later.
++   */
++  const noSave = useRef(false);
+   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+-  const [tooBig, setTooBig] = useState(0);
++  /** What the others do not get: pictures too large, pictures of a kind they do not take, web embeds. */
++  const [held, setHeld] = useState({ big: 0, kind: 0, embeds: 0 });
++  const [tooLarge, setTooLarge] = useState(session.boardHost.tooLarge);
+   const [problem, setProblem] = useState<string>();
+   const box = useRef<HTMLDivElement>(null);
+ 
+@@ -66,8 +78,8 @@ function GmBoard({ session }: { session: Session }) {
+     if (saveTimer.current) clearTimeout(saveTimer.current);
+     saveTimer.current = null;
+     const l = last.current;
+-    if (!l || !ready.current) return;
+-    const version = getSceneVersion(l.els) + Object.keys(l.files).length;
++    if (!l || !ready.current || noSave.current) return;
++    const version = saveKey(l.els, l.files, l.app.viewBackgroundColor);
+     if (version === saved.current) return;
+     saved.current = version;
+     const text = serializeAsJSON(l.els, l.app, l.files, 'local');
+@@ -76,20 +88,34 @@ function GmBoard({ session }: { session: Session }) {
+ 
+   // Load the board saved with the game, then let changes through.
+   const start = async (a: ExcalidrawImperativeAPI) => {
++    let text: string | null = null;
+     try {
+-      const text = await session.loadBoardFile();
++      text = await session.loadBoardFile();
+       if (text) {
+         const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
+         if (data.files) a.addFiles(Object.values(data.files));
+         a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
+         a.history.clear();
+         a.scrollToContent();
+-        saved.current = getSceneVersion(a.getSceneElementsIncludingDeleted()) + Object.keys(a.getFiles()).length;
++        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState.viewBackgroundColor);
+       } else {
+-        saved.current = 0;
++        // No board yet: an untouched empty one is not written.
++        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState().viewBackgroundColor);
+       }
+     } catch (e) {
+-      setProblem(`The saved board could not be read: ${(e as Error)?.message || e}`);
++      // Never saved over: first a copy of the file that could not be read, then the GM is told.
++      noSave.current = true;
++      const why = (e as Error)?.message || String(e);
++      if (text) {
++        try {
++          const name = await session.setAsideBoardFile(text);
++          setProblem(`The saved board could not be read; it was kept as ${name}. Changes are not saved until board.excalidraw is fixed or moved out of the game's folder.`);
++        } catch (e2) {
++          setProblem(`The saved board could not be read (${why}), nor copied aside (${(e2 as Error)?.message || e2}). It is left as it is; changes are not saved until it is fixed or moved out of the game's folder.`);
++        }
++      } else {
++        setProblem(`The saved board could not be read (${why}). Changes are not saved, so that it is not written over.`);
++      }
+     }
+     ready.current = true;
+     report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
+@@ -110,8 +136,17 @@ function GmBoard({ session }: { session: Session }) {
+     session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor);
+     const used = fileIdsOf(els as unknown as BoardEl[]);
+     let big = 0;
+-    for (const id of used) if (files[id] && fileBytes(files[id] as unknown as BoardFile) > MAX_BOARD_FILE_BYTES) big++;
+-    setTooBig(big);
++    let kind = 0;
++    for (const id of used) {
++      const f = files[id] as unknown as BoardFile | undefined;
++      if (!f || sendableFile(f)) continue;
++      if (fileBytes(f) > MAX_BOARD_FILE_BYTES) big++;
++      else kind++;
++    }
++    // Web embeds would make every page load a site somebody chose; BoardHost leaves them out.
++    // (Excalidraw has no option to take the tool away, only the picture tool.)
++    const embeds = els.filter((e) => !e.isDeleted && !validEl(e)).length;
++    setHeld((h) => (h.big === big && h.kind === kind && h.embeds === embeds ? h : { big, kind, embeds }));
+     if (saveTimer.current) clearTimeout(saveTimer.current);
+     saveTimer.current = setTimeout(save, SAVE_MS);
+   };
+@@ -120,6 +155,21 @@ function GmBoard({ session }: { session: Session }) {
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   useEffect(() => () => { if (saveTimer.current) save(); }, []);
+ 
++  useEffect(() => {
++    const host = session.boardHost;
++    host.onNote = () => setTooLarge(host.tooLarge);
++    setTooLarge(host.tooLarge);
++    return () => { host.onNote = () => undefined; };
++  }, [session]);
++
++  const notes = [
++    problem,
++    tooLarge && 'The board is too large to send: the others do not see the latest changes. Remove some of it (large pictures first).',
++    held.big > 0 && `${plural(held.big, 'A picture', 'pictures')} on the board ${held.big === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${held.big === 1 ? 'it' : 'them'}.`,
++    held.kind > 0 && `${plural(held.kind, 'A picture', 'pictures')} on the board ${held.kind === 1 ? 'is' : 'are'} not PNG, JPEG, WebP or GIF: the others do not see ${held.kind === 1 ? 'it' : 'them'}.`,
++    held.embeds > 0 && `${plural(held.embeds, 'A web embed', 'web embeds')} on the board ${held.embeds === 1 ? 'is' : 'are'} not shown to the others.`,
++  ].filter((n): n is string => !!n);
++
+   return (
+     <div className="board-in" data-board="gm" ref={box}>
+       <Excalidraw
+@@ -143,9 +193,9 @@ function GmBoard({ session }: { session: Session }) {
+           <MainMenu.DefaultItems.Help />
+         </MainMenu>
+       </Excalidraw>
+-      {(tooBig > 0 || problem) && (
++      {notes.length > 0 && (
+         <div className="board-note bad" data-board-note>
+-          {problem ?? `${tooBig === 1 ? 'A picture' : `${tooBig} pictures`} on the board ${tooBig === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${tooBig === 1 ? 'it' : 'them'}.`}
++          {notes.map((n) => <div key={n}>{n}</div>)}
+         </div>
+       )}
+     </div>
+diff --git a/web/app/src/ui/GmApp.tsx b/web/app/src/ui/GmApp.tsx
+index 61e80f9..cd0a30e 100644
+--- a/web/app/src/ui/GmApp.tsx
++++ b/web/app/src/ui/GmApp.tsx
+@@ -116,6 +116,10 @@ export function GmApp() {
+       await store.saveBoard(live.gameId, text);
+     },
+     loadBoard: async () => (live && store ? store.loadBoard(live.gameId) : null),
++    setAsideBoard: async (text) => {
++      if (!live || !store) throw new Error('no folder');
++      return store.setAsideBoard(live.gameId, text);
++    },
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }), [live?.gameId, store]);
+ 
+diff --git a/web/app/src/ui/Stage.tsx b/web/app/src/ui/Stage.tsx
+index f6492c5..7081da0 100644
+--- a/web/app/src/ui/Stage.tsx
++++ b/web/app/src/ui/Stage.tsx
+@@ -1,7 +1,8 @@
+ // The middle of the table: the faces, and the shared screen when there is one.
+ // Sizes come from layout.ts, fed with the free space measured here.
+ 
+-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
++import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
++import { createPortal } from 'react-dom';
+ import { canPickSpeakers } from '../rtc/media';
+ import { FILL, place, plan, type LayoutPref } from './layout';
+ 
+@@ -54,12 +55,27 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+     setMoving(true);
+   }, [measured, moving]);
+ 
++  // The board is drawn into one element of its own that stays in the same place in React's
++  // tree whatever the layout (a portal, the last child of <main> below); only that element
++  // moves into the board's place on the page. Otherwise a change of layout would make a new
++  // Excalidraw: the GM would lose undo and the board would load from disk again, and every
++  // other page would ask the GM for the whole board again.
++  const [boardHome] = useState(() => {
++    const d = document.createElement('div');
++    d.className = 'board-home';
++    return d;
++  });
++  const holdBoard = useCallback((el: HTMLDivElement | null) => {
++    if (el && boardHome.parentNode !== el) el.appendChild(boardHome);
++  }, [boardHome]);
++  const boardHere = !share && board ? createPortal(board, boardHome) : null;
++
+   const shown = !!share || !!board;
+   const p = plan(layout, shown, tiles.length, size.w, size.h, share ? aspect : board ? FILL : 16 / 9);
+-  /** The middle: the shared screen, or the board. */
++  /** The middle: the shared screen, or the place of the board. */
+   const middle = (style?: CSSProperties, tile?: boolean) => share
+     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
+-    : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style}>{board}</div>;
++    : <div className={'board' + (tile ? ' tile' : '')} data-board-view={tile ? 'tile' : 'big'} style={style} ref={holdBoard} />;
+ 
+   if (layout === 'speaker') {
+     // Every tile is placed by hand in one parent, so a tile that moves between the strip and
+@@ -80,6 +96,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+           })}
+         </section>
+         {hint}
++        {boardHere}
+       </main>
+     );
+   }
+@@ -103,6 +120,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles,
+         </div>
+       </section>
+       {hint}
++      {boardHere}
+     </main>
+   );
+ }
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index 3cd00bb..1751de9 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -691,6 +691,19 @@ try {
+     await until('Bob still follows', () => follows(bob, bobR), 5000);
+     await click(ann, '[data-act=board-follow]');
+     await until('Ann follows again', async () => (await follows(ann, annR)) && (await board(ann)).following === '1', 5000);
++    // A change of layout moves the board, it does not make a new one: the GM keeps undo and
++    // nothing is loaded again (the same element, marked before, is still there).
++    for (const p of [gm, ann]) {
++      await p.evaluate(() => { document.querySelector('[data-board]').kept = true; });
++      await openSettings(p);
++      await click(p, '[data-layout-pick=grid]');
++      await until('the board as a tile', () => has(p, '[data-board-view=tile] [data-board]'), 5000);
++      await click(p, '[data-layout-pick=auto]');
++      await until('the board big again', () => has(p, '[data-board-view=big] [data-board]'), 5000);
++      if (!(await p.evaluate(() => document.querySelector('[data-board]').kept))) throw new Error('the board was made again after a change of layout');
++      await click(p, '[data-act=settings-toggle]');
++    }
++    if ((await board(ann)).els !== before + 1) throw new Error('Ann lost the board after a change of layout');
+     // The recording page ("everything players see") shows it too.
+     if (rec) await until('the recording page shows the board', async () => (await board(rec))?.els === before + 1, 20000);
+     // Kept: a player's reload, the file in the game folder, and the GM's own reload.
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 4c2a6b4..957838b 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -306,7 +306,7 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N7 as built.** *Light theme redone* (`styles.css`): neutral greys (page `#eceef2`, panels `#f7f8fa`, raised `#ffffff`, tiles `#d4d8df`), darker text (`#14161b`, dim `#454a54`, faint `#5f6570`: all at least 4.5:1 on the page, panels and raised surfaces, unit-tested), a blue accent `#1d5fcc` with white words on it, and slightly stronger warning and error colours. *A discrepancy for the GM:* the plan says "a blue accent as in the dark theme", but the dark theme's accent is amber (`#e0a64a`); its only blue is the speaking outline (`#4c8dff`). I made the light accent blue (a darker shade of that outline, so it reads as words on white) and left the dark theme as it is; if the GM wants dark blue too, it is one line (`--accent` in `:root` and `BASES.dark.accent`). The private-message background now follows the accent (`color-mix`) instead of a fixed amber. *Custom for everyone:* Game settings "For everyone" gains "Custom" with Base (Dark / Light), Accent and Background tint (colour pickers; a drag is shown in the picker at once and saved 0.4 s after it pauses, so the game file is not written at every step). Starting colours: dark `#6aa3ff` on tint `#2d4a70`, light `#1d5fcc` on `#b4c6e0`. Stored as `theme` (the base) plus `themeCustom: { accent, tint }`; `normalize` drops a `themeCustom` that is not two `#rrggbb`. In the roster the base goes as the plain `theme` and the colours as optional `custom: { accent, tint }`, which `parse()` keeps only with a base and with both colours exactly `#` + six hex digits (rebuilt, so no other field rides along; unit-tested with near misses). An older page ignores `custom` and still shows the base: **no PROTOCOL bump**. *Readable whatever is picked* (`src/ui/colors.ts`): text colours always come from the base. The tint is mixed into the surfaces (page 30 %, panels 24 %, raised 16 %, tiles 30 %, hover 26 %, lines 34 %) at the highest strength, found by halving, at which text and dim text keep at least 4.5:1 on every surface with words and faint text 3:1 on the page and panels (faint was already below 4.5:1 in the dark theme, so 4.5 there would forbid any tint). The accent is kept as picked when it reads at 4.5:1 on the page, panels and raised surfaces, else moved towards the base's text colour just far enough; words on accent buttons are black or white, whichever reads better. Unit test: both bases, 110 tints, 14 accents (white, black, primaries, greys): every pair keeps 4.5:1. *Own accent:* Settings → Appearance "Accent colour" (colour picker and "Default"), `prefs.accent`, a device setting checked the same way against the base; while the GM sets any theme for everyone it is overridden (picker greyed out). The note in Settings says "The GM set a custom dark theme for everyone". The results are inline CSS variables on `<html>`; `data-theme-custom` says `custom` or `accent` (tests use it). *What this means in practice:* a light accent on the light base (yellow, say) is darkened to olive, and a strong tint is held back to a faint one; the picker still shows the GM's own pick. **Not done:** no preview in Game settings before the change goes to the table (the change itself is the preview); the recording link keeps its plain dark look. **For the GM to judge by eye:** the new light theme, the starting colours of Custom, and whether held-back tints are still visible enough. Browser check added to `test/share.mjs` (Ann's own accent; the GM's Custom on a light base with a black tint and a yellow accent reaches every page, with text and dim text at 4.5:1 or more and Ann's picker greyed out; back to her own accent, then Default); unit tests in `colors.test.ts`, `protocol.test.ts`, `session.test.ts`, `game.test.ts`. *Fixes from review:* the accent is now checked at 4.5:1 also on tiles, hover and the warning and error banner backgrounds (it is used there for quiet buttons and the spectator note), and faint text at 3:1 on every surface with words, also for custom tints and own accents (unit-tested over the same picks). To pass, the plain themes changed slightly: the dark faint text `#6f737c` became `#80848d` (2.7:1 on hover before; a little lighter than needed so the default Custom tint still goes in fully), and the light accent `#1d5fcc` became `#1955bb` (4.1:1 on tiles before; also the light starting accent of Custom); an own accent such as `#4c8dff` on dark is now lightened a little, as it reads only 4.0:1 on hover. The colour pickers' delayed save now works on the latest game (it no longer undoes a save made in the 0.4 s), a pick still waiting is saved when Game settings closes or another game is opened, and the picker is not reset by a save landing mid-drag (tried headless on the GM page). For the GM to judge by eye: the slightly lighter dark faint text and the slightly darker light accent.
+ 
+-**N10 as built.** *The menu:* the GM's share button is now "Show… ▾" / "Board ▾" / "Sharing screen ▾" (`data-act=show-menu`, `data-showing=nothing|board|screen`) and opens a small menu (`data-menu=show`): ✏️ Board (`board-open`), 🖥 Share screen / Stop sharing the screen (`share`, kept), ∅ Nothing (`show-nothing`), with the line "One at a time. Players see it and cannot draw." Opening the board stops a share; starting a share closes the board (in the same roster). The roster says `board: true` (never with `screen`; `parse()` drops it if both come). *Excalidraw* (`@excalidraw/excalidraw` 0.18.1, MIT) lives in `src/ui/Board.tsx`, loaded lazily through `BoardSlot.tsx` (`React.lazy`, a "Loading the board…" line, and "The board could not be loaded. Reload the page…" if the chunk fails), its CSS imported in that chunk. The board takes the shared screen's place in `Stage` and fills the space the faces leave (`FILL` in `layout.ts`; Auto now picks the strip by area, the same as by width for a fixed aspect). Layouts, "Speaker big" (as Auto) and the recording link ("everything players see" and "shared screen only" show the board, Excalidraw's own controls hidden, always following) work as with a share. *Sync* (`src/state/board.ts`, pure, unit-tested): pages that show the board send `bget`; the GM's page (`BoardHost`) answers with the whole scene, then sends only elements whose `version` changed since the last send, plus the IDs of elements gone from the scene (Excalidraw's "Open" replaces everything) and the background colour, 150 ms after the GM's last change; pictures (Excalidraw files) go once per file and page, at most 3.2 MB each. Everything travels as JSON text cut into `board` pieces of `PART_CHARS` (at most 640 pieces, about 10 MB), through one queue so a page gets payloads in order; a page (`BoardClient`) puts them together, checks every element (known type, ID, integer version; no `embeddable`/`iframe`, which would make every viewer load a web page somebody chose) and picture (PNG/JPEG/WebP/GIF data URL, no SVG, as in the chat), lets newer versions win, and hands them to Excalidraw through `restoreElements` (Excalidraw's own repair of every field). Pieces are accepted only from the GM page that let the page in (`rosterUuid`), like `ring`. A page asks again when the GM's page comes back on another connection, and when no whole scene came within 15 s. *Follow the GM:* the GM's page sends `bview` = the centre and the visible width and height in board units, 200 ms after the view stops moving. **Differs from the plan:** not the centre and zoom, but the visible area, which each page fits into its own board (zoom = the GM's zoom times a fixed factor), so a smaller window sees the same part, smaller, instead of a cut-out of it. A person who zooms or pans themselves (a view change within 0.8 s of their own pointer, wheel, key or touch on the board) stops following and gets "Follow the GM" (`data-act=board-follow`). *Saving:* the GM's page saves `games/<id>/board.excalidraw` (`serializeAsJSON`, type "local", so pictures are inside the file) one second after the last change and when the board is closed, through new `Store.saveBoard`/`loadBoard` (reads go in turn with writes), and loads it when the board is opened. **This happens whatever "Save full game log" says:** the board is game content, like the player list, not a record of the session. A board that was shown stays shown after a reload of the GM's page (`board` in `table.gm.live`); a screen share cannot (the browser asks first). The log gets `board` lines (on/off). *The GM's menu in Excalidraw:* Open, Export, Save as image, Clear, background, Help (no theme switch: the board follows the page's dark or light theme; no "save to file", the folder is the save). Viewers get Help only. **PROTOCOL 5 → 6:** a page from before would ignore the board messages and show an empty middle while the GM believes everyone sees the board, so it gets the "newer version, reload" banner instead. *Fonts:* Excalidraw fetches its fonts from a CDN by default; `vite.config.ts` copies them next to the build (`excalidraw-assets/`, 520 kB, served in dev too) and `Board.tsx` points Excalidraw there, so a page at the table loads nothing from third parties; only the 13 MB Chinese/Japanese/Korean font (Xiaolai) is left out, for which Excalidraw falls back to its CDN when such characters are drawn. *Size:* the table's own script grows from 503 to 516 kB (151 to 155 kB compressed); opening a board loads about 1.35 MB more (the board chunk 1.13 MB, 371 kB compressed; its CSS 145 kB; three UI fonts), checked in the browser. Excalidraw's diagram and Mermaid chunks are built (the site folder grows to about 9.6 MB) but are loaded only if someone uses those features. `npm audit` reports advisories in Excalidraw's dependencies (nanoid, lodash-es, katex); none was fixed here. **Not done:** players drawing (out of scope, as planned); a live pointer of the GM; files dropped on the board are not also kept in `media/`. **To check by eye:** the menu's wording and icons, the board in the dark theme, a large map picture dropped on the board reaching players (the 3.2 MB limit), the feel of "Follow the GM" (whether 0.8 s is right), and that the Excalidraw UI is usable in a narrow board next to the chat (it switches to its compact layout). Browser check added to `test/share.mjs` (the GM opens the board, draws a rectangle with Excalidraw's tool, everyone sees it view only; the GM zooms, players follow; Ann zooms herself, stops following, gets the button, follows again; the recording link shows it; Ann's and the GM's reloads keep it; `board.excalidraw` holds it; a share replaces it; "Nothing" clears it; log lines); the earlier share checks now go through the menu. Not run here (no network to the signalling server). Tried here headless: the GM page alone (menu, board loads lazily with no request outside the site, a drawn rectangle saved, kept after a reload, "Nothing"), and a two-board page wired GM-to-viewer in memory (a rectangle reaches the viewer in 160 ms, the follow ratio holds, the viewer's own zoom stops following and the button brings it back, deleting everything empties the viewer, a dropped PNG reaches the viewer). Unit tests in `board.test.ts`, `session.test.ts`, `protocol.test.ts`.
++**N10 as built.** *The menu:* the GM's share button is now "Show… ▾" / "Board ▾" / "Sharing screen ▾" (`data-act=show-menu`, `data-showing=nothing|board|screen`) and opens a small menu (`data-menu=show`): ✏️ Board (`board-open`), 🖥 Share screen / Stop sharing the screen (`share`, kept), ∅ Nothing (`show-nothing`), with the line "One at a time. Players see it and cannot draw." Opening the board stops a share; starting a share closes the board (in the same roster). The roster says `board: true` (never with `screen`; `parse()` drops it if both come). *Excalidraw* (`@excalidraw/excalidraw` 0.18.1, MIT) lives in `src/ui/Board.tsx`, loaded lazily through `BoardSlot.tsx` (`React.lazy`, a "Loading the board…" line, and "The board could not be loaded. Reload the page…" if the chunk fails), its CSS imported in that chunk. The board takes the shared screen's place in `Stage` and fills the space the faces leave (`FILL` in `layout.ts`; Auto now picks the strip by area, the same as by width for a fixed aspect). Layouts, "Speaker big" (as Auto) and the recording link ("everything players see" and "shared screen only" show the board, Excalidraw's own controls hidden, always following) work as with a share. *Sync* (`src/state/board.ts`, pure, unit-tested): pages that show the board send `bget`; the GM's page (`BoardHost`) answers with the whole scene, then sends only elements whose `version` changed since the last send, plus the IDs of elements gone from the scene (Excalidraw's "Open" replaces everything) and the background colour, 150 ms after the GM's last change; pictures (Excalidraw files) go once per file and page, at most 3.2 MB each. Everything travels as JSON text cut into `board` pieces of `PART_CHARS` (at most 640 pieces, about 10 MB), through one queue so a page gets payloads in order; a page (`BoardClient`) puts them together, checks every element (known type, ID, integer version; no `embeddable`/`iframe`, which would make every viewer load a web page somebody chose) and picture (PNG/JPEG/WebP/GIF data URL, no SVG, as in the chat), lets newer versions win, and hands them to Excalidraw through `restoreElements` (Excalidraw's own repair of every field). Pieces are accepted only from the GM page that let the page in (`rosterUuid`), like `ring`. A page asks again when the GM's page comes back on another connection, and when no whole scene came within 15 s. *Follow the GM:* the GM's page sends `bview` = the centre and the visible width and height in board units, 200 ms after the view stops moving. **Differs from the plan:** not the centre and zoom, but the visible area, which each page fits into its own board (zoom = the GM's zoom times a fixed factor), so a smaller window sees the same part, smaller, instead of a cut-out of it. A person who zooms or pans themselves (a view change within 0.8 s of their own pointer, wheel, key or touch on the board) stops following and gets "Follow the GM" (`data-act=board-follow`). *Saving:* the GM's page saves `games/<id>/board.excalidraw` (`serializeAsJSON`, type "local", so pictures are inside the file) one second after the last change and when the board is closed, through new `Store.saveBoard`/`loadBoard` (reads go in turn with writes), and loads it when the board is opened. **This happens whatever "Save full game log" says:** the board is game content, like the player list, not a record of the session. A board that was shown stays shown after a reload of the GM's page (`board` in `table.gm.live`); a screen share cannot (the browser asks first). The log gets `board` lines (on/off). *The GM's menu in Excalidraw:* Open, Export, Save as image, Clear, background, Help (no theme switch: the board follows the page's dark or light theme; no "save to file", the folder is the save). Viewers get Help only. **PROTOCOL 5 → 6:** a page from before would ignore the board messages and show an empty middle while the GM believes everyone sees the board, so it gets the "newer version, reload" banner instead. *Fonts:* Excalidraw fetches its fonts from a CDN by default; `vite.config.ts` copies them next to the build (`excalidraw-assets/`, 520 kB, served in dev too) and `Board.tsx` points Excalidraw there, so a page at the table loads nothing from third parties; only the 13 MB Chinese/Japanese/Korean font (Xiaolai) is left out, for which Excalidraw falls back to its CDN when such characters are drawn. *Size:* the table's own script grows from 503 to 516 kB (151 to 155 kB compressed); opening a board loads about 1.35 MB more (the board chunk 1.13 MB, 371 kB compressed; its CSS 145 kB; three UI fonts), checked in the browser. Excalidraw's diagram and Mermaid chunks are built (the site folder grows to about 9.6 MB) but are loaded only if someone uses those features. `npm audit` reports advisories in Excalidraw's dependencies (nanoid, lodash-es, katex); none was fixed here. **Not done:** players drawing (out of scope, as planned); a live pointer of the GM; files dropped on the board are not also kept in `media/`. **To check by eye:** the menu's wording and icons, the board in the dark theme, a large map picture dropped on the board reaching players (the 3.2 MB limit), the feel of "Follow the GM" (whether 0.8 s is right), and that the Excalidraw UI is usable in a narrow board next to the chat (it switches to its compact layout). Browser check added to `test/share.mjs` (the GM opens the board, draws a rectangle with Excalidraw's tool, everyone sees it view only; the GM zooms, players follow; Ann zooms herself, stops following, gets the button, follows again; the recording link shows it; Ann's and the GM's reloads keep it; `board.excalidraw` holds it; a share replaces it; "Nothing" clears it; log lines); the earlier share checks now go through the menu. Not run here (no network to the signalling server). Tried here headless: the GM page alone (menu, board loads lazily with no request outside the site, a drawn rectangle saved, kept after a reload, "Nothing"), and a two-board page wired GM-to-viewer in memory (a rectangle reaches the viewer in 160 ms, the follow ratio holds, the viewer's own zoom stops following and the button brings it back, deleting everything empties the viewer, a dropped PNG reaches the viewer). Unit tests in `board.test.ts`, `session.test.ts`, `protocol.test.ts`. *Fixes from review:* (1) When the saved board cannot be read, the GM's page never saves this board (also not on close): it first copies the file aside through the store as `board.unreadable-<time>.excalidraw` (`Store.setAsideBoard`) and the board says "The saved board could not be read; it was kept as …" (tried headless: the copy is made and `board.excalidraw` stays as it was after drawing). (2) Elements are checked one by one on both sides (`BoardHost.setScene` sends only valid ones; `parsePayload` drops a bad element or `gone` ID alone), a background is any short colour of a safe form (hex, rgb/rgba/hsl/hsla with numbers, or a colour name such as `red`, at most 40 characters) and a bad one is left out instead of the payload; Excalidraw 0.18 has no option to take away the Web Embed tool (`UIOptions.tools` knows only `image`), so web embeds are dropped and the GM's board says "A web embed on the board is not shown to the others". (3) A page takes any version that differs from its own (payloads come in order from the GM's page alone), so an older copy opened by the GM replaces newer elements (unit test). (4) The board is drawn through a portal into one element that `Stage` keeps at the same place in React's tree for every layout and only moves into the board's place on the page, so a change of layout keeps the same Excalidraw (the GM keeps undo, nothing is reloaded; tried headless and added to `test/share.mjs`), and a page that stops showing the board for a moment no longer forgets that it asked (`boardAsked` is cleared only when the board goes off or the page leaves). (5) The GM's page serves `bget` at most once per 5 s per connection (`ASK_MS`) and not while that connection's whole board is still queued; payloads are queued as references and turned into text and pieces only when their turn comes (a change is made into text once at flush for all pages). (6) The save key now includes the background colour, so a background-only change is saved. (7) Pictures the pages refuse (SVG, AVIF, BMP...) are no longer sent (`sendableFile`), and the GM's board counts them ("not PNG, JPEG, WebP or GIF"). (8) A change or a whole board over 640 pieces is not counted as sent (a change is tried again with the next one; a page asking for a too-large board is dropped and may ask again) and the GM's board says "The board is too large to send…" until a send succeeds. (9) Back-pressure: the SDK exposes each connection's data channel (`sdk.connections.get(uuid).publisher/viewer.dataChannel`), so `Room.buffered` reads its `bufferedAmount` and a piece waits while more than 1 MB is waiting (a payload is given up after 30 s stuck); where that cannot be seen (tests) a piece waits 8 ms, about 2 MB/s. (10) Closing the board bumps a generation counter checked before every piece and view, so what was still queued is dropped. To check by eye: the GM's board notes, and that a change of layout keeps the GM's undo history.
+ 
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+-- 
+2.43.0
+

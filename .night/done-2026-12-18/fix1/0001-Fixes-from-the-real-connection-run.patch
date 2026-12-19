@@ -1,0 +1,72 @@
+From b51a0d3f9cba3806d1f0fda5af84f87e7a07010d Mon Sep 17 00:00:00 2001
+From: Oleksandr Detilie <al.detillier@gmail.com>
+Date: Fri, 18 Dec 2026 00:54:42 +0000
+Subject: [PATCH] Fixes from the real-connection run
+
+All three failures were in the checks, not the app:
+
+- share.mjs, recording link (OBS): the check waited for 3 playing tiles,
+  but Gus joined during the share in an earlier check and stays, so the
+  recording page correctly shows 4 (the GM, Ann, Bob, Gus). It now waits
+  for 4 and, on a timeout, prints the tiles it saw.
+- share.mjs, sound-only recording page: the check wanted exactly one new
+  connection on Bob's page. The VDO.Ninja SDK keeps a publisher and a
+  viewer connection per peer, so the new page brings two: one where Bob
+  sends sound only, and one where he sends nothing. It now counts by kind:
+  one more sound-only sender and no new video sender.
+- chat.mjs, "Save full game log": unticking during a saved session makes
+  the note say "This session is still being saved; the change takes
+  effect at the next session start", which is right; the check looked for
+  "not being saved". It now looks for "still being saved ... next session".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/test/chat.mjs  |  2 +-
+ web/app/test/share.mjs | 10 ++++++++--
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/web/app/test/chat.mjs b/web/app/test/chat.mjs
+index 41b1a94..8c6ac46 100644
+--- a/web/app/test/chat.mjs
++++ b/web/app/test/chat.mjs
+@@ -388,7 +388,7 @@ try {
+     await until('the game log switch', () => has(gm, '[data-game-save-log]'), 10000);
+     if (!(await gm.evaluate(() => document.querySelector('[data-game-save-log]').checked))) throw new Error('not ticked by default');
+     await click(gm, '[data-game-save-log]');
+-    await until('the note that it counts from the next session', async () => (await text(gm, '[data-game-log-note]')).includes('not being saved'), 5000);
++    await until('the note that it counts from the next session', async () => /still being saved.*next session/.test(await text(gm, '[data-game-log-note]')), 5000);
+     if (!/reload/.test(await text(gm, '[data-section=game-log]'))) throw new Error('the switch does not say a reload loses the chat');
+     if (!/blind rolls/.test(await text(gm, '[data-section=game-log]'))) throw new Error('the switch does not say unrevealed blind rolls are lost on a reload');
+     await click(gm, '[data-act=end-session]');
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index 513e66d..74fc291 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -422,7 +422,9 @@ try {
+     rec = await open('rec', url);
+     await view(rec);
+     await until('the recording page is let in', async () => (await attr(rec, '.recorder', 'data-phase')) === 'in', 60000);
+-    await until('it shows the GM, Ann and Bob', async () => (await tiles(rec)).filter((t) => t.playing).length === 3, 30000);
++    // Gus joined during the share earlier, so the table is the GM, Ann, Bob and Gus.
++    await until('it shows the GM, Ann, Bob and Gus', async () => (await tiles(rec)).filter((t) => t.playing).length === 4, 30000)
++      .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await tiles(rec))); });
+     if (await rec.evaluate(() => document.querySelectorAll('button, input, select').length)) throw new Error('the recording page has controls');
+     const plate = await rec.evaluate(() => { const n = document.querySelector('.recorder .nameplate'); return n ? getComputedStyle(n).display : 'none'; });
+     if (plate !== 'none') throw new Error('names are shown');
+@@ -480,7 +482,11 @@ try {
+       await until('the sound-only page is let in', async () => (await attr(rec2, '.recorder', 'data-phase')) === 'in', 60000);
+       await until('Bob sends it sound only', async () => {
+         const now = await senders();
+-        return now.length === before.length + 1 && now.filter((k) => k === 'audio').length === before.filter((k) => k === 'audio').length + 1;
++        // Every viewer also gets a connection of its own in which Bob sends nothing (the "" entries),
++        // so count by kind: one more sound-only sender, and no new video sender.
++        const n = (list, f) => list.filter(f).length;
++        return n(now, (k) => k === 'audio') === n(before, (k) => k === 'audio') + 1
++          && n(now, (k) => k.includes('video')) === n(before, (k) => k.includes('video'));
+       }, 20000).catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify({ before, now: await senders() })); });
+     } finally {
+       await rec2.close();
+-- 
+2.56.1
+

@@ -1,0 +1,1607 @@
+From 5ff5de52b568b1656993e4d44b2515d43beb97f8 Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 02:06:48 +0000
+Subject: [PATCH 1/4] Music: an input device as the source, a browser tab as
+ fallback (N12)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The GM's 🎵 menu picks one audio input (the "TTRPG Music" PipeWire sink's
+monitor first) or a browser tab's sound; it goes out as <gmId>_music from a
+third SDK object, through a gain (the level sent), as stereo Opus aimed at
+128 kbps. Everyone gets a music bar with their own volume and Mute for me;
+the GM also has the sent level and Stop. Recording pages play it with sound on.
+Roster field music (optional, no PROTOCOL bump). Browser check test/music.mjs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                     |  42 +++-
+ web/app/src/protocol/link.ts          |  13 +-
+ web/app/src/protocol/messages.ts      |   3 +
+ web/app/src/protocol/protocol.test.ts |  24 +-
+ web/app/src/rtc/music.test.ts         |  54 +++++
+ web/app/src/rtc/music.ts              | 167 +++++++++++++
+ web/app/src/rtc/room.ts               | 122 ++++++++++
+ web/app/src/state/chat.ts             |   2 +
+ web/app/src/state/prefs.ts            |   8 +
+ web/app/src/state/session.test.ts     |  83 +++++++
+ web/app/src/state/session.ts          |  77 +++++-
+ web/app/src/styles.css                |  16 ++
+ web/app/src/ui/Music.tsx              | 269 +++++++++++++++++++++
+ web/app/src/ui/Recorder.tsx           |   3 +
+ web/app/src/ui/Table.tsx              |  10 +-
+ web/app/test/music.mjs                | 327 ++++++++++++++++++++++++++
+ web/docs/DEV-PLAN.md                  |   2 +
+ 17 files changed, 1204 insertions(+), 18 deletions(-)
+ create mode 100644 web/app/src/rtc/music.test.ts
+ create mode 100644 web/app/src/rtc/music.ts
+ create mode 100644 web/app/src/ui/Music.tsx
+ create mode 100644 web/app/test/music.mjs
+
+diff --git a/web/app/README.md b/web/app/README.md
+index c38b53d..f407ea4 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -282,20 +282,56 @@ rules (kinds, sizes, count, names, "changed since you opened it") for the GM's o
+ every player request alike. Pictures are checked to start like a PNG, JPEG, GIF or WebP, and
+ notes to be UTF-8 text.
+ 
++## Music (N12)
++
++The app does not play music itself (OPEN-QUESTIONS 75). The GM plays music in any player
++program routed to a virtual sound device, "TTRPG Music", and the GM's 🎵 menu in the bottom
++bar (`data-act=music-menu`, menu `data-menu=music`) takes one **input** as the music source:
++the browser lists the device's monitor as "Monitor of TTRPG Music", which is offered first
++(the input used last wins over it). **"Music from a browser tab…"** is the fallback that
++needs nothing installed: the browser's share picker, of which only the sound is kept (Chrome
++needs a picture for tab capture; it is stopped at once). Setting up the device on Linux
++(PipeWire or PulseAudio), once per login:
++
++    pactl load-module module-null-sink sink_name=ttrpg_music sink_properties=device.description="TTRPG Music"
++
++then send the player program to "TTRPG Music" (pavucontrol, the desktop's sound settings, or
++`pactl move-sink-input`). A null sink is silent on its own; the GM hears the music through
++the table page (see below), or adds a loopback to their speakers.
++
++The music goes out as a third stream of the GM's page, `<gmId>_music` (one SDK object per
++stream, M0), sound only. The input is opened with echo cancelling, noise suppression and
++automatic volume off and two channels, goes through a gain (the **level sent to everyone**,
++`MusicMix` in `src/rtc/music.ts`), and is sent as stereo Opus aimed at 128 kbps: the SDK's
++`audioBitrate` puts a 128 kbps cap on the sender, and the music SDK object edits every answer
++it receives to say `stereo=1; sprop-stereo=1; maxaveragebitrate=128000` (`musicSdp`;
++without it Chrome sends mono at about 32 kbps). The roster says `music: true` while it plays,
++and pages fetch the stream only then (like the screen). Recording pages play it wherever
++their sound is on, except a one-person link.
++
++**The music bar** in the top bar, while music plays, for everyone at the table: "🎵 Music",
++their own volume and **Mute for me** (kept on this device, `musicVolume`/`musicMuted` in the
++prefs; the volume starts at 70 %). Players cannot stop it. The GM's bar also has the level
++sent to everyone and ⏹ Stop. The GM hears what is sent (after the level) through the page,
++except from a tab, which plays itself. ☕ Away silences the music for the person away; the
++GM away sends silence until back. Title, cover and play/pause come later with an optional
++helper on the GM's machine (MPRIS over a localhost WebSocket).
++
+ ## Checks
+ 
+-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown)
++    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
+     npm run build && npm run preview &     # serve the built site on :5173
+     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
+     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
+     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
+     node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent; N10: the board
+     node test/files.mjs                    # N11: files and notes
++    node test/music.mjs                    # N12: music from an input or a tab, the music bar
+ 
+ ## Layout
+ 
+ - `src/rtc/`: the only code that touches the VDO.Ninja SDK (`room.ts`) and the
+-  camera/microphone handling (`media.ts`).
++  camera/microphone handling (`media.ts`), the music source and its level (`music.ts`).
+ - `src/protocol/`: the join link and every message pages send each other, versioned.
+ - `src/state/`: games and the rules for letting people in (`game.ts`), the storage folder
+   (`store.ts`), the running session (`session.ts`), this browser's choices (`prefs.ts`),
+@@ -307,7 +343,7 @@ notes to be UTF-8 text.
+ 
+ Any link plus `fake=1` (moving test picture and a quiet tone
+ instead of camera and microphone; on the GM's page also a drawn picture instead of a real
+-screen share) and `auto=1` (skip the join screen).
++screen share, and a stereo tone instead of a browser tab's music) and `auto=1` (skip the join screen).
+ On the GM's side, `#store=test` uses a private folder inside the browser instead of a
+ real one (for the automated check). A link with only `room` and `pass` is a free room
+ without a GM, which `test/call.mjs` uses.
+diff --git a/web/app/src/protocol/link.ts b/web/app/src/protocol/link.ts
+index e5f067c..de87fed 100644
+--- a/web/app/src/protocol/link.ts
++++ b/web/app/src/protocol/link.ts
+@@ -25,27 +25,30 @@ export interface RoomWant {
+   audio: 'all' | 'none' | readonly string[];
+   /** The GM's screen share: not at all, its sound only, or picture and sound. */
+   screen: 'none' | 'audio' | 'full';
++  /** The GM's music (N12); absent: fetched. */
++  music?: boolean;
+ }
+ 
+ /** What a recording page needs for its choices; nothing it neither shows nor plays. */
+ export function recWant(rec: RecChoices): RoomWant {
++  // The GM's music (N12) is played wherever sound is on, except for one person's own source.
+   const sound = rec.sound;
+   switch (rec.show) {
+     case 'all':
+-      return { video: 'all', audio: 'all', screen: 'full' };
++      return { video: 'all', audio: 'all', screen: 'full', music: sound };
+     case 'faces':
+       // Sound off: the screen's sound is not played, and its picture is not shown.
+-      return { video: 'all', audio: 'all', screen: sound ? 'audio' : 'none' };
++      return { video: 'all', audio: 'all', screen: sound ? 'audio' : 'none', music: sound };
+     case 'person': {
+       const who = rec.who ? [rec.who] : [];
+       // Only their sound is played (one OBS source per person, mixed in OBS); fetched also
+       // with sound off, because the speaking outline listens to it.
+-      return { video: who, audio: who, screen: 'none' };
++      return { video: who, audio: who, screen: 'none', music: false };
+     }
+     case 'screen':
+-      return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full' };
++      return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full', music: sound };
+     case 'sound':
+-      return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none' };
++      return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none', music: sound };
+   }
+ }
+ 
+diff --git a/web/app/src/protocol/messages.ts b/web/app/src/protocol/messages.ts
+index eff2967..2a9e5b1 100644
+--- a/web/app/src/protocol/messages.ts
++++ b/web/app/src/protocol/messages.ts
+@@ -69,6 +69,8 @@ export interface RosterMsg extends Base {
+   noLog?: true;
+   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
+   board?: true;
++  /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
++  music?: true;
+ }
+ /** GM to one page: not let in (stale link), or removed from this session. */
+ export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
+@@ -205,6 +207,7 @@ export function parse(data: unknown): Parsed {
+       if (d.noLog !== true) delete d.noLog;
+       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+       if (d.board !== true || d.screen) delete d.board;
++      if (d.music !== true) delete d.music;
+       for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
+       return { ok: true, msg: d as unknown as RosterMsg };
+     }
+diff --git a/web/app/src/protocol/protocol.test.ts b/web/app/src/protocol/protocol.test.ts
+index 8637db7..5bd5a98 100644
+--- a/web/app/src/protocol/protocol.test.ts
++++ b/web/app/src/protocol/protocol.test.ts
+@@ -17,14 +17,15 @@ describe('join link', () => {
+   });
+   it('a recording page fetches only what its choices show or play', () => {
+     const r = (show: 'all' | 'faces' | 'screen' | 'person' | 'sound', sound: boolean) => recWant({ show, who: 'p_1', names: true, sound });
+-    expect(r('all', true)).toEqual({ video: 'all', audio: 'all', screen: 'full' });
+-    expect(r('faces', true)).toEqual({ video: 'all', audio: 'all', screen: 'audio' });
+-    expect(r('faces', false)).toEqual({ video: 'all', audio: 'all', screen: 'none' });
+-    expect(r('person', true)).toEqual({ video: ['p_1'], audio: ['p_1'], screen: 'none' });
+-    expect(r('screen', true)).toEqual({ video: 'none', audio: 'all', screen: 'full' });
+-    expect(r('screen', false)).toEqual({ video: 'none', audio: 'none', screen: 'full' });
+-    expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio' });
+-    expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none' });
++    expect(r('all', true)).toEqual({ video: 'all', audio: 'all', screen: 'full', music: true });
++    expect(r('all', false)).toEqual({ video: 'all', audio: 'all', screen: 'full', music: false });
++    expect(r('faces', true)).toEqual({ video: 'all', audio: 'all', screen: 'audio', music: true });
++    expect(r('faces', false)).toEqual({ video: 'all', audio: 'all', screen: 'none', music: false });
++    expect(r('person', true)).toEqual({ video: ['p_1'], audio: ['p_1'], screen: 'none', music: false });
++    expect(r('screen', true)).toEqual({ video: 'none', audio: 'all', screen: 'full', music: true });
++    expect(r('screen', false)).toEqual({ video: 'none', audio: 'none', screen: 'full', music: false });
++    expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio', music: true });
++    expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none', music: false });
+   });
+   it('returns null without a room', () => {
+     expect(parseLink('')).toBeNull();
+@@ -132,6 +133,13 @@ describe('messages', () => {
+     const odd = parse({ ...make<RosterMsg>('gm', base), board: 'yes' });
+     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
+   });
++  it('the roster says "music" only as true (N12)', () => {
++    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
++    const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true }));
++    expect(on.ok && (on.msg as RosterMsg).music).toBe(true);
++    const odd = parse({ ...make<RosterMsg>('gm', base), music: 1 });
++    expect(odd.ok && (odd.msg as RosterMsg).music).toBeUndefined();
++  });
+ });
+ 
+ describe('file messages (N11)', () => {
+diff --git a/web/app/src/rtc/music.test.ts b/web/app/src/rtc/music.test.ts
+new file mode 100644
+index 0000000..fba02f2
+--- /dev/null
++++ b/web/app/src/rtc/music.test.ts
+@@ -0,0 +1,54 @@
++import { describe, expect, it } from 'vitest';
++import { clampLevel, isMusicDevice, musicSdp, pickMusicDevice } from './music';
++
++describe('music input (N12)', () => {
++  const inputs = [
++    { deviceId: 'mic', label: 'Built-in Audio Analog Stereo' },
++    { deviceId: 'tm', label: 'Monitor of TTRPG Music' },
++    { deviceId: 'usb', label: 'USB Mic' },
++  ];
++  it('offers the input used last, else the TTRPG Music device, else none', () => {
++    expect(pickMusicDevice(inputs, 'usb')).toBe('usb');
++    expect(pickMusicDevice(inputs, 'gone')).toBe('tm');
++    expect(pickMusicDevice(inputs)).toBe('tm');
++    expect(pickMusicDevice(inputs.filter((d) => d.deviceId !== 'tm'))).toBeUndefined();
++    expect(pickMusicDevice([{ deviceId: 'x', label: 'ttrpg music (virtual)' }])).toBe('x');
++    expect(isMusicDevice('Monitor of TTRPG Music')).toBe(true);
++    expect(isMusicDevice('USB Mic')).toBe(false);
++  });
++  it('keeps the level between 0 and 1', () => {
++    expect(clampLevel(0.4)).toBe(0.4);
++    expect(clampLevel(-1)).toBe(0);
++    expect(clampLevel(3)).toBe(1);
++    expect(clampLevel(NaN)).toBe(1);
++  });
++});
++
++describe('stereo Opus in the answer (N12)', () => {
++  const sdp = [
++    'v=0',
++    'm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9',
++    'a=rtpmap:111 opus/48000/2',
++    'a=fmtp:111 minptime=10;useinbandfec=1;stereo=0',
++    'a=rtpmap:63 red/48000/2',
++    'a=fmtp:63 111/111',
++    'a=rtpmap:9 G722/8000',
++    'm=video 9 UDP/TLS/RTP/SAVPF 96',
++    'a=rtpmap:96 VP8/90000',
++    '',
++  ].join('\r\n');
++  it('asks for stereo at 128 kbps on Opus only, keeping the other parameters', () => {
++    const out = musicSdp(sdp);
++    expect(out).toContain('a=fmtp:111 minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000\r\n');
++    expect(out).toContain('a=fmtp:63 111/111\r\n');
++    expect(out.split('\r\n').length).toBe(sdp.split('\r\n').length);
++    // Twice is the same as once.
++    expect(musicSdp(out)).toBe(out);
++  });
++  it('adds an fmtp line where Opus has none, and leaves a description without Opus alone', () => {
++    const bare = 'm=audio 9 RTP 111\na=rtpmap:111 opus/48000/2\na=other\n';
++    expect(musicSdp(bare)).toBe('m=audio 9 RTP 111\na=rtpmap:111 opus/48000/2\na=fmtp:111 stereo=1;sprop-stereo=1;maxaveragebitrate=128000\na=other\n');
++    const noOpus = 'm=video 9 RTP 96\na=rtpmap:96 VP8/90000\n';
++    expect(musicSdp(noOpus)).toBe(noOpus);
++  });
++});
+diff --git a/web/app/src/rtc/music.ts b/web/app/src/rtc/music.ts
+new file mode 100644
+index 0000000..956e833
+--- /dev/null
++++ b/web/app/src/rtc/music.ts
+@@ -0,0 +1,167 @@
++// Music (N12, decided in OPEN-QUESTIONS 75): the app does not play music itself. The GM
++// plays it in any player program routed to a virtual sound device ("TTRPG Music", a
++// PipeWire null sink whose monitor the browser lists as an input), and this page sends
++// that one input to everyone as its own stream. A browser tab's sound is the fallback
++// for a machine without the device. No SDK code here (room.ts publishes the stream).
++
++/** The name the GM's music device is looked for by, in the browser's list of inputs. */
++export const MUSIC_DEVICE = 'TTRPG Music';
++/** What the music stream asks the encoder for: Opus at this many kbps, in stereo. */
++export const MUSIC_KBPS = 128;
++
++/**
++ * The input to offer first: the one used last (when it is still there), else the first
++ * whose name holds "TTRPG Music" (the browser calls the sink's monitor "Monitor of TTRPG
++ * Music"), else none (the GM picks).
++ */
++export function pickMusicDevice(inputs: readonly { deviceId: string; label: string }[], last?: string): string | undefined {
++  if (last && inputs.some((d) => d.deviceId === last)) return last;
++  const want = MUSIC_DEVICE.toLowerCase();
++  return inputs.find((d) => d.label.toLowerCase().includes(want))?.deviceId;
++}
++
++/** True when this input looks like the GM's music device. */
++export const isMusicDevice = (label: string) => label.toLowerCase().includes(MUSIC_DEVICE.toLowerCase());
++
++/**
++ * Ask for stereo Opus at MUSIC_KBPS in a session description. Used on the answer that
++ * comes back to the music's sending page: what the receiver says it wants is what the
++ * browser's Opus encoder follows (without it, Chrome sends mono at about 32 kbps, which
++ * is fine for a voice and poor for music). Other codecs and lines stay as they are.
++ */
++export function musicSdp(sdp: string): string {
++  const nl = sdp.includes('\r\n') ? '\r\n' : '\n';
++  const lines = sdp.split(nl);
++  const opus = new Set<string>();
++  for (const l of lines) {
++    const m = /^a=rtpmap:(\d+) opus\/48000/i.exec(l);
++    if (m) opus.add(m[1]);
++  }
++  if (!opus.size) return sdp;
++  const want: Record<string, string> = { stereo: '1', 'sprop-stereo': '1', maxaveragebitrate: String(MUSIC_KBPS * 1000) };
++  const seen = new Set<string>();
++  const out = lines.map((l) => {
++    const m = /^a=fmtp:(\d+) (.*)$/.exec(l);
++    if (!m || !opus.has(m[1])) return l;
++    seen.add(m[1]);
++    const params = m[2].split(';').map((p) => p.trim()).filter(Boolean);
++    const kept = params.filter((p) => !(p.split('=')[0].trim().toLowerCase() in want));
++    return `a=fmtp:${m[1]} ${[...kept, ...Object.entries(want).map(([k, v]) => `${k}=${v}`)].join(';')}`;
++  });
++  // An Opus payload without an fmtp line: add one right after its rtpmap.
++  for (const pt of opus) {
++    if (seen.has(pt)) continue;
++    const at = out.findIndex((l) => l.toLowerCase().startsWith(`a=rtpmap:${pt} opus/`));
++    out.splice(at + 1, 0, `a=fmtp:${pt} ${Object.entries(want).map(([k, v]) => `${k}=${v}`).join(';')}`);
++  }
++  return out.join(nl);
++}
++
++/** The level sent to everyone: 0 to 1, a plain number from a slider. */
++export const clampLevel = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1);
++
++/** Where the music comes from: an input device, or a browser tab. */
++export type MusicSource = { kind: 'device'; deviceId: string } | { kind: 'tab' };
++
++/**
++ * Open the music source. A device is opened with every voice clean-up off (they would
++ * cut and pump the music) and two channels; a tab through the browser's share picker,
++ * which needs a picture too in Chrome: the picture is stopped at once and only the sound
++ * is kept. fake: a quiet stereo tone instead of a tab (tests have no picker to click).
++ */
++export async function captureMusic(source: MusicSource, fake = false): Promise<MediaStream> {
++  if (source.kind === 'device') {
++    const s = await navigator.mediaDevices.getUserMedia({
++      audio: {
++        // No ID: the browser has not named its inputs to this page yet (no microphone was
++        // opened); the default input then, and the menu lists them by name next time.
++        deviceId: source.deviceId ? { exact: source.deviceId } : undefined,
++        echoCancellation: false,
++        noiseSuppression: false,
++        autoGainControl: false,
++        channelCount: { ideal: 2 },
++      },
++    });
++    return new MediaStream(s.getAudioTracks());
++  }
++  if (fake) return fakeMusic();
++  const s = await navigator.mediaDevices.getDisplayMedia({
++    video: true,
++    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } },
++    // Hints: offer tabs first, never this tab, and let the GM switch tabs without stopping.
++    preferCurrentTab: false,
++    selfBrowserSurface: 'exclude',
++    surfaceSwitching: 'include',
++    systemAudio: 'include',
++  } as DisplayMediaStreamOptions);
++  for (const t of s.getVideoTracks()) t.stop();
++  const audio = s.getAudioTracks();
++  if (!audio.length) throw new Error('No sound came with it. Pick a tab and tick "Share tab audio".');
++  return new MediaStream(audio);
++}
++
++/** Two tones, one per ear, so a test can tell stereo from mono. */
++function fakeMusic(): MediaStream {
++  const ctx = new AudioContext();
++  const out = ctx.createMediaStreamDestination();
++  out.channelCount = 2;
++  const merge = ctx.createChannelMerger(2);
++  [330, 495].forEach((f, ch) => {
++    const osc = ctx.createOscillator();
++    const g = ctx.createGain();
++    osc.frequency.value = f;
++    g.gain.value = 0.05;
++    osc.connect(g).connect(merge, 0, ch);
++    osc.start();
++  });
++  merge.connect(out);
++  const track = out.stream.getAudioTracks()[0];
++  track.addEventListener('ended', () => void ctx.close());
++  return out.stream;
++}
++
++/**
++ * The level sent to everyone: the source goes through a gain before it is sent, so the
++ * GM can turn the music down for the table without touching the player program. The
++ * output track is what is published; it stays the same track when the level changes.
++ */
++export class MusicMix {
++  readonly output: MediaStream;
++  private readonly ctx: AudioContext;
++  private readonly gain: GainNode;
++  private readonly src: MediaStreamAudioSourceNode;
++
++  constructor(readonly input: MediaStream, level: number) {
++    this.ctx = new AudioContext({ latencyHint: 'playback', sampleRate: 48000 });
++    this.src = this.ctx.createMediaStreamSource(input);
++    this.gain = this.ctx.createGain();
++    this.gain.gain.value = clampLevel(level);
++    const dest = this.ctx.createMediaStreamDestination();
++    // Keep two channels all the way: a mono source is spread to both, stereo stays stereo.
++    dest.channelCount = 2;
++    dest.channelCountMode = 'explicit';
++    this.src.connect(this.gain).connect(dest);
++    this.output = dest.stream;
++    // Opened from a click, so it may run; a page that has not been clicked yet waits for one.
++    void this.ctx.resume().catch(() => undefined);
++  }
++
++  setLevel(v: number): void {
++    // A short ramp: a jump in level clicks.
++    const now = this.ctx.currentTime;
++    this.gain.gain.cancelScheduledValues(now);
++    this.gain.gain.setTargetAtTime(clampLevel(v), now, 0.03);
++  }
++
++  /** Pause what is sent (the GM is away), without stopping the source. */
++  setPaused(paused: boolean): void {
++    for (const t of this.output.getAudioTracks()) t.enabled = !paused;
++  }
++
++  close(): void {
++    this.src.disconnect();
++    for (const t of this.input.getTracks()) t.stop();
++    for (const t of this.output.getTracks()) t.stop();
++    void this.ctx.close().catch(() => undefined);
++  }
++}
+diff --git a/web/app/src/rtc/room.ts b/web/app/src/rtc/room.ts
+index 1a864d1..9b7408a 100644
+--- a/web/app/src/rtc/room.ts
++++ b/web/app/src/rtc/room.ts
+@@ -8,6 +8,7 @@
+ import VDONinjaSDK from '@vdoninja/sdk';
+ import type { RoomWant } from '../protocol/link';
+ import { make, parse, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
++import { MUSIC_KBPS, musicSdp } from './music';
+ import { capFor, type Quality } from './quality';
+ 
+ type SDK = InstanceType<typeof VDONinjaSDK>;
+@@ -65,6 +66,10 @@ export class Room {
+   screen: MediaStream | null = null;
+   /** This page's own screen share, while it runs. */
+   localScreen: MediaStream | null = null;
++  /** The GM's music (N12) as received, while it plays. */
++  music: MediaStream | null = null;
++  /** This page's own music stream (what is sent), while it runs. */
++  localMusic: MediaStream | null = null;
+ 
+   private sdk: SDK | null = null;
+   /** The SDK sends one stream per object (M0, item 3), so the screen share has its own. */
+@@ -72,6 +77,11 @@ export class Room {
+   private screenWanted: string | null = null;
+   private screenUuid: string | null = null;
+   private screenTried = 0;
++  /** Music (N12): a third SDK object and stream, by the same rule as the screen share. */
++  private musicSdk: SDK | null = null;
++  private musicWanted: string | null = null;
++  private musicUuid: string | null = null;
++  private musicTried = 0;
+   private local: MediaStream | null = null;
+   private media: { mic: boolean; cam: boolean; away?: boolean } = { mic: true, cam: true };
+   private pinger: ReturnType<typeof setInterval> | null = null;
+@@ -233,10 +243,86 @@ export class Room {
+     }
+   }
+ 
++  // --- music (N12) ---
++
++  /** The stream ID a person's music goes out under. */
++  static musicId(personId: string): string {
++    return `${personId}_music`;
++  }
++
++  /**
++   * Send music to the room as its own stream: an SDK object of its own (one publish per
++   * object, M0), sound only, asked for at MUSIC_KBPS in stereo. The tracks are stopped
++   * when the music stops.
++   */
++  async shareMusic(stream: MediaStream): Promise<void> {
++    await this.stopMusic();
++    const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
++    stereoAnswers(sdk);
++    this.musicSdk = sdk;
++    this.localMusic = stream;
++    this.onChange();
++    try {
++      await sdk.connect();
++      await sdk.joinRoom({ room: this.opts.room });
++      // audioBitrate caps the sender at that many kbps (the SDK sets maxBitrate on it);
++      // the answer's fmtp (stereoAnswers) makes the encoder aim for it.
++      await sdk.publish(stream, { streamID: Room.musicId(this.opts.id), label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
++    } catch (err) {
++      if (this.musicSdk === sdk) await this.stopMusic();
++      throw err;
++    }
++  }
++
++  async stopMusic(): Promise<void> {
++    const sdk = this.musicSdk;
++    const stream = this.localMusic;
++    if (!sdk && !stream) return;
++    this.musicSdk = null;
++    this.localMusic = null;
++    stream?.getTracks().forEach((t) => t.stop());
++    this.onChange();
++    await sdk?.disconnect().catch(() => undefined);
++  }
++
++  /** Fetch this person's music, or stop (null). Repeatable, like watchScreen. */
++  watchMusic(personId: string | null): void {
++    const sdk = this.sdk;
++    const id = personId && this.opts.want?.music !== false ? Room.musicId(personId) : null;
++    if (!sdk) return;
++    if (id !== this.musicWanted) {
++      if (this.musicWanted) this.dropMusic(true);
++      this.musicWanted = id;
++      this.musicTried = 0;
++    }
++    if (!id || this.music || Date.now() - this.musicTried < 6000) return;
++    if (this.musicTried) {
++      try { sdk.stopViewing(id); } catch { /* was not viewing */ }
++    }
++    this.musicTried = Date.now();
++    void sdk.view(id, { audio: true, video: false }).catch(() => undefined);
++  }
++
++  private dropMusic(stop: boolean): void {
++    const id = this.musicWanted;
++    if (stop && id) {
++      try { this.sdk?.stopViewing(id); } catch { /* already gone */ }
++    }
++    this.musicUuid = null;
++    this.musicTried = 0;
++    if (this.music) {
++      this.music = null;
++      this.onChange();
++    }
++  }
++
+   async leave(): Promise<void> {
+     void this.stopScreen();
++    void this.stopMusic();
+     this.screenWanted = null;
+     this.screen = null;
++    this.musicWanted = null;
++    this.music = null;
+     window.removeEventListener('pagehide', this.onPageHide);
+     if (this.pinger) clearInterval(this.pinger);
+     this.pinger = null;
+@@ -386,6 +472,11 @@ export class Room {
+         this.watchScreen(this.screenWanted.slice(0, -'_screen'.length));
+         return;
+       }
++      if (d.streamID && d.streamID === this.musicWanted && !this.music) {
++        this.musicTried = 0;
++        this.watchMusic(this.musicWanted.slice(0, -'_music'.length));
++        return;
++      }
+       void this.view(d.streamID, d.uuid);
+     });
+ 
+@@ -405,6 +496,13 @@ export class Room {
+         this.onChange();
+         return;
+       }
++      if (d.streamID && d.streamID === this.musicWanted) {
++        if (d.track.kind !== 'audio') return;
++        this.music = new MediaStream([d.track]);
++        this.musicUuid = d.uuid;
++        this.onChange();
++        return;
++      }
+       if (!d.streamID || !this.isPerson(d.streamID)) return;
+       const p = this.peer(d.streamID);
+       p.uuid = d.uuid;
+@@ -458,6 +556,7 @@ export class Room {
+     on<{ uuid: string; type?: string }>('peerDisconnected', (d) => {
+       if (d.type === 'publisher') return; // someone stopped watching us; not a person leaving
+       if (d.uuid === this.screenUuid) return this.dropScreen(false);
++      if (d.uuid === this.musicUuid) return this.dropMusic(false);
+       for (const p of [...this.peers.values()]) if (p.uuid === d.uuid) this.drop(p.id);
+     });
+     on<{ streamID?: string; type?: string }>('connectionRecovering', (d) => {
+@@ -484,6 +583,29 @@ export class Room {
+   }
+ }
+ 
++/**
++ * Make every answer this SDK object receives ask for stereo Opus at MUSIC_KBPS (N12).
++ * The SDK offers no hook for the session description, so its connection maker is wrapped
++ * on this one object only: each new connection's setRemoteDescription edits the answer
++ * before the browser reads it. If the SDK changes shape, nothing is wrapped and the music
++ * goes out as the browser's default (mono, lower bitrate), which still works.
++ */
++function stereoAnswers(sdk: SDK): void {
++  const inner = sdk as unknown as { _createConnection?: (...a: unknown[]) => Promise<{ pc?: RTCPeerConnection } | undefined> };
++  const make = inner._createConnection;
++  if (typeof make !== 'function') return;
++  inner._createConnection = async (...args: unknown[]) => {
++    const conn = await make.apply(sdk, args);
++    const pc = conn?.pc;
++    if (pc) {
++      const set = pc.setRemoteDescription.bind(pc);
++      pc.setRemoteDescription = ((desc: RTCSessionDescriptionInit) =>
++        set(desc?.type === 'answer' && desc.sdp ? { type: desc.type, sdp: musicSdp(desc.sdp) } : desc)) as typeof pc.setRemoteDescription;
++    }
++    return conn;
++  };
++}
++
+ /** What this page sends to one remote page, as far as the SDK shows it. */
+ interface Publisher { pc?: RTCPeerConnection }
+ 
+diff --git a/web/app/src/state/chat.ts b/web/app/src/state/chat.ts
+index 6f06f20..ad90c45 100644
+--- a/web/app/src/state/chat.ts
++++ b/web/app/src/state/chat.ts
+@@ -252,6 +252,8 @@ export type LogEvent =
+   | { type: 'share'; on: boolean }
+   /** The GM showed (on) or closed (off) the board (N10). */
+   | { type: 'board'; on: boolean }
++  /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
++  | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
+   | { type: 'chat'; item: ChatItem }
+   | { type: 'reveal'; id: string };
+ 
+diff --git a/web/app/src/state/prefs.ts b/web/app/src/state/prefs.ts
+index 2a6905a..20ef48f 100644
+--- a/web/app/src/state/prefs.ts
++++ b/web/app/src/state/prefs.ts
+@@ -29,6 +29,14 @@ export interface Prefs {
+   scale?: number;
+   /** Microphone sensitivity set by hand: sound below this level (0 to 1 on the level bar) is not sent. Absent: auto. */
+   gate?: number;
++  /** The music (N12) as this person hears it, 0 to 1. Absent: 0.7, under the voices. */
++  musicVolume?: number;
++  /** "Mute for me": this device plays no music. Absent: plays. */
++  musicMuted?: boolean;
++  /** GM: the input last used as the music source (a device ID of this machine). */
++  musicId?: string;
++  /** GM: the level sent to everyone, 0 to 1. Absent: 1. */
++  musicLevel?: number;
+ }
+ 
+ const KEY = 'table.prefs.v1';
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index 369fdc6..e5c2b16 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -55,6 +55,24 @@ vi.mock('../rtc/room', () => {
+       this.screen = from?.localScreen ?? null;
+       this.onChange();
+     }
++    // Music (N12): the same, for the music stream.
++    localMusic: unknown = null;
++    music: unknown = null;
++    musicWatching: string | null = null;
++    musicFails = false;
++    async shareMusic(stream: unknown) {
++      if (this.musicFails) throw new Error('no room');
++      this.localMusic = stream;
++      this.onChange();
++    }
++    async stopMusic() { this.localMusic = null; this.onChange(); }
++    watchMusic(id: string | null) {
++      if (id === this.musicWatching) return;
++      this.musicWatching = id;
++      const from = id ? rooms.get(this.opts.room)?.get(id) : undefined;
++      this.music = from?.localMusic ?? null;
++      this.onChange();
++    }
+     send(msg: unknown, uuid?: string) {
+       const copy = JSON.parse(JSON.stringify(msg));
+       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
+@@ -230,6 +248,71 @@ describe('chat through the GM', () => {
+   });
+ });
+ 
++describe('music (N12)', () => {
++  const musicWatching = (s: Session) => (s.room as unknown as { musicWatching: string | null }).musicWatching;
++  const fakeStream = {} as MediaStream;
++
++  it('the GM starts music: the roster says so, every page fetches it, and lets go when it stops', async () => {
++    const t = await table();
++    expect(t.a.musicStream).toBeNull();
++    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(true);
++    await settle();
++    expect(t.gm.musicOn).toBe(true);
++    expect(t.gm.musicSource).toBe('device');
++    expect(t.gm.musicStream).toBe(fakeStream);
++    for (const s of [t.a, t.b, t.w]) {
++      expect(s.musicOn).toBe(true);
++      expect(musicWatching(s)).toBe(game.gmId);
++      expect(s.musicStream).toBe(fakeStream);
++    }
++    // Switching the source keeps the music on and is not a new start in the log.
++    expect(await t.gm.startMusic(fakeStream, 'tab')).toBe(true);
++    expect(t.gm.musicSource).toBe('tab');
++    await t.gm.stopMusic();
++    await settle();
++    for (const s of [t.a, t.b, t.w]) {
++      expect(s.musicOn).toBe(false);
++      expect(musicWatching(s)).toBeNull();
++      expect(s.musicStream).toBeNull();
++    }
++    expect(log.filter((e) => e.type === 'music')).toEqual([{ type: 'music', on: true, source: 'device' }, { type: 'music', on: false }]);
++  });
++
++  it('only the GM can start or stop music', async () => {
++    const t = await table();
++    expect(await t.a.startMusic(fakeStream, 'device')).toBe(false);
++    await settle();
++    expect(t.b.musicOn).toBe(false);
++    await t.gm.startMusic(fakeStream, 'device');
++    await t.a.stopMusic();
++    await settle();
++    expect(t.b.musicOn).toBe(true);
++  });
++
++  it('a room that refuses the stream leaves the music off with a reason', async () => {
++    const t = await table();
++    (t.gm.room as unknown as { musicFails: boolean }).musicFails = true;
++    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(false);
++    await settle();
++    expect(t.gm.musicOn).toBe(false);
++    expect(t.gm.musicProblem).toMatch(/Could not send the music/);
++    expect(t.a.musicOn).toBe(false);
++  });
++
++  it('someone who joins during the music gets it; ending the session ends it in the log', async () => {
++    const t = await table();
++    await t.gm.startMusic(fakeStream, 'device');
++    const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
++    const late = new Session({ room: game.room, password: game.password, id: 'g_late', name: 'Lena', gmId: game.gmId, key: guestLink.key, guest: guestLink.id });
++    await (late.room as unknown as { join(): Promise<void> }).join();
++    tick(t.gm, late); tick(t.gm, late);
++    await settle();
++    expect(late.musicStream).toBe(fakeStream);
++    await t.gm.end();
++    expect(log.filter((e) => e.type === 'music').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
++  });
++});
++
+ describe('screen share, theme and names during the game', () => {
+   const watching = (s: Session) => (s.room as unknown as { watching: string | null }).watching;
+ 
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index ae7e39d..bbab637 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -283,6 +283,73 @@ export class Session {
+     await this.room.stopScreen();
+   }
+ 
++  // --- music (N12) ---
++
++  /** True while the GM sends music (on a player's page: as the GM's roster says). */
++  musicOn = false;
++  /** GM: where the music comes from while it plays. */
++  musicSource: 'device' | 'tab' | null = null;
++  /** Why the last attempt to start music did not work, for the GM to read. */
++  musicProblem: string | undefined;
++
++  /**
++   * The music to play on this page: on the GM's page what is sent (the GM hears what the
++   * players hear), elsewhere the GM's music stream once it arrived.
++   */
++  get musicStream(): MediaStream | null {
++    return this.opts.gm ? this.room.localMusic : this.musicOn ? this.room.music : null;
++  }
++
++  /**
++   * GM: send this stream to everyone as the music. The page opens the source and its level
++   * (rtc/music.ts); the session sends it and tells the table. Starting again replaces it.
++   */
++  async startMusic(stream: MediaStream, source: 'device' | 'tab'): Promise<boolean> {
++    if (!this.opts.gm) return false;
++    this.musicProblem = undefined;
++    try {
++      await this.room.shareMusic(stream);
++    } catch (err) {
++      // The SDK rejects with a plain Event when its link to the signalling server fails.
++      this.musicProblem = `Could not send the music to the room: ${err instanceof Error ? why(err) : 'no connection to the room'}`;
++      if (this.musicOn) {
++        this.musicOn = false;
++        this.musicSource = null;
++        this.log({ type: 'music', on: false });
++        this.sendRoster();
++      }
++      this.emit();
++      return false;
++    }
++    const was = this.musicOn;
++    this.musicOn = true;
++    this.musicSource = source;
++    if (!was) this.log({ type: 'music', on: true, source });
++    this.sendRoster();
++    this.emit();
++    return true;
++  }
++
++  /** GM: stop the music for everyone. Players cannot (V1-SCOPE v1.2). */
++  async stopMusic(): Promise<void> {
++    if (!this.opts.gm) return;
++    if (this.musicOn) {
++      this.musicOn = false;
++      this.musicSource = null;
++      this.log({ type: 'music', on: false });
++      // Tell everyone first, so their pages let go of the stream instead of waiting for it.
++      this.sendRoster();
++      this.emit();
++    }
++    await this.room.stopMusic();
++  }
++
++  /** GM: say why the music could not be started (the source could not be opened). */
++  setMusicProblem(text: string | undefined): void {
++    this.musicProblem = text;
++    this.emit();
++  }
++
+   // --- the board (N10) ---
+ 
+   /** True while the GM shows the board (on a player's page: as the GM's roster says). */
+@@ -373,11 +440,12 @@ export class Session {
+     this.room.send(make<BoardGetMsg>(this.opts.id, { t: 'bget' }), uuid);
+   }
+ 
+-  /** A player's page: fetch the GM's screen while the roster says there is one. */
++  /** A player's page: fetch the GM's screen and music (N12) while the roster says there are. */
+   private syncScreen(): void {
+     const gmId = this.opts.gmId;
+     if (this.opts.gm || !gmId) return;
+     this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent ? gmId : null);
++    this.room.watchMusic(this.phase === 'in' && this.musicOn && this.gmPresent ? gmId : null);
+   }
+ 
+   // --- files and notes (N11) ---
+@@ -1217,6 +1285,11 @@ export class Session {
+         this.boardHost.reset();
+         this.log({ type: 'board', on: false });
+       }
++      if (this.musicOn) {
++        this.musicOn = false;
++        this.musicSource = null;
++        this.log({ type: 'music', on: false });
++      }
+       this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
+       this.log({ type: 'end', game: this.opts.gm.game().name });
+     }
+@@ -1282,6 +1355,7 @@ export class Session {
+       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
+       ...(this.screenOn ? { screen: true } : {}),
+       ...(this.boardOn && !this.screenOn ? { board: true as const } : {}),
++      ...(this.musicOn ? { music: true as const } : {}),
+       ...(theme ? { theme } : {}),
+       ...(custom ? { custom } : {}),
+       ...(big ? { big: true } : {}),
+@@ -1367,6 +1441,7 @@ export class Session {
+       this.startedAt = msg.startedAt;
+       this.gmName = msg.gmName;
+       this.screenOn = !!msg.screen;
++      this.musicOn = !!msg.music;
+       const board = !!msg.board;
+       if (this.boardOn && !board) this.boardClient.reset();
+       this.boardOn = board;
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index 28c61d5..8bba131 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -478,3 +478,19 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
+ .files-md pre code { background: none; padding: 0; }
+ .files-md a { color: var(--accent); }
+ .files-md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
++
++/* Music (N12): the GM's 🎵 menu, and the small bar in the top bar while music plays. */
++.music-btn { border-radius: 8px; padding: 10px 14px; }
++.split.music.on .music-btn { color: var(--accent); border-color: var(--accent); }
++.music-menu { min-width: 280px; max-width: min(420px, calc(100vw - 24px)); }
++.music-menu .item { overflow: hidden; text-overflow: ellipsis; }
++.music-menu .menu-head { padding: 4px 8px 2px; text-transform: uppercase; letter-spacing: .04em; }
++.music-menu .note { padding: 4px 8px; white-space: normal; }
++.music-level { padding: 4px 8px; }
++.music-bar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
++.music-bar .music-name { white-space: nowrap; font-weight: 600; }
++.music-bar input[type=range] { width: 96px; padding: 0; accent-color: var(--accent); }
++.music-bar .music-level { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 0; color: var(--dim); }
++.music-bar .sep { width: 1px; align-self: stretch; background: var(--line); }
++.music-bar .music-mute.on { color: var(--bad); }
++.music-bar .danger { color: var(--bad); }
+diff --git a/web/app/src/ui/Music.tsx b/web/app/src/ui/Music.tsx
+new file mode 100644
+index 0000000..9a668ba
+--- /dev/null
++++ b/web/app/src/ui/Music.tsx
+@@ -0,0 +1,269 @@
++// Music (N12): the GM's 🎵 menu in the bottom bar, and the small music bar everyone sees
++// while music plays. The GM's page opens the source and its level here (rtc/music.ts);
++// the session sends it. Players only choose what they hear: their own volume and "Mute
++// for me" (V1-SCOPE v1.2: they cannot stop the music).
++
++import { useEffect, useRef, useState } from 'react';
++import { canPickSpeakers, listDevices } from '../rtc/media';
++import { captureMusic, clampLevel, isMusicDevice, MUSIC_DEVICE, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
++import { loadPrefs, savePrefs } from '../state/prefs';
++import type { Session } from '../state/session';
++
++/** Under the voices by default: music at full level drowns the table. */
++const DEFAULT_VOLUME = 0.7;
++
++/** GM: the music source, its level and the calls to start and stop it. */
++export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
++  const mix = useRef<MusicMix | null>(null);
++  const [level, setLevelState] = useState(() => clampLevel(loadPrefs().musicLevel ?? 1));
++  const [deviceId, setDeviceId] = useState<string | undefined>();
++  const [busy, setBusy] = useState(false);
++
++  const close = () => {
++    mix.current?.close();
++    mix.current = null;
++    setDeviceId(undefined);
++  };
++
++  const stop = async () => {
++    close();
++    await session.stopMusic();
++  };
++
++  const start = async (source: MusicSource) => {
++    if (busy) return;
++    setBusy(true);
++    session.setMusicProblem(undefined);
++    let input: MediaStream;
++    try {
++      input = await captureMusic(source, fake);
++    } catch (err) {
++      setBusy(false);
++      const name = (err as DOMException)?.name;
++      // Closing the browser's picker is a "no", not a problem.
++      if (name === 'NotAllowedError' && source.kind === 'tab') return;
++      if (name === 'AbortError') return;
++      const why = name === 'NotReadableError' ? 'it is in use by another program'
++        : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'it is not there any more'
++        : (err as Error)?.message || String(err);
++      session.setMusicProblem(`Could not open the music source: ${why}`);
++      return;
++    }
++    const next = new MusicMix(input, level);
++    next.setPaused(away);
++    const ok = await session.startMusic(next.output, source.kind);
++    setBusy(false);
++    if (!ok) return next.close();
++    // The old mix's output was stopped by the room when the new stream took its place.
++    mix.current?.close();
++    mix.current = next;
++    // The ID the browser actually opened (the one asked for, or the default input when none was).
++    const opened = source.kind === 'device' ? input.getAudioTracks()[0]?.getSettings().deviceId || source.deviceId : undefined;
++    setDeviceId(opened);
++    if (opened) savePrefs({ musicId: opened });
++    // The tab was closed or "Stop sharing" was pressed, or the device went away.
++    for (const t of input.getAudioTracks()) {
++      t.addEventListener('ended', () => {
++        if (mix.current === next) void stop();
++      });
++    }
++  };
++
++  const setLevel = (v: number) => {
++    const l = clampLevel(v);
++    setLevelState(l);
++    savePrefs({ musicLevel: l });
++    mix.current?.setLevel(l);
++  };
++
++  // ☕ Away (N5): what the GM sends is paused, as the GM's other sound is.
++  useEffect(() => mix.current?.setPaused(away), [away]);
++  // The table closes: let go of the source.
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  useEffect(() => () => close(), []);
++  // The session ended or the room dropped the stream.
++  useEffect(() => {
++    if (!session.musicOn && mix.current) close();
++  });
++
++  return { level, setLevel, start, stop, deviceId, busy };
++}
++
++export type GmMusic = ReturnType<typeof useGmMusic>;
++
++/** GM: the 🎵 button in the bottom bar and its menu. */
++export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDeviceInfo[]; open: boolean; onOpen: () => void; onClose: () => void }) {
++  const { session, music } = p;
++  // Listed again whenever the menu opens: the GM may have just made the music device, and
++  // a page that never opened a microphone gets names only after the first input is opened.
++  const [fresh, setFresh] = useState<MediaDeviceInfo[] | null>(null);
++  useEffect(() => {
++    if (!p.open) return;
++    let alive = true;
++    void listDevices().then((d) => alive && setFresh(d.mics)).catch(() => undefined);
++    return () => { alive = false; };
++  }, [p.open]);
++  const list = fresh ?? p.inputs;
++  const on = session.musicOn;
++  const suggested = pickMusicDevice(list, loadPrefs().musicId);
++  // The music device first, then the rest as the browser lists them.
++  const inputs = [...list].sort((a, b) => Number(isMusicDevice(b.label)) - Number(isMusicDevice(a.label)));
++  const hasDevice = list.some((d) => isMusicDevice(d.label));
++  const pick = (source: MusicSource) => {
++    p.onClose();
++    void music.start(source);
++  };
++  return (
++    <div className={'split music' + (on ? ' on' : '')} onClick={(e) => e.stopPropagation()}>
++      <button
++        className="music-btn"
++        data-act="music-menu"
++        data-music={on ? session.musicSource ?? 'on' : 'off'}
++        aria-haspopup="menu"
++        aria-expanded={p.open}
++        title="Music for everyone: from a sound device or a browser tab"
++        onClick={p.onOpen}
++      >🎵<span className="label"> {on ? 'Music' : 'Music…'} ▾</span></button>
++      {p.open && (
++        <div className="popover up music-menu" data-menu="music" role="menu">
++          <span className="small dim menu-head">Music source</span>
++          {inputs.map((d, i) => {
++            const current = on && session.musicSource === 'device' && music.deviceId === d.deviceId;
++            return (
++              <button
++                key={d.deviceId || i}
++                className={'item' + (current ? ' current' : '') + (!on && d.deviceId === suggested ? ' accent' : '')}
++                data-act="music-device"
++                data-device-id={d.deviceId}
++                data-suggested={d.deviceId === suggested ? '1' : undefined}
++                role="menuitemradio"
++                aria-checked={current}
++                disabled={music.busy}
++                onClick={() => pick({ kind: 'device', deviceId: d.deviceId })}
++              >🎚 {d.label || `Input ${i + 1}`}{current ? ' ✓' : ''}</button>
++            );
++          })}
++          <button
++            className={'item' + (on && session.musicSource === 'tab' ? ' current' : '')}
++            data-act="music-tab"
++            role="menuitemradio"
++            aria-checked={on && session.musicSource === 'tab'}
++            disabled={music.busy}
++            onClick={() => pick({ kind: 'tab' })}
++          >🌐 {on && session.musicSource === 'tab' ? 'Another browser tab…' : 'Music from a browser tab…'}</button>
++          {!hasDevice && (
++            <span className="small dim note" data-music-no-device>
++              No “{MUSIC_DEVICE}” device found. Any input works; a browser tab works without setting anything up.
++            </span>
++          )}
++          {on && (
++            <>
++              <hr />
++              <LevelSlider music={music} />
++              <button className="item danger" data-act="music-stop" onClick={() => { p.onClose(); void music.stop(); }}>⏹ Stop music</button>
++            </>
++          )}
++        </div>
++      )}
++    </div>
++  );
++}
++
++function LevelSlider({ music }: { music: GmMusic }) {
++  return (
++    <label className="music-level" title="How loud the music is for everyone, before their own volume">
++      <span className="small">Sent to everyone</span>
++      <input type="range" min={0} max={1} step={0.05} value={music.level} data-music-level onChange={(e) => music.setLevel(Number(e.target.value))} />
++    </label>
++  );
++}
++
++/**
++ * The music bar: shown while music plays. Everyone: "🎵 Music", their own volume and
++ * "Mute for me", kept on this device. The GM also: the level sent to everyone and Stop.
++ * It plays the music too (silent while away).
++ */
++export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; speakerId?: string }) {
++  const { session } = p;
++  const [volume, setVolume] = useState(() => clampLevel(loadPrefs().musicVolume ?? DEFAULT_VOLUME));
++  const [muted, setMuted] = useState(() => loadPrefs().musicMuted === true);
++  if (!session.musicOn) return null;
++  const stream = session.musicStream;
++  // The GM playing a tab hears the tab itself; playing it here as well would double it.
++  const fromTab = session.isGm && session.musicSource === 'tab';
++  return (
++    <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
++      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="label"> Music</span></span>
++      {fromTab ? (
++        <span className="small dim" data-music-from-tab>from a tab · you hear the tab itself</span>
++      ) : (
++        <>
++          <input
++            type="range"
++            min={0}
++            max={1}
++            step={0.05}
++            value={volume}
++            disabled={muted}
++            data-music-volume
++            aria-label="Music volume for me"
++            title="Music volume, on this device only"
++            onChange={(e) => {
++              const v = clampLevel(Number(e.target.value));
++              setVolume(v);
++              savePrefs({ musicVolume: v });
++            }}
++          />
++          <button
++            className={'quiet music-mute' + (muted ? ' on' : '')}
++            data-act="music-mute"
++            aria-pressed={muted}
++            title={muted ? 'Play the music on this device again' : 'No music on this device; the others still hear it'}
++            onClick={() => {
++              setMuted(!muted);
++              savePrefs({ musicMuted: !muted });
++            }}
++          >{muted ? '🔇 Unmute' : 'Mute for me'}</button>
++          {stream && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
++        </>
++      )}
++      {session.isGm && p.music && (
++        <>
++          <span className="sep" />
++          <LevelSlider music={p.music} />
++          <button className="quiet danger" data-act="music-stop-bar" title="Stop the music for everyone" onClick={() => void p.music!.stop()}>⏹ Stop</button>
++        </>
++      )}
++      {!stream && !session.isGm && <span className="small dim">connecting…</span>}
++    </div>
++  );
++}
++
++/** Plays the music on this page, at this person's own volume, through their chosen speakers. */
++export function MusicSound(p: { stream: MediaStream; volume: number; muted: boolean; speakerId?: string }) {
++  const el = useRef<HTMLAudioElement>(null);
++  useEffect(() => {
++    const a = el.current;
++    if (!a) return;
++    if (a.srcObject !== p.stream) a.srcObject = p.stream;
++    // A page that was not clicked yet may not start sound: the first click starts it.
++    let undo: (() => void) | undefined;
++    void a.play().catch(() => {
++      const again = () => { void a.play().catch(() => undefined); undo?.(); };
++      window.addEventListener('pointerdown', again);
++      undo = () => window.removeEventListener('pointerdown', again);
++    });
++    return () => undo?.();
++  }, [p.stream]);
++  useEffect(() => {
++    const a = el.current;
++    if (!a) return;
++    a.volume = p.volume;
++    a.muted = p.muted;
++  }, [p.volume, p.muted]);
++  useEffect(() => {
++    const a = el.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
++    if (a && canPickSpeakers && p.speakerId) void a.setSinkId?.(p.speakerId).catch(() => undefined);
++  }, [p.speakerId]);
++  return <audio ref={el} autoPlay data-music-sound />;
++}
+diff --git a/web/app/src/ui/Recorder.tsx b/web/app/src/ui/Recorder.tsx
+index bd02be4..974c84b 100644
+--- a/web/app/src/ui/Recorder.tsx
++++ b/web/app/src/ui/Recorder.tsx
+@@ -178,6 +178,9 @@ function RecorderTable(p: {
+   } else {
+     extra = [...peers.map((x) => ({ key: x.id, stream: x.stream })), ...(share ? [{ key: 'screen', stream: share }] : [])];
+   }
++  // The GM's music (N12), wherever sound is on (it is not fetched for one person's link).
++  const music = session.musicStream;
++  if (music) extra = [...extra, { key: 'music', stream: music }];
+ 
+   return (
+     <div
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index 8b07158..d56b3a1 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -11,6 +11,7 @@ import { Chat } from './Chat';
+ import { Files } from './Files';
+ import type { JoinResult } from './JoinScreen';
+ import type { LayoutPref } from './layout';
++import { MusicBar, MusicMenu, useGmMusic } from './Music';
+ import { Settings } from './Settings';
+ import { Stage } from './Stage';
+ import { useSpeaker } from './speaker';
+@@ -82,7 +83,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   const [error, setError] = useState<string>();
+   const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
+   const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
+-  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | null>(null);
++  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null>(null);
+   const [copied, setCopied] = useState(false);
+   const [, bump] = useState(0);
+   const [panel, setPanel] = useState<PanelName | null>(savedPanel);
+@@ -422,6 +423,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+   }, [away, share, session.isGm]);
+   // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
+   // own person: only the others count, and the GM is big before anyone speaks.
++  // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
++  const gmMusic = useGmMusic(session, away, link.fake);
+   const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
+ 
+   let hint: string | null = null;
+@@ -435,6 +438,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+       <header className="topbar">
+         <span className="game">{link.game ?? 'Table'}</span>
+         {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers} {watchers === 1 ? 'spectator' : 'spectators'}</span>}
++        {(session.isGm || phase === 'in') && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
+         <span className="grow" />
+         {topSlot}
+         {/* A free room has no GM page to hand out links. */}
+@@ -447,6 +451,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+       {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
+       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
+       {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
++      {session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
+       {gmMuted && !micOn && (
+         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
+       )}
+@@ -652,6 +657,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+             )}
+           </div>
+         )}
++        {session.isGm && (
++          <MusicMenu session={session} music={gmMusic} inputs={devices.mics} open={open === 'music'} onOpen={() => setOpen(open === 'music' ? null : 'music')} onClose={() => setOpen(null)} />
++        )}
+         {session.isGm ? (
+           <div className="split" onClick={(e) => e.stopPropagation()}>
+             <button className="leave" data-act="end" onClick={() => setOpen(open === 'end' ? null : 'end')}>End session…</button>
+diff --git a/web/app/test/music.mjs b/web/app/test/music.mjs
+new file mode 100644
+index 0000000..2a1971d
+--- /dev/null
++++ b/web/app/test/music.mjs
+@@ -0,0 +1,327 @@
++// Automated check of N12: music from an input device or a browser tab.
++// Needs the built site on http://127.0.0.1:5173 (npm run build && npm run preview)
++// and a Chromium or Chrome on this machine.
++//
++//   node test/music.mjs
++//   CHROME=/path/to/chromium node test/music.mjs
++//   node test/music.mjs --show        with visible windows
++//
++// The GM page uses "store=test": a private folder inside the browser instead of a real
++// folder, because a script cannot click through the browser's folder dialog.
++//
++// The music source is the browser's fake audio input (--use-fake-device-for-media-stream:
++// a beep), and "a browser tab" is the page's own stereo tone (fake=1 in the GM's link),
++// because a script cannot click through the browser's share picker. The sound itself is
++// for ears, by day: these checks only see that it flows, how it is sent, and the controls.
++
++import puppeteer from 'puppeteer-core';
++import { existsSync } from 'node:fs';
++import { execSync } from 'node:child_process';
++
++const arg = (name, dflt) => {
++  const i = process.argv.indexOf('--' + name);
++  return i < 0 ? dflt : process.argv[i + 1] ?? true;
++};
++const SHOW = process.argv.includes('--show');
++const BASE = arg('url', 'http://127.0.0.1:5173/');
++const GAME = 'Music game ' + Math.random().toString(36).slice(2, 6);
++
++function findChrome() {
++  if (process.env.CHROME) return process.env.CHROME;
++  for (const name of ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome', 'brave']) {
++    try {
++      const p = execSync('command -v ' + name, { encoding: 'utf8' }).trim();
++      if (p && existsSync(p)) return p;
++    } catch { /* try the next name */ }
++  }
++  throw new Error('No Chromium or Chrome found. Set CHROME=/path/to/browser');
++}
++
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++async function until(what, fn, timeoutMs = 45000, stepMs = 200) {
++  const t0 = Date.now();
++  while (Date.now() - t0 < timeoutMs) {
++    try { if (await fn()) return Date.now() - t0; } catch { /* not yet */ }
++    await sleep(stepMs);
++  }
++  throw new Error('timed out: ' + what);
++}
++
++const outcome = [];
++let stop = false;
++async function check(title, fn, { needed = false } = {}) {
++  if (stop) return;
++  try {
++    const note = await fn();
++    outcome.push(true);
++    console.log(`PASS  ${title}${note ? '  (' + note + ')' : ''}`);
++  } catch (e) {
++    outcome.push(false);
++    console.log(`FAIL  ${title}  -> ${e.message}`);
++    if (needed) { stop = true; console.log('STOPPED: the other checks need this one'); }
++  }
++}
++
++const browser = await puppeteer.launch({
++  executablePath: findChrome(),
++  headless: !SHOW,
++  args: [
++    '--autoplay-policy=no-user-gesture-required',
++    '--use-fake-ui-for-media-stream',
++    // The GM's music input: Chrome's fake microphone (a beep) instead of a real device.
++    '--use-fake-device-for-media-stream',
++    '--no-first-run',
++    '--disable-background-timer-throttling',
++    '--disable-backgrounding-occluded-windows',
++    '--disable-renderer-backgrounding',
++    ...(process.env.NO_SANDBOX ? ['--no-sandbox'] : []),
++  ],
++});
++
++const errors = [];
++const contexts = [];
++/** A page in its own browser profile, like a separate person. */
++async function open(label, url, own = true) {
++  const ctx = own ? await browser.createBrowserContext() : browser.defaultBrowserContext();
++  if (own) contexts.push(ctx);
++  const page = await ctx.newPage();
++  page.on('pageerror', (e) => errors.push(label + ': ' + e.message));
++  await page.setViewport({ width: 1280, height: 760 });
++  await page.goto(url);
++  return page;
++}
++const click = (page, sel) => page.evaluate((s) => {
++  const el = document.querySelector(s);
++  if (!el) throw new Error('no element ' + s);
++  el.click();
++}, sel);
++/** Types into a React input without needing the tab to be in front. */
++const fill = (page, sel, value) => page.evaluate((s, v) => {
++  const el = document.querySelector(s);
++  if (!el) throw new Error('no element ' + s);
++  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
++  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
++  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
++}, sel, value);
++const submit = (page, sel) => page.evaluate((s) => document.querySelector(s).closest('form').requestSubmit(), sel);
++const has = (page, sel) => page.evaluate((s) => !!document.querySelector(s), sel);
++const text = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? '', sel);
++const attr = (page, sel, name) => page.evaluate((s, n) => document.querySelector(s)?.getAttribute(n) ?? null, sel, name);
++const phase = (page) => attr(page, '.table', 'data-phase');
++const left = (page) => attr(page, '[data-left]', 'data-left');
++const test = (link, extra = '') => link + '&fake=1&auto=1' + extra;
++const playerLinkOf = (name) => attr(gm, `[data-player="${name}"] [data-link]`, 'data-link');
++const showSettings = () => click(gm, '.table .switch button:nth-child(2)');
++const showTable = () => click(gm, '[data-act=start-session]');
++const logText = () => sleep(800).then(() => gm.evaluate(async () => {
++  const root = await navigator.storage.getDirectory();
++  let out = '';
++  async function walk(dir) {
++    for await (const [name, h] of dir) {
++      if (h.kind === 'directory') await walk(h);
++      else if (name.endsWith('.jsonl')) out += await (await h.getFile()).text();
++    }
++  }
++  await walk(root);
++  return out;
++}));
++
++/** The GM's 🎵 menu: open it and click one of its entries. */
++const musicPick = async (sel) => {
++  await click(gm, '[data-act=music-menu]');
++  await until('the music menu', () => has(gm, '[data-menu=music]'), 3000);
++  // The menu lists the inputs again when it opens.
++  await sleep(500);
++  await click(gm, sel);
++};
++const musicState = () => attr(gm, '[data-act=music-menu]', 'data-music');
++/** The music as a page plays it: present, playing, its own volume and mute. */
++const music = (page) => page.evaluate(() => {
++  const a = document.querySelector('audio[data-music-sound]');
++  const t = a?.srcObject?.getAudioTracks?.()[0];
++  return {
++    bar: !!document.querySelector('[data-music-bar]'),
++    playing: !!a && !a.paused && t?.readyState === 'live',
++    volume: a?.volume ?? null,
++    muted: a?.muted ?? null,
++  };
++});
++/** The loudest sample of the music this page receives, over a second (0 to 1). */
++const loudness = (page) => page.evaluate(async () => {
++  const a = document.querySelector('audio[data-music-sound]');
++  if (!a?.srcObject) return -1;
++  const ctx = new AudioContext();
++  const src = ctx.createMediaStreamSource(a.srcObject);
++  const an = ctx.createAnalyser();
++  an.fftSize = 2048;
++  src.connect(an);
++  const buf = new Float32Array(an.fftSize);
++  let peak = 0;
++  for (let i = 0; i < 25; i++) {
++    await new Promise((r) => setTimeout(r, 60));
++    an.getFloatTimeDomainData(buf);
++    for (const s of buf) peak = Math.max(peak, Math.abs(s));
++  }
++  void ctx.close();
++  return peak;
++});
++
++let gm, ann, bob, eye, rec;
++try {
++  gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
++  // Every connection the GM's page makes, to look at how the music is sent.
++  await gm.evaluateOnNewDocument(() => {
++    const Orig = window.RTCPeerConnection;
++    window.__pcs = [];
++    window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc); return pc; };
++    window.RTCPeerConnection.prototype = Orig.prototype;
++  });
++  await gm.reload();
++
++  await check('a table with the GM, two players, a spectator and a recording link with sound', async () => {
++    await until('the new game form', () => has(gm, '[data-section=new-game] input'));
++    await fill(gm, '[data-section=new-game] input', GAME);
++    await submit(gm, '[data-section=new-game] input');
++    await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
++    for (const name of ['Ann', 'Bob']) {
++      await fill(gm, '[data-section=players] form input', name);
++      await submit(gm, '[data-section=players] form input');
++      await until(name + ' in the list', () => has(gm, `[data-player="${name}"]`));
++    }
++    const annLink = await playerLinkOf('Ann');
++    const bobLink = await playerLinkOf('Bob');
++    const watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
++    await until('the recording section', () => has(gm, '[data-section=recording] [data-link]'), 5000);
++    await fill(gm, '[data-rec-show]', 'faces');
++    const recUrl = await attr(gm, '[data-section=recording] [data-link]', 'data-link');
++    await showTable();
++    await until('the GM at the table', async () => (await phase(gm)) === 'in', 30000);
++    ann = await open('ann', test(annLink));
++    bob = await open('bob', test(bobLink));
++    eye = await open('eye', test(watchUrl, '&name=Eye'));
++    rec = await open('rec', recUrl);
++    for (const p of [ann, bob, eye]) await until('a page is let in', async () => (await phase(p)) === 'in');
++    await until('the recording page is let in', async () => (await attr(rec, '.recorder', 'data-phase')) === 'in', 60000);
++  }, { needed: true });
++
++  await check('only the GM has the 🎵 menu; it lists the inputs and the browser tab', async () => {
++    for (const p of [ann, eye]) if (await has(p, '[data-act=music-menu]')) throw new Error('someone else has the music button');
++    for (const p of [gm, ann, eye]) if (await has(p, '[data-music-bar]')) throw new Error('a music bar before any music');
++    await click(gm, '[data-act=music-menu]');
++    await until('the music menu with inputs', async () => (await gm.$$('[data-act=music-device]')).length > 0, 5000);
++    if (!(await has(gm, '[data-act=music-tab]'))) throw new Error('no "Music from a browser tab…"');
++    const names = await gm.evaluate(() => [...document.querySelectorAll('[data-act=music-device]')].map((b) => b.textContent));
++    // No "TTRPG Music" device on a test machine: the menu says so.
++    if (!(await has(gm, '[data-music-no-device]'))) throw new Error('no note about the missing music device');
++    await click(gm, '[data-act=music-menu]');
++    return names.join(', ');
++  });
++
++  let first;
++  await check('the GM picks an input: everyone at the table, the spectator and the recording page play it', async () => {
++    first = await attr(gm, '[data-act=music-device]', 'data-device-id');
++    await musicPick('[data-act=music-device]');
++    await until('the GM sends music from a device', async () => (await musicState()) === 'device', 15000);
++    for (const p of [ann, bob, eye]) await until('the music plays', async () => (await music(p)).playing, 30000);
++    await until('the recording page plays it', () => rec.evaluate(() => [...document.querySelectorAll('[data-rec-sound]')]
++      .some((a) => !a.paused && a.srcObject?.getAudioTracks()[0]?.readyState === 'live' && a.srcObject.getVideoTracks().length === 0)), 30000);
++    const peak = await loudness(ann);
++    // Chrome's fake input beeps about once a second, so a second of listening hears it.
++    if (!(peak > 0.005)) throw new Error('Ann hears nothing: peak ' + peak);
++    if (!(await text(gm, '[data-act=music-menu]')).includes('Music')) throw new Error('the button does not say Music');
++    return `peak ${peak.toFixed(3)}`;
++  });
++
++  await check('the music goes out as stereo Opus with a 128 kbps cap; the voices are left as they were', async () => {
++    const out = await gm.evaluate(() => window.__pcs.filter((pc) => pc.connectionState === 'connected').map((pc) => ({
++      sdp: pc.remoteDescription?.sdp ?? '',
++      audio: pc.getSenders().filter((s) => s.track?.kind === 'audio').map((s) => ({ max: s.getParameters().encodings?.[0]?.maxBitrate ?? 0, settings: s.track.getSettings() })),
++    })));
++    const musicConns = out.filter((c) => /stereo=1;sprop-stereo=1;maxaveragebitrate=128000/.test(c.sdp));
++    if (musicConns.length < 3) throw new Error(`${musicConns.length} music connections asked for stereo; expected the players, the spectator and the recording page`);
++    if (!musicConns.every((c) => c.audio.length === 1 && c.audio[0].max === 128000)) throw new Error('caps: ' + JSON.stringify(musicConns.map((c) => c.audio)));
++    // The voice connections stay as they were.
++    if (out.some((c) => !/maxaveragebitrate=128000/.test(c.sdp) && /stereo=1;sprop-stereo=1/.test(c.sdp))) throw new Error('a voice connection was changed');
++    return `${musicConns.length} music connections`;
++  });
++
++  await check('a player: own volume and "Mute for me", on this device only and kept after a reload; no Stop', async () => {
++    if (await has(ann, '[data-act=music-stop-bar]') || await has(ann, '[data-music-level]')) throw new Error('Ann can stop the music or set the sent level');
++    await fill(ann, '[data-music-volume]', '0.3');
++    await until('the volume follows', async () => Math.abs((await music(ann)).volume - 0.3) < 0.01, 3000);
++    await click(ann, '[data-act=music-mute]');
++    await until('muted for Ann', async () => (await music(ann)).muted === true, 3000);
++    if ((await music(bob)).muted) throw new Error('Bob was muted too');
++    if (!(await music(bob)).playing) throw new Error('Bob stopped hearing it');
++    await ann.reload();
++    await until('Ann is back with the music', async () => (await phase(ann)) === 'in' && (await music(ann)).bar, 60000);
++    await until('still muted, at 0.3', async () => { const m = await music(ann); return m.muted === true && Math.abs(m.volume - 0.3) < 0.01; }, 30000);
++    await click(ann, '[data-act=music-mute]');
++    await until('Ann hears it again', async () => { const m = await music(ann); return m.playing && m.muted === false; }, 30000);
++  });
++
++  await check('☕ Away silences the music for that person; the GM away sends silence', async () => {
++    await click(ann, '[data-act=away]');
++    await until('muted while away', async () => (await music(ann)).muted === true, 3000);
++    await click(ann, '[data-act=back]');
++    await until('back', async () => (await music(ann)).muted === false, 3000);
++    await click(gm, '[data-act=away]');
++    await sleep(1500);
++    const quiet = await loudness(bob);
++    await click(gm, '[data-act=back]');
++    if (!(quiet < 0.002)) throw new Error('Bob still hears music while the GM is away: ' + quiet);
++    await until('music again after the GM is back', async () => (await loudness(bob)) > 0.005, 10000);
++  });
++
++  await check('the level sent to everyone: down to 0 is silence for the players, back up is heard', async () => {
++    await click(gm, '[data-act=music-menu]');
++    await until('the menu', () => has(gm, '[data-menu=music] [data-music-level]'), 3000);
++    await fill(gm, '[data-menu=music] [data-music-level]', '0');
++    await click(gm, '[data-act=music-menu]');
++    await sleep(800);
++    const quiet = await loudness(bob);
++    if (!(quiet < 0.002)) throw new Error('still heard at level 0: ' + quiet);
++    await fill(gm, '[data-music-bar] [data-music-level]', '1');
++    await until('heard again', async () => (await loudness(bob)) > 0.005, 10000);
++    return `peak at 0: ${quiet.toFixed(4)}`;
++  });
++
++  await check('"Music from a browser tab…" replaces the device for everyone', async () => {
++    await musicPick('[data-act=music-tab]');
++    await until('the GM sends a tab', async () => (await musicState()) === 'tab', 15000);
++    if (!(await has(gm, '[data-music-from-tab]'))) throw new Error('the GM\'s bar does not say the tab plays itself');
++    if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays the tab again');
++    for (const p of [ann, bob, eye]) await until('the tab\'s music plays', async () => (await music(p)).playing && (await loudness(p)) > 0.005, 30000);
++    // Back to the input the GM picked first, which the menu now marks.
++    await musicPick(`[data-act=music-device][data-device-id="${first}"]`);
++    await until('the device again', async () => (await musicState()) === 'device', 15000);
++    for (const p of [ann, bob]) await until('the music plays', async () => (await music(p)).playing, 30000);
++  });
++
++  await check('Stop: the bar goes away everywhere; the log has the music on and off', async () => {
++    await click(gm, '[data-act=music-stop-bar]');
++    await until('off', async () => (await musicState()) === 'off', 5000);
++    for (const p of [gm, ann, bob, eye]) await until('no music bar', async () => !(await music(p)).bar, 15000);
++    const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l));
++    if (lines[0]?.on !== true || lines[0]?.source !== 'device' || lines.at(-1)?.on !== false) throw new Error('music lines in the log: ' + JSON.stringify(lines));
++  });
++
++  await check('ending the session while music plays ends it cleanly', async () => {
++    await musicPick('[data-act=music-device]');
++    await until('the music plays', async () => (await music(ann)).playing, 30000);
++    await click(gm, '[data-act=end]');
++    await click(gm, '[data-act=end-yes]');
++    for (const p of [ann, bob, eye]) await until('the page says the session ended', async () => (await left(p)) === 'ended', 15000);
++    const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l).on);
++    if (lines.at(-1) !== false) throw new Error('the log does not show the music ending: ' + JSON.stringify(lines));
++  });
++} catch (e) {
++  console.log('STOPPED: ' + e.message);
++} finally {
++  if (errors.length) console.log('page errors:\n  ' + [...new Set(errors)].join('\n  '));
++  await browser.close();
++}
++
++const TOTAL = 10;
++console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
++process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 5bc0882..4166e04 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -310,6 +310,8 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N11 as built.** *The panel:* 📁 in the rail (`data-act=files-toggle`), in the same slot and width as the chat and settings (`Panel.tsx`), one panel at a time (`src/ui/Files.tsx`). The GM's page and players with their own link have it; guests, spectators and recording pages do not (a guest link is shared, so its files would be nobody's). *Storage:* `games/<id>/files/gm/` and `games/<id>/files/<player id>/`, plain files (`Store.listFiles/readFile/writeFile/renameFile/removeFile`, writes in turn with the other writes). *Rules* in `src/state/files.ts` (`FilesHost`, pure, unit-tested), the same for the GM's own files and for player requests: names made safe by `cleanName` (one name, no folders, no control or direction characters, nothing Windows refuses such as `con.md` or `a:b`, at most 100 characters, a known extension, the same file name in another case counts as taken); players keep `.md` and PNG/JPEG/WebP/GIF, the GM also `.excalidraw` and music (`.mp3 .ogg .oga .opus .wav .flac .m4a .aac`); a note 200 kB and UTF-8, a picture 3.2 MB and starting like a real picture (a web page named `map.png` is refused), 100 files per person; a GM's board file or music is never sent, so its limits (50 MB, 500 MB) only keep the page from reading something huge. *Messages* (**PROTOCOL 6 → 7**: an older GM page would drop every file request and the player's panel would wait in vain with no hint to reload): `freq` (list, read, write, rename, delete), `fres` (answer, with the list or the file's entry, or an error code), `fpart` (bytes in pieces of `PART_CHARS`, like chat pictures, both ways). `parse()` rebuilds them from checked fields only and refuses any name that is not already clean. The GM's page answers a request only from a listed player (not a guest), on the roster, on the connection they were let in on, and only about the folder of the sender's own ID: the request names no person. A player's page takes answers only from the GM page that let it in (`rosterUuid`). The GM's page reads and writes the GM's own files locally, and reads players' folders (list and read only; a write for a player's folder is refused in `Session.fileAsk`). *Notes:* a textarea with a Preview switch; saved one second after the last key with "Saved / Not saved yet / Saving… / Not saved", on closing the note, and the browser asks before leaving with unsaved text; a save that failed because the GM's page was away or did not answer keeps the text and is tried again every 5 s. *Conflict rule:* every save carries the time the writer last read or saved the file (`base`, the file's last-modified time on the GM's disk); when the file changed since, the GM's page answers `changed` and the editor says "“Sheet.md” was changed in the game's folder since you opened it" with **Keep mine** (writes over it) and **Load theirs** (reads it again). *Markdown:* our own small reader (`src/ui/markdown.ts`, unit-tested) instead of `marked`: notes need little (headings, paragraphs with line breaks, lists, task boxes, quotes, code, bold/italic/strikethrough, links), and a reader whose output is React elements cannot produce HTML, so there is no sanitiser to trust or update; links only to plain http(s) addresses (the chat's `links.ts`, now exporting `safeHref`), opening in a new tab with `noopener noreferrer nofollow`; patterns are bounded so a 200 kB note full of stars still renders quickly. *The GM's panel:* a row of tabs "Mine" and one per listed player of the game (whether at the table or not); a player's tab says "Read only. To change a player's files, use the game's folder: files/<id>/", opens notes formatted (or as read-only text) and pictures. *Board files:* "Open on the board" (after "It replaces what is on the board now; this file stays as it is") opens the board if needed and puts the file's scene on it as Excalidraw's own Open does (sent to everyone, saved as `board.excalidraw`; one undo takes it back). *Music:* listed with 🎵; opening one says that playing music from the table needs the helper app, which comes later, and where the file is. **Added beyond the plan:** "📁 Save to my files" in the chat's picture viewer for anyone with files (the GM's "save/view images" for players; saved as "Picture from Ann.png", "… 2.png"); a picture over 3.2 MB that is not a GIF is made smaller (long side 3000 px, WebP or JPEG) before it is added, rather than refused; drag and drop onto the panel; "Delete" moves the file to `games/<id>/removed-files/<person>/<time> <name>` instead of erasing it (as with removed games). **Not done:** live updates of a list (the list is read when the panel opens, on ↻ and after each change; the GM's read-only view has ↻); several people editing the same note at once (not planned; the conflict rule covers the GM editing in the folder or two tabs of one player); the GM making a note *for* a player in the app (by design, through the folder); playing music (needs the helper); no limit on how often a player may write (each write is bounded by the size limits, one upload per person at a time). **To check by eye:** the panel's wording and the tab row with many players; the Markdown preview in both themes; that a note typed on a slow connection shows "Saving…" and "Saved" sensibly; that "Keep mine / Load theirs" reads clearly; a 4 MB phone photo added by a player; "Open on the board" with a large `.excalidraw` file. Unit tests in `files.test.ts` (names, kinds, limits, the "changed" rule, case-only clashes, count), `session.test.ts` (a player's note and picture travel both ways; guests, spectators and a page that skips its own checks are refused; no way into another folder; the GM reads players' lists read only and changes only their own; "changed"; "away"; saving a chat picture; opening a board file), `protocol.test.ts` (strict parsing) and `markdown.test.ts`. Browser check `test/files.mjs` (10 checks: who has the button, a note autosaved into Ann's folder, preview without HTML, Bob sees only his, the GM reads Ann's read only, a change made in the folder warns and "Keep mine" saves, a dropped picture shown, renamed with a path typed in and deleted into `removed-files`, a player refused a board file while the GM opens one on the board for everyone, Bob saving a chat picture, Ann's note after a reload); not run here (no network to the signalling server). Tried here headless on the GM page alone: create, autosave, preview (a `<script>` line stays text), the "changed" warning after an edit in the folder and Keep mine, rename with `Notes/../Evil` (became `Evil.md`), add a picture, a board file and an mp3 through the file dialog, the picture shown, the music note, "Open on the board" (the board shows it and `board.excalidraw` holds it), delete (moved to `removed-files`), Ann's tab read only.
+ 
++**N12 as built.** As decided in OPEN-QUESTIONS 75: the app plays no music; the GM picks **one input** or, as the fallback, **a browser tab**. *The menu:* 🎵 in the GM's bottom bar ("🎵 Music… ▾", `data-act=music-menu`, `data-music=off|device|tab`), menu `data-menu=music`: "MUSIC SOURCE", every audio input (listed again each time the menu opens, so a device made a minute ago is there; one whose name holds "TTRPG Music" first and marked, the input used last wins over it, `pickMusicDevice`), "🌐 Music from a browser tab…", a note when no "TTRPG Music" device exists, and while music plays the level sent to everyone and "⏹ Stop music". A click on another input or tab while music plays switches the source without a stop. *Sending* (`src/rtc/music.ts`, `room.ts`): a device is opened with echo cancelling, noise suppression and automatic volume off and `channelCount` ideal 2; a tab with `getDisplayMedia({video: true, audio: …})`, its picture track stopped at once. The input goes through a Web Audio gain (`MusicMix`, the level sent, saved on the GM's machine as `musicLevel`) into a two-channel destination whose track is published by a **third SDK object** as `<gmId>_music`, sound only. *Bitrate and stereo:* the SDK takes `audioBitrate` on `publish` (it sets `maxBitrate` on the audio sender: 128 kbps), but a cap alone does not raise Chrome's Opus, which aims at about 32 kbps mono. The SDK has no hook for the session description, so `room.ts` wraps `_createConnection` **on the music SDK object only** and edits every answer it receives (`musicSdp`: `stereo=1;sprop-stereo=1;maxaveragebitrate=128000` on Opus, unit-tested); if the SDK changes shape the wrap does nothing and the music goes out mono at the default rate. *Receiving:* the roster says `music: true` (optional; **no PROTOCOL bump**, an older page simply plays no music); players' pages, spectators and recording pages fetch `<gmId>_music` only then (`Room.watchMusic`, retried like the screen). Recording pages play it wherever sound is on, not for a one-person link (`recWant` now has `music`). *The music bar* (`src/ui/Music.tsx`) in the top bar while music plays: "🎵 Music", own volume (starts at 70 %, under the voices) and "Mute for me", both in this browser's prefs (`musicVolume`, `musicMuted`), played through the chosen speakers; the GM's bar also has "Sent to everyone" and "⏹ Stop". Players have neither (V1-SCOPE v1.2). *Choices of mine:* (1) the GM hears **what is sent** (after the level) through the page, because a null sink is silent on its own; from a tab the GM's page plays nothing (the tab plays itself; playing it again would double it), and the bar says so. (2) ☕ Away: the person away hears no music; **the GM away sends silence** (the track is disabled), as the GM's screen-share sound already is (review of N5). If music during a break is wanted, that is a one-line change. (3) After a reload of the GM's page the music does not start again by itself (the source is chosen again with one click). (4) The log gets `music` lines (on with its source, off). **Not done:** titles, cover, play/pause (the MPRIS helper, by day); a level meter for the music in the menu. **The GM sets up by day** (once per login, or in the launcher later): `pactl load-module module-null-sink sink_name=ttrpg_music sink_properties=device.description="TTRPG Music"`, then routes the player program to "TTRPG Music" (pavucontrol or the desktop's sound settings). The browser lists the sink's monitor as an input named **"Monitor of TTRPG Music"**, which the 🎵 menu offers first. To hear the music without the table page, `pactl load-module module-loopback source=ttrpg_music.monitor` plays it to the speakers too (then the GM's own "Mute for me" avoids hearing it twice). **To check by ear:** that the music is stereo and clean at the players (no pumping, no cut-outs while people talk: the voice clean-up must not touch it); `chrome://webrtc-internals` on the GM's machine: the music connections' outbound audio near 128 kbps and the codec line with `stereo=1`; that 70 % default volume sits well under the voices; the level slider has no clicks; a tab's music through the fallback (tick "Share tab audio" in Chrome's picker); that the GM's mic does not pick the music back up from the speakers (echo cancelling should take it out, since the page plays it). Browser check `test/music.mjs` (10 checks: only the GM has the menu; an input reaches players, spectator and recording page and is heard; stereo and the 128 kbps cap on the music connections only; own volume and Mute for me kept after a reload, no Stop for players; Away; the sent level at 0 is silence; the tab fallback and back; Stop and the log; ending the session while music plays); not run here (no network to the signalling server). Tried here headless on the GM page alone, with a stand-in signalling server that answers the room join: the menu, an input started (bar, page plays it at 70 %), the level saved, the tab fallback (bar says the tab plays itself, nothing played), Stop, and Away (sent track disabled, own sound muted). Unit tests in `music.test.ts`, `session.test.ts` (start, switch, stop, players cannot, a room that refuses, a late joiner, end of session), `protocol.test.ts`.
++
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+ Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
+-- 
+2.43.0
+

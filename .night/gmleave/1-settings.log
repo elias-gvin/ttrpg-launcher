@@ -1,0 +1,6 @@
+CONTROL (GM present): note still open after chat and back to files: false
+BEFORE flows Ann {"GM":{"audioKbps":25,"videoKbps":653}} chat counts {"gm":1,"Ann":1}
+NOTICE after ms {} banners Ann: []
+AWAY {"t":20114,"annSeesPlaying":"GM","annFlows":{"GM":{"audioKbps":25,"videoKbps":607}},"dice":{"send":"sent","rollShownOnAnn":true,"annNote":null},"filesList":"Sheet.md","noteStillOpen":false,"noteOpensAgain":true,"noteSave":{"state":"saved","says":"✓ Saved · 10:44 AM"},"music":true,"share":true}
+BACK {"gmInAfterMs":3,"gmPageAt":"table","AnnNoticeGoneMs":4,"AnnSeesGmMs":4,"AnnPhase":"in","annFlows":{"GM":{"audioKbps":24,"videoKbps":612}},"music":true,"share":true,"gmMusicState":"device","filesList":"no list","noteOpen":true,"noteText":"typed while the GM was away","noteSave":{"state":"saved","says":"✓ Saved · 10:44 AM"},"noteOpenAfterClick":"was open","chatCounts":{"gm":2,"Ann":2},"gmHasHelloBefore":true,"annHasHelloBefore":true,"chatAfter":{"send":"sent","gmGotIt":true},"diceAfter":true,"timer":"⏱ 0:01:00"}
+page errors: []

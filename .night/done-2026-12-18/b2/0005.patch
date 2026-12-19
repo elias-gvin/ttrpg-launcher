@@ -1,0 +1,976 @@
+From 311b405769a6f215be20c2f7fc39beb373eb4a23 Mon Sep 17 00:00:00 2001
+From: Oleksandr <noreply@example.invalid>
+Date: Fri, 18 Dec 2026 01:06:14 +0000
+Subject: [PATCH 5/9] Themes: neutral light theme, Custom for everyone, own
+ accent (N7)
+
+The light theme uses neutral greys, darker text and a blue accent. The GM's
+"Theme for everyone" gains Custom: a base plus an accent and a background tint,
+sent in the roster as optional custom {accent, tint} (strict #rrggbb in
+parse(), older pages still get the base). Players get their own accent colour
+in Appearance, overridden while the GM sets a theme. Text colours come from
+the base. The tint is held back so text keeps at least 4.5:1, and an accent
+that is hard to read is moved toward the text colour (ui/colors.ts, unit-tested).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01EnEpPrzUZgwzHNNvg9CJmK
+---
+ web/app/README.md                     |  18 ++-
+ web/app/src/protocol/messages.ts      |  10 ++
+ web/app/src/protocol/protocol.test.ts |  17 ++-
+ web/app/src/state/game.test.ts        |   7 ++
+ web/app/src/state/game.ts             |  12 +-
+ web/app/src/state/prefs.ts            |   2 +
+ web/app/src/state/session.test.ts     |  20 ++++
+ web/app/src/state/session.ts          |  11 +-
+ web/app/src/styles.css                |  50 ++++----
+ web/app/src/ui/GameSettings.tsx       |  62 ++++++++--
+ web/app/src/ui/Settings.tsx           |  25 +++-
+ web/app/src/ui/Table.tsx              |   9 +-
+ web/app/src/ui/colors.test.ts         | 102 ++++++++++++++++
+ web/app/src/ui/colors.ts              | 160 ++++++++++++++++++++++++++
+ web/app/src/ui/theme.ts               |  47 ++++++--
+ web/app/test/share.mjs                |  36 +++++-
+ web/docs/DEV-PLAN.md                  |   2 +
+ 17 files changed, 538 insertions(+), 52 deletions(-)
+ create mode 100644 web/app/src/ui/colors.test.ts
+ create mode 100644 web/app/src/ui/colors.ts
+
+diff --git a/web/app/README.md b/web/app/README.md
+index 30eb8b8..52566e8 100644
+--- a/web/app/README.md
++++ b/web/app/README.md
+@@ -144,8 +144,18 @@ boxes from `place()` in `layout.ts`, so a tile that moves keeps its video and so
+ The ⚙ in the side rail opens the settings in the same panel as the chat. Groups: "you in
+ this game" (name and picture; the GM's are the same two as in Game settings) and "this
+ device" (microphone with level, sensitivity and voice cleanup; camera; speakers; layout;
+-theme). The theme belongs to the device; the GM can set one for everyone in Game
+-settings, which travels in the roster and greys out each person's own switch.
++theme, own accent colour). The theme belongs to the device; the GM can set one for everyone
++in Game settings, which travels in the roster and greys out each person's own switch.
++"Custom" (N7) is a base (dark or light, sent as the plain `theme`, so an older page still
++gets the base) plus `custom: { accent, tint }` in the roster (`themeCustom` in the game
++file), each exactly `#rrggbb` or dropped by `parse()`. `src/ui/colors.ts` works the colours
++out against the base's values (`BASES`, kept equal to `styles.css` by a unit test): text
++colours always come from the base; the tint is mixed into the surfaces only as far as text
++and dim text keep 4.5:1 (faint text 3:1 on the page and panels); an accent that would not
++read as words at 4.5:1 is moved towards the base's text colour; words on accent-coloured
++buttons are black or white. A person's own accent goes through the same check, and the
++GM's theme (any of the three) overrides it while it is set. `ui/theme.ts` sets the results
++as inline CSS variables on `<html>` (`data-theme-custom` = `custom` or `accent`).
+ 
+ At the bottom of Settings and of Game settings, "✉ Report a problem" (N8) opens a mail
+ letter already filled in: app version (`APP_VERSION` in `store.ts`) and protocol, role,
+@@ -190,12 +200,12 @@ over (`Session.rosterUuid`), and only once let in. The session counts them (`ran
+ 
+ ## Checks
+ 
+-    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps)
++    npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours)
+     npm run build && npm run preview &     # serve the built site on :5173
+     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
+     node test/gm.mjs                       # M2: game, links, refusals, remove, end session
+     node test/chat.mjs                     # M3: chat, private messages, rolls, history, log
+-    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute
++    node test/share.mjs                    # M4: screen share, layout, settings panel, theme; N1/N2: video caps, recording link; N5: away, bell, mute; N7: custom theme, own accent
+ 
+ ## Layout
+ 
+diff --git a/web/app/src/protocol/messages.ts b/web/app/src/protocol/messages.ts
+index a967b44..9483f0a 100644
+--- a/web/app/src/protocol/messages.ts
++++ b/web/app/src/protocol/messages.ts
+@@ -8,6 +8,7 @@
+ import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
+ import { isQuality, type Quality } from '../rtc/quality';
+ import { validAvatar } from '../ui/avatar';
++import { isHex } from '../ui/colors';
+ 
+ // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
+ // chat messages with one in it, so it is told to reload instead.
+@@ -47,6 +48,11 @@ export interface RosterMsg extends Base {
+   screen?: boolean;
+   /** The theme the GM set for everyone in this game; absent: each person's own. */
+   theme?: 'dark' | 'light';
++  /**
++   * The GM's custom theme over that base (N7): accent colour and background tint, each
++   * exactly "#rrggbb". An older page ignores it and still gets the base theme.
++   */
++  custom?: { accent: string; tint: string };
+   /** The GM switched on big pictures for tiles whose camera is off. */
+   big?: boolean;
+   /** Room video quality the GM set; absent: auto. */
+@@ -151,6 +157,10 @@ export function parse(data: unknown): Parsed {
+       }
+       if (typeof d.screen !== 'boolean') delete d.screen;
+       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
++      // Colours from another page go into the page's style: only two plain "#rrggbb" values.
++      const c = d.custom as Record<string, unknown> | undefined;
++      if (d.theme && c && typeof c === 'object' && isHex(c.accent) && isHex(c.tint)) d.custom = { accent: c.accent, tint: c.tint };
++      else delete d.custom;
+       if (d.big !== true) delete d.big;
+       if (d.showPrivate !== true) delete d.showPrivate;
+       if (d.noLog !== true) delete d.noLog;
+diff --git a/web/app/src/protocol/protocol.test.ts b/web/app/src/protocol/protocol.test.ts
+index f310725..f417c5a 100644
+--- a/web/app/src/protocol/protocol.test.ts
++++ b/web/app/src/protocol/protocol.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import { buildLink, cleanId, parseLink, recWant } from './link';
+-import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type SayMsg } from './messages';
++import { make, parse, PROTOCOL, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg } from './messages';
+ 
+ describe('join link', () => {
+   it('reads room, password, game and name from the fragment', () => {
+@@ -89,4 +89,19 @@ describe('messages', () => {
+     expect(parse(make<RingMsg>('gm', { t: 'ring' })).ok).toBe(true);
+     expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
+   });
++  it('a custom theme in the roster: two strict "#rrggbb" colours over a base, or nothing (N7)', () => {
++    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
++    const ok = parse(make<RosterMsg>('gm', { ...base, theme: 'dark', custom: { accent: '#4C8DFF', tint: '#2d4a70' } }));
++    expect(ok.ok && (ok.msg as RosterMsg).custom).toEqual({ accent: '#4C8DFF', tint: '#2d4a70' });
++    for (const custom of [{ accent: 'red', tint: '#2d4a70' }, { accent: '#4c8dff', tint: '#2d4a7' }, { accent: '#4c8dff;x', tint: '#2d4a70' }, { accent: '#4c8dff' }, 'x']) {
++      const r = parse({ ...make<RosterMsg>('gm', { ...base, theme: 'dark' }), custom });
++      expect(r.ok && (r.msg as RosterMsg).custom).toBeUndefined();
++      expect(r.ok && (r.msg as RosterMsg).theme).toBe('dark');
++    }
++    // Without a base there is nothing to go over; extra fields are not passed on.
++    const r = parse({ ...make<RosterMsg>('gm', base), custom: { accent: '#4c8dff', tint: '#2d4a70' } });
++    expect(r.ok && (r.msg as RosterMsg).custom).toBeUndefined();
++    const extra = parse({ ...make<RosterMsg>('gm', { ...base, theme: 'light' }), custom: { accent: '#4c8dff', tint: '#2d4a70', x: 'url(a)' } });
++    expect(extra.ok && (extra.msg as RosterMsg).custom).toEqual({ accent: '#4c8dff', tint: '#2d4a70' });
++  });
+ });
+diff --git a/web/app/src/state/game.test.ts b/web/app/src/state/game.test.ts
+index aa7a6be..528ba5c 100644
+--- a/web/app/src/state/game.test.ts
++++ b/web/app/src/state/game.test.ts
+@@ -107,6 +107,13 @@ describe('who is let in', () => {
+     expect(linksChanged(saved, normalize(saved))).toBe(false);
+     expect(normalize(saved).guestLinks).toEqual(saved.guestLinks);
+   });
++  it('a custom theme read from disk keeps two "#rrggbb" colours or is dropped (N7)', () => {
++    const { g } = game();
++    const good = { ...g, theme: 'dark' as const, themeCustom: { accent: '#4c8dff', tint: '#2d4a70' } };
++    expect(normalize(good).themeCustom).toEqual(good.themeCustom);
++    expect(normalize({ ...good, themeCustom: { accent: 'blue', tint: '#2d4a70' } }).themeCustom).toBeUndefined();
++    expect(normalize({ ...good, themeCustom: 'x' as never }).themeCustom).toBeUndefined();
++  });
+   it('Reset all links changes the room secret and every key, and keeps the people', () => {
+     const { g, ivan, guest, watch } = game();
+     const r = resetLinks(g);
+diff --git a/web/app/src/state/game.ts b/web/app/src/state/game.ts
+index f129078..685f50a 100644
+--- a/web/app/src/state/game.ts
++++ b/web/app/src/state/game.ts
+@@ -3,6 +3,7 @@
+ 
+ import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
+ import type { Quality } from '../rtc/quality';
++import { isHex } from '../ui/colors';
+ 
+ /**
+  * Version of the file layout in the storage folder. Raised on any change older code
+@@ -53,6 +54,11 @@ export interface Game {
+    * Absent: each person keeps the theme of their own device.
+    */
+   theme?: 'dark' | 'light';
++  /**
++   * The GM's custom theme (N7): with `theme` as its base, an accent colour and a background
++   * tint, both "#rrggbb". Absent: the plain dark or light theme (or none).
++   */
++  themeCustom?: { accent: string; tint: string };
+   /**
+    * Being tried (GM, 2026-12-17, not decided): with the camera off a person's picture
+    * fills most of their tile instead of a small circle.
+@@ -115,7 +121,11 @@ export const REC = 'rec';
+ export const savesLog = (game: Pick<Game, 'saveLog'>): boolean => game.saveLog !== false;
+ /** Brings a game read from disk to the current shape. */
+ export function normalize(game: Game): Game {
+-  return { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
++  const out = { ...game, guestLinks: commonLinks(game.guestLinks ?? []) };
++  // A custom theme edited by hand into something that is not two "#rrggbb" colours is dropped.
++  const c = out.themeCustom;
++  if (c !== undefined && !(isHex(c?.accent) && isHex(c?.tint))) delete out.themeCustom;
++  return out;
+ }
+ /**
+  * Whether normalize() changed the shared links of a game read from disk, so the file must
+diff --git a/web/app/src/state/prefs.ts b/web/app/src/state/prefs.ts
+index b184b53..2a6905a 100644
+--- a/web/app/src/state/prefs.ts
++++ b/web/app/src/state/prefs.ts
+@@ -21,6 +21,8 @@ export interface Prefs {
+   layout?: 'auto' | 'side' | 'top' | 'grid' | 'speaker';
+   /** Absent: follow the computer's own setting. */
+   theme?: 'system' | 'dark' | 'light';
++  /** This person's own accent colour, "#rrggbb" (N7). Absent: the theme's own. The GM's theme overrides it. */
++  accent?: string;
+   /** The browser's noise suppression, echo cancelling and automatic volume. Absent: on. */
+   cleanup?: boolean;
+   /** Size of the whole interface, 0.8 to 1.5. Absent: 1. */
+diff --git a/web/app/src/state/session.test.ts b/web/app/src/state/session.test.ts
+index 217deb8..08d2da9 100644
+--- a/web/app/src/state/session.test.ts
++++ b/web/app/src/state/session.test.ts
+@@ -294,6 +294,26 @@ describe('screen share, theme and names during the game', () => {
+     for (const s of [t.gm, t.a, t.w]) expect(s.enforcedTheme).toBeUndefined();
+   });
+ 
++  it('a custom theme reaches every page with its colours, and goes back to plain (N7)', async () => {
++    const t = await table();
++    game = { ...game, theme: 'light', themeCustom: { accent: '#1d5fcc', tint: '#b4c6e0' } };
++    t.gm.recheck();
++    await settle();
++    for (const s of [t.gm, t.a, t.w]) {
++      expect(s.enforcedTheme).toBe('light');
++      expect(s.customTheme).toEqual({ accent: '#1d5fcc', tint: '#b4c6e0' });
++    }
++    // A new colour alone is enough to tell the table.
++    game = { ...game, themeCustom: { accent: '#ff0000', tint: '#b4c6e0' } };
++    t.gm.recheck();
++    await settle();
++    expect(t.a.customTheme?.accent).toBe('#ff0000');
++    game = { ...game, themeCustom: undefined };
++    t.gm.recheck();
++    await settle();
++    for (const s of [t.gm, t.a, t.w]) expect([s.enforcedTheme, s.customTheme]).toEqual(['light', undefined]);
++  });
++
+   it('the GM\'s switch for big pictures reaches every page, and goes away again', async () => {
+     const t = await table();
+     expect(t.a.bigAvatars).toBe(false);
+diff --git a/web/app/src/state/session.ts b/web/app/src/state/session.ts
+index c8bfc2f..64d6ce4 100644
+--- a/web/app/src/state/session.ts
++++ b/web/app/src/state/session.ts
+@@ -21,6 +21,8 @@ import { admit, savesLog, type Game } from './game';
+ 
+ /** The chat line of "Break's over: call everyone back" (N5). */
+ export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
++/** The GM's custom theme colours (N7), only with a base theme to go over. */
++const customOf = (game: Game | undefined) => (game?.theme && game.themeCustom ? { accent: game.themeCustom.accent, tint: game.themeCustom.tint } : undefined);
+ /** An error in words, also when it is not an Error object. */
+ /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
+ export const MEDIA_TIMEOUT_MS = 20_000;
+@@ -127,6 +129,7 @@ export class Session {
+       this.gmName = opts.name;
+       this.chat = opts.history ?? [];
+       this.enforcedTheme = opts.gm.game()?.theme;
++      this.customTheme = customOf(opts.gm.game());
+       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
+       this.quality = opts.gm.game()?.quality ?? 'auto';
+       this.showPrivate = !!opts.gm.game()?.showPrivate;
+@@ -195,6 +198,8 @@ export class Session {
+   shareProblem: string | undefined;
+   /** The theme the GM set for everyone, if any. */
+   enforcedTheme: 'dark' | 'light' | undefined;
++  /** The colours of the GM's custom theme over that base (N7), if it is custom. */
++  customTheme: { accent: string; tint: string } | undefined;
+   /** The GM's switch for this game: big pictures in tiles whose camera is off. */
+   bigAvatars = false;
+   /**
+@@ -857,7 +862,7 @@ export class Session {
+       changed = true;
+     }
+     // The theme or a switch for everyone was changed in Game settings: tell the table now.
+-    if (changed || game.theme !== this.enforcedTheme || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
++    if (changed || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || !!game.showPrivate !== this.showPrivate) {
+       this.sendRoster();
+       this.emit();
+     }
+@@ -882,11 +887,13 @@ export class Session {
+   private sendRoster(uuid?: string): void {
+     if (!this.opts.gm || this.startedAt === null) return;
+     const theme = this.opts.gm.game()?.theme;
++    const custom = customOf(this.opts.gm.game());
+     const big = !!this.opts.gm.game()?.bigAvatars;
+     const quality = this.opts.gm.game()?.quality;
+     const showPrivate = !!this.opts.gm.game()?.showPrivate;
+     this.showPrivate = showPrivate;
+     this.enforcedTheme = theme;
++    this.customTheme = custom;
+     this.bigAvatars = big;
+     this.quality = quality ?? 'auto';
+     this.applyCaps();
+@@ -894,6 +901,7 @@ export class Session {
+       t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
+       ...(this.screenOn ? { screen: true } : {}),
+       ...(theme ? { theme } : {}),
++      ...(custom ? { custom } : {}),
+       ...(big ? { big: true } : {}),
+       ...(quality ? { quality } : {}),
+       ...(showPrivate ? { showPrivate: true as const } : {}),
+@@ -969,6 +977,7 @@ export class Session {
+       this.gmName = msg.gmName;
+       this.screenOn = !!msg.screen;
+       this.enforcedTheme = msg.theme;
++      this.customTheme = msg.custom;
+       this.bigAvatars = !!msg.big;
+       this.quality = msg.quality ?? 'auto';
+       this.showPrivate = !!msg.showPrivate;
+diff --git a/web/app/src/styles.css b/web/app/src/styles.css
+index ed6e38d..cd99ddf 100644
+--- a/web/app/src/styles.css
++++ b/web/app/src/styles.css
+@@ -25,29 +25,32 @@
+   --rec-bg: #0e0f12;
+   color-scheme: dark;
+ }
+-/* Light theme (M4). The same names, lighter values; set on <html> by ui/theme.ts. */
++/* Light theme (M4, redone in N7: neutral greys instead of the warm paper tone, darker text,
++   a blue accent). The same names, lighter values; set on <html> by ui/theme.ts. The values
++   are repeated in ui/colors.ts (BASES), which works out custom colours against them; a unit
++   test keeps the two the same. */
+ :root[data-theme=light] {
+-  --bg: #f3f1ec;
+-  --panel: #fbfaf7;
++  --bg: #eceef2;
++  --panel: #f7f8fa;
+   --raised: #ffffff;
+-  --line: #dcd8cf;
+-  --line-strong: #c3beb2;
+-  --text: #22232a;
+-  --dim: #5b5f6b;
+-  --faint: #8a8d96;
+-  --accent: #a96a08;
+-  --bad: #c62f35;
+-  --good: #2f8f4a;
+-  --tile: #d9d6cf;
+-  --hover: #ece9e2;
+-  --warn-bg: #fbefd3;
+-  --warn-line: #e3c98a;
+-  --warn-text: #6a4a08;
+-  --bad-bg: #fbe3e4;
+-  --bad-line: #e7a9ac;
+-  --bad-text: #8c1d22;
++  --line: #d2d6de;
++  --line-strong: #a9b0bc;
++  --text: #14161b;
++  --dim: #454a54;
++  --faint: #5f6570;
++  --accent: #1d5fcc;
++  --bad: #c0212b;
++  --good: #1e7a3a;
++  --tile: #d4d8df;
++  --hover: #e3e6eb;
++  --warn-bg: #fdf0d2;
++  --warn-line: #dfbf72;
++  --warn-text: #573b00;
++  --bad-bg: #fce3e4;
++  --bad-line: #e5a0a4;
++  --bad-text: #7a121a;
+   --on-accent: #ffffff;
+-  --shadow: rgba(60, 50, 30, .22);
++  --shadow: rgba(20, 25, 35, .18);
+   color-scheme: light;
+ }
+ 
+@@ -230,7 +233,7 @@ img.avatar.picture { object-fit: cover; display: block; }
+ .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+ .chat-empty { margin: auto; text-align: center; color: var(--faint); font-size: 13px; line-height: 1.6; }
+ .chat-item { font-size: 14px; line-height: 1.4; }
+-.chat-item.private { background: rgba(224, 166, 74, .08); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
++.chat-item.private { background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
+ .chat-item.error { color: var(--bad-text); font-size: 13px; }
+ .chat-meta { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+ .chat-meta .faint { color: var(--faint); font-size: 11px; }
+@@ -412,3 +415,8 @@ body.resizing { cursor: col-resize; user-select: none; }
+ .away-btn.on, .split.on .split-main, .split.on .split-arrow { color: var(--accent); border-color: var(--accent); }
+ .away-menu { min-width: 280px; }
+ .away-menu .small { white-space: normal; padding: 2px 8px 6px 34px; }
++
++/* Colour pickers (N7): the person's accent in Settings, the GM's custom theme in Game settings. */
++input[type=color] { width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); cursor: pointer; }
++input[type=color]:disabled { opacity: .45; cursor: default; }
++.theme-custom { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; flex-basis: 100%; justify-content: flex-end; }
+diff --git a/web/app/src/ui/GameSettings.tsx b/web/app/src/ui/GameSettings.tsx
+index 290bc28..5daa83d 100644
+--- a/web/app/src/ui/GameSettings.tsx
++++ b/web/app/src/ui/GameSettings.tsx
+@@ -555,34 +555,74 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: (g: Game) => P
+ 
+ /**
+  * The theme for everyone at this table (GM, 2026-12-17, OPEN-QUESTIONS 64). Left alone,
+- * each person keeps the theme of their own device. A custom theme is not built yet; it
+- * will be one more entry here.
++ * each person keeps the theme of their own device. "Custom" (N7): a base (dark or light),
++ * an accent colour and a background tint. Text colours always come from the base, and the
++ * tint is held back where it would make text hard to read (ui/colors.ts).
+  */
+ function Look(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
++  const custom = p.game.theme ? p.game.themeCustom : undefined;
++  const mode = custom ? 'custom' : p.game.theme ?? '';
++  // A colour picker reports every step of a drag: show each at once, write the game file
++  // only once the picking pauses.
++  const [draft, setDraft] = useState(custom);
++  useEffect(() => setDraft(custom), [custom?.accent, custom?.tint]); // eslint-disable-line react-hooks/exhaustive-deps
++  useEffect(() => {
++    if (!draft || !custom || (draft.accent === custom.accent && draft.tint === custom.tint)) return;
++    const t = setTimeout(() => void p.onSave({ ...p.game, themeCustom: draft }), 400);
++    return () => clearTimeout(t);
++  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
++  const pick = (v: string) => {
++    if (v === 'custom') {
++      const base = p.game.theme ?? 'dark';
++      void p.onSave({ ...p.game, theme: base, themeCustom: p.game.themeCustom ?? DEFAULT_CUSTOM[base] });
++    } else {
++      void p.onSave({ ...p.game, theme: v === 'dark' || v === 'light' ? v : undefined, themeCustom: undefined });
++    }
++  };
+   return (
+     <section className="rowbox" data-section="theme">
+       <span className="label">🎨 THEME</span>
+       <span className="faint small grow">
+-        {p.game.theme
+-          ? `Everyone at this table sees the ${p.game.theme} theme; their own switch is greyed out while they are here.`
+-          : 'Each person uses the theme of their own device. You can set one theme for everyone at this table.'}
++        {custom
++          ? `Everyone at this table sees your custom ${p.game.theme} theme; their own switch is greyed out while they are here. Text colours come from the base, so it stays readable.`
++          : p.game.theme
++            ? `Everyone at this table sees the ${p.game.theme} theme; their own switch is greyed out while they are here.`
++            : 'Each person uses the theme of their own device. You can set one theme for everyone at this table.'}
+       </span>
+       <label className="inline small">For everyone
+-        <select
+-          data-game-theme
+-          value={p.game.theme ?? ''}
+-          disabled={p.readOnly}
+-          onChange={(e) => void p.onSave({ ...p.game, theme: e.target.value === 'dark' || e.target.value === 'light' ? e.target.value : undefined })}
+-        >
++        <select data-game-theme value={mode} disabled={p.readOnly} onChange={(e) => pick(e.target.value)}>
+           <option value="">Each person's own</option>
+           <option value="dark">Dark</option>
+           <option value="light">Light</option>
++          <option value="custom">Custom</option>
+         </select>
+       </label>
++      {custom && draft && (
++        <span className="theme-custom" data-theme-custom-row>
++          <label className="inline small">Base
++            <select data-game-theme-base value={p.game.theme} disabled={p.readOnly} onChange={(e) => void p.onSave({ ...p.game, theme: e.target.value === 'light' ? 'light' : 'dark' })}>
++              <option value="dark">Dark</option>
++              <option value="light">Light</option>
++            </select>
++          </label>
++          <label className="inline small">Accent
++            <input type="color" data-game-theme-accent value={draft.accent} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, accent: e.target.value.toLowerCase() })} />
++          </label>
++          <label className="inline small">Background tint
++            <input type="color" data-game-theme-tint value={draft.tint} disabled={p.readOnly} onChange={(e) => setDraft({ ...draft, tint: e.target.value.toLowerCase() })} />
++          </label>
++        </span>
++      )}
+     </section>
+   );
+ }
+ 
++/** Where "Custom" starts: a blue accent and a faint blue-grey tint over the base. */
++const DEFAULT_CUSTOM = {
++  dark: { accent: '#6aa3ff', tint: '#2d4a70' },
++  light: { accent: '#1d5fcc', tint: '#b4c6e0' },
++} as const;
++
+ /**
+  * Switches for things that are being tried and not decided yet (GM, 2026-12-17). Each is
+  * a setting of the game and reaches every page, so the whole table looks the same. This
+diff --git a/web/app/src/ui/Settings.tsx b/web/app/src/ui/Settings.tsx
+index e213a3b..334d446 100644
+--- a/web/app/src/ui/Settings.tsx
++++ b/web/app/src/ui/Settings.tsx
+@@ -9,7 +9,11 @@ import { pickAvatar } from './avatar';
+ import { ReportProblem } from './Report';
+ import { LAYOUTS, type LayoutPref } from './layout';
+ import { usePanelWidth } from './Panel';
++import { BASES } from './colors';
+ import { SCALE_MAX, SCALE_MIN, type ThemePref } from './theme';
++
++/** The accent the colour picker starts from: the one of the theme shown now. */
++const accentOfTheme = (t: ThemePref) => BASES[t === 'system' ? (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : t].accent;
+ import { Avatar } from './Tile';
+ 
+ export interface SettingsProps {
+@@ -44,6 +48,11 @@ export interface SettingsProps {
+   onScale: (s: number) => void;
+   /** Set by the GM for everyone at this table; the person's own switch is then greyed out. */
+   enforcedTheme?: 'dark' | 'light';
++  /** The GM's theme is custom (N7): its own colours over that base. */
++  enforcedCustom?: boolean;
++  /** This person's own accent colour, "#rrggbb" (N7); absent: the theme's own. */
++  accent?: string;
++  onAccent: (a: string | undefined) => void;
+   /** How this page is at the table, in words, for "Report a problem": GM, player, guest player, spectator. */
+   role: string;
+ }
+@@ -212,11 +221,25 @@ export function Settings(p: SettingsProps) {
+           </div>
+           {p.enforcedTheme ? (
+             <div className="small set-enforced" data-theme-enforced={p.enforcedTheme}>
+-              🔒 The GM set the {p.enforcedTheme} theme for everyone in this game.{p.isGm ? ' Change it in Game settings.' : ' Your own choice comes back in other games.'}
++              🔒 The GM set {p.enforcedCustom ? `a custom ${p.enforcedTheme} theme` : `the ${p.enforcedTheme} theme`} for everyone in this game.{p.isGm ? ' Change it in Game settings.' : ' Your own choice comes back in other games.'}
+             </div>
+           ) : (
+             <div className="faint small">System follows your computer's own setting.</div>
+           )}
++          <div className="set-row">
++            <span className="set-label grow">Accent colour</span>
++            {/* A device setting like the theme; the GM's theme for everyone wins while it is set. */}
++            <input
++              type="color"
++              className="set-color"
++              data-accent-pick
++              aria-label="Accent colour"
++              disabled={!!p.enforcedTheme}
++              value={p.accent ?? accentOfTheme(p.theme)}
++              onChange={(e) => p.onAccent(e.target.value.toLowerCase())}
++            />
++            <button className="set-step" data-act="accent-reset" disabled={!!p.enforcedTheme || !p.accent} title="The theme's own accent colour" onClick={() => p.onAccent(undefined)}>Default</button>
++          </div>
+           <div className="set-row">
+             <span className="set-label grow">Interface size</span>
+             <button className="set-step" data-act="scale-down" aria-label="Smaller" disabled={p.scale <= SCALE_MIN} onClick={() => p.onScale(p.scale - 0.1)}>A−</button>
+diff --git a/web/app/src/ui/Table.tsx b/web/app/src/ui/Table.tsx
+index ef125db..ba8237a 100644
+--- a/web/app/src/ui/Table.tsx
++++ b/web/app/src/ui/Table.tsx
+@@ -198,7 +198,11 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+ 
+   // The GM set one theme for everyone at this table.
+   const enforced = session.enforcedTheme;
+-  useEffect(() => enforceTheme(enforced), [enforced]);
++  const custom = session.customTheme;
++  const customKey = custom ? `${custom.accent}${custom.tint}` : '';
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  useEffect(() => enforceTheme(enforced, custom), [enforced, customKey]);
++  const [accent, setAccent] = useState(() => loadPrefs().accent);
+ 
+   // The GM said no, removed this page, or ended the session.
+   const phase: Phase = session.phase;
+@@ -517,6 +521,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
+           scale={scale}
+           onScale={(v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); }}
+           enforcedTheme={enforced}
++          enforcedCustom={!!custom}
++          accent={accent}
++          onAccent={(a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); }}
+           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
+         />
+       )}
+diff --git a/web/app/src/ui/colors.test.ts b/web/app/src/ui/colors.test.ts
+new file mode 100644
+index 0000000..75970a2
+--- /dev/null
++++ b/web/app/src/ui/colors.test.ts
+@@ -0,0 +1,102 @@
++// The themes' colour sums (N7): custom colours never make text hard to read.
++
++import { describe, expect, it } from 'vitest';
++import { accentVars, BASES, contrast, customVars, isHex, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
++import { themeVars } from './theme';
++
++// The stylesheet as text, read from disk: vitest hands a CSS import over empty. Through a
++// name in a variable, because this project has no Node types for the type checker.
++const fsName = 'node:fs';
++const { readFileSync } = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: URL, enc: string): string };
++const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
++
++/** The values of one theme block in styles.css. */
++function cssBlock(selector: string): Record<string, string> {
++  const css = styles;
++  const at = css.indexOf(selector + ' {');
++  const body = css.slice(at, css.indexOf('}', at));
++  const out: Record<string, string> = {};
++  for (const m of body.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/gi)) out[m[1]] = m[2].toLowerCase();
++  return out;
++}
++const CSS_OF = { bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong', text: '--text', dim: '--dim', faint: '--faint', accent: '--accent', onAccent: '--on-accent' } as const;
++
++// A spread of picks, the nasty ones included: white, black, pure primaries, mid greys.
++const PICKS: string[] = ['#ffffff', '#000000', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#808080', '#777777', '#3d5a80', '#e0a64a', '#123456', '#fedcba'];
++for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 85) for (let b = 0; b < 256; b += 85) PICKS.push('#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join(''));
++
++describe('colours', () => {
++  it('accepts only "#" and six hex digits', () => {
++    expect(isHex('#a1B2c3')).toBe(true);
++    for (const bad of ['#abc', 'red', '#12345g', ' #123456', '#1234567', 'url(x)', '#12345', 123456, null, undefined]) expect(isHex(bad)).toBe(false);
++  });
++
++  it('contrast follows WCAG: black on white is 21, a colour on itself 1', () => {
++    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
++    expect(contrast('#777777', '#777777')).toBeCloseTo(1, 5);
++    expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 1);
++    expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
++  });
++
++  it('the themes in styles.css and in colors.ts are the same', () => {
++    for (const [base, sel] of [['dark', ':root'], ['light', ':root[data-theme=light]']] as const) {
++      const css = cssBlock(sel);
++      for (const [k, v] of Object.entries(CSS_OF)) expect(`${k}=${css[v]}`).toBe(`${k}=${BASES[base][k as keyof typeof CSS_OF]}`);
++    }
++  });
++
++  it('the redone light theme: all text and the accent at least 4.5:1 on every surface words are on', () => {
++    const l = BASES.light;
++    for (const s of [l.bg, l.panel, l.raised]) {
++      for (const t of [l.text, l.dim, l.faint, l.accent]) expect(contrast(t, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++    }
++    for (const s of [l.tile, l.hover]) for (const t of [l.text, l.dim]) expect(contrast(t, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++    expect(contrast(l.onAccent, l.accent)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++  });
++
++  it('a custom theme keeps text, dim text and the accent at 4.5:1 or more, whatever is picked', () => {
++    for (const base of ['dark', 'light'] as const) {
++      const b = BASES[base];
++      for (const tint of PICKS) {
++        for (const accent of PICKS.slice(0, 14)) {
++          const v = customVars(b, accent, tint);
++          for (const s of [v['--bg'], v['--panel'], v['--raised'], v['--tile'], v['--hover']]) {
++            expect(isHex(s)).toBe(true);
++            expect(contrast(b.text, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++            expect(contrast(b.dim, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++          }
++          for (const s of [v['--bg'], v['--panel'], v['--raised']]) expect(contrast(v['--accent'], s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++          expect(contrast(v['--on-accent'], v['--accent'])).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++        }
++      }
++    }
++  });
++
++  it('a gentle tint goes in fully; one that would wash the text out is held back', () => {
++    expect(tintStrength(BASES.dark, '#2d4a70')).toBe(1);
++    expect(tintStrength(BASES.dark, '#ffffff')).toBeLessThan(1);
++    expect(tintStrength(BASES.light, '#000000')).toBeLessThan(1);
++    // The defaults "Custom" starts from go in fully (GameSettings, DEFAULT_CUSTOM).
++    expect(tintStrength(BASES.light, '#b4c6e0')).toBe(1);
++    // The picked colour shows: a blue tint makes the dark background bluer.
++    const v = customVars(BASES.dark, '#6aa3ff', '#2d4a70');
++    expect(v['--bg']).not.toBe(BASES.dark.bg);
++    expect(v['--accent']).toBe('#6aa3ff');
++    expect(customVars(BASES.light, '#1d5fcc', '#b4c6e0')['--accent']).toBe('#1d5fcc');
++  });
++
++  it('a readable accent is kept as picked; an unreadable one is moved towards the text colour', () => {
++    expect(accentVars(BASES.dark, '#4c8dff')['--accent']).toBe('#4c8dff');
++    const yellowOnLight = accentVars(BASES.light, '#ffff00')['--accent'];
++    expect(yellowOnLight).not.toBe('#ffff00');
++    expect(contrast(yellowOnLight, BASES.light.raised)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++    for (const c of PICKS) expect(contrast(onAccent(c), c)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
++  });
++
++  it('the GM\'s theme wins over the person\'s own accent; a plain one sets no colours', () => {
++    expect(themeVars('dark', undefined, '#4c8dff')['--accent']).toBe('#4c8dff');
++    expect(themeVars('dark', { base: 'dark' }, '#4c8dff')).toEqual({});
++    expect(themeVars('light', { base: 'light', custom: { accent: '#ff0000', tint: '#00ff00' } }, '#4c8dff')['--accent']).not.toBe('#4c8dff');
++    expect(themeVars('dark', undefined, 'red')).toEqual({});
++  });
++});
+diff --git a/web/app/src/ui/colors.ts b/web/app/src/ui/colors.ts
+new file mode 100644
+index 0000000..9cae722
+--- /dev/null
++++ b/web/app/src/ui/colors.ts
+@@ -0,0 +1,160 @@
++// Colour sums for the themes (N7): the custom theme the GM sets for everyone, and each
++// person's own accent colour.
++//
++// The rule that keeps text readable whatever colours are picked: text colours always come
++// from the base theme (dark or light), never from a picked colour. The picked background
++// tint is mixed into the base's surfaces only as far as the base's text keeps a contrast
++// of at least 4.5:1 (WCAG AA) on them, and an accent that is also used for words (links,
++// quiet buttons) is moved towards the base's text colour until it reaches 4.5:1 as well.
++
++/** Exactly "#" and six hex digits: the only colour form a page accepts from another page or a file. */
++export const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
++
++type RGB = [number, number, number];
++
++function rgb(hex: string): RGB {
++  const n = parseInt(hex.slice(1), 16);
++  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
++}
++function hex(c: RGB): string {
++  return '#' + c.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
++}
++
++/** `a` with `t` (0..1) of `b` mixed in. */
++export function mix(a: string, b: string, t: number): string {
++  const x = rgb(a);
++  const y = rgb(b);
++  return hex([0, 1, 2].map((i) => x[i] + (y[i] - x[i]) * t) as RGB);
++}
++
++/** Relative luminance (WCAG 2). */
++export function luminance(c: string): number {
++  const [r, g, b] = rgb(c).map((v) => {
++    const s = v / 255;
++    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++  });
++  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
++}
++
++/** Contrast ratio (WCAG 2), 1 to 21. */
++export function contrast(a: string, b: string): number {
++  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
++  return (hi + 0.05) / (lo + 0.05);
++}
++
++/** The least contrast text needs on a surface (WCAG AA for normal text). */
++export const MIN_TEXT_CONTRAST = 4.5;
++
++/** The colours of a base theme that the custom colours are worked against. Same values as styles.css. */
++export interface Palette {
++  bg: string; panel: string; raised: string; tile: string; hover: string; line: string; lineStrong: string;
++  text: string; dim: string; faint: string; accent: string; onAccent: string;
++}
++
++export const BASES: Record<'dark' | 'light', Palette> = {
++  dark: {
++    bg: '#15161a', panel: '#1b1c21', raised: '#24262d', tile: '#2b2e36', hover: '#2f323b', line: '#2e313a', lineStrong: '#3a3d46',
++    text: '#e8e6e3', dim: '#a3a7b0', faint: '#6f737c', accent: '#e0a64a', onAccent: '#15161a',
++  },
++  // Redone in N7: neutral greys instead of warm paper, darker text, a blue accent.
++  light: {
++    bg: '#eceef2', panel: '#f7f8fa', raised: '#ffffff', tile: '#d4d8df', hover: '#e3e6eb', line: '#d2d6de', lineStrong: '#a9b0bc',
++    text: '#14161b', dim: '#454a54', faint: '#5f6570', accent: '#1d5fcc', onAccent: '#ffffff',
++  },
++};
++
++/** The surfaces a tint goes into, and how much of it each takes at full strength. */
++const SURFACES = { bg: 0.3, panel: 0.24, raised: 0.16, tile: 0.3, hover: 0.26, line: 0.34, lineStrong: 0.34 } as const;
++type Surface = keyof typeof SURFACES;
++/** Surfaces that words are written on. */
++const READ_ON: Surface[] = ['bg', 'panel', 'raised', 'tile', 'hover'];
++/** Surfaces that faint words (hints, times) are written on: the page and the panels. */
++const FAINT_ON: Surface[] = ['bg', 'panel'];
++
++function surfaces(base: Palette, tint: string, strength: number): Record<Surface, string> {
++  const out = {} as Record<Surface, string>;
++  for (const k of Object.keys(SURFACES) as Surface[]) out[k] = mix(base[k], tint, SURFACES[k] * strength);
++  return out;
++}
++
++/** The least contrast for faint text (hints, times): it is meant to be quieter, but never lost. */
++export const MIN_FAINT_CONTRAST = 3;
++
++/**
++ * Whether the base's text colours stay readable on these surfaces: text and dim text at
++ * least 4.5:1 everywhere, faint text at least 3:1 on the page and the panels.
++ */
++function readable(base: Palette, s: Record<Surface, string>): boolean {
++  for (const k of READ_ON) {
++    for (const t of [base.text, base.dim]) if (contrast(t, s[k]) < MIN_TEXT_CONTRAST) return false;
++    if (FAINT_ON.includes(k) && contrast(base.faint, s[k]) < Math.min(MIN_FAINT_CONTRAST, contrast(base.faint, base[k]) - 0.01)) return false;
++  }
++  return true;
++}
++
++/**
++ * How strongly a tint can go into the base's surfaces (0..1) with the text staying
++ * readable: 1 when nothing stands in the way, less for a tint that would wash the text out.
++ */
++export function tintStrength(base: Palette, tint: string): number {
++  if (readable(base, surfaces(base, tint, 1))) return 1;
++  let lo = 0;
++  let hi = 1;
++  for (let i = 0; i < 14; i++) {
++    const m = (lo + hi) / 2;
++    if (readable(base, surfaces(base, tint, m))) lo = m;
++    else hi = m;
++  }
++  return lo;
++}
++
++/**
++ * An accent colour that reads as words on all these surfaces: the picked colour itself
++ * when it does, else moved towards the base's text colour just far enough.
++ */
++export function readableAccent(accent: string, on: string[], text: string): string {
++  const ok = (c: string) => on.every((s) => contrast(c, s) >= MIN_TEXT_CONTRAST);
++  if (ok(accent)) return accent;
++  let lo = 0;
++  let hi = 1;
++  for (let i = 0; i < 14; i++) {
++    const m = (lo + hi) / 2;
++    if (ok(mix(accent, text, m))) hi = m;
++    else lo = m;
++  }
++  return mix(accent, text, hi);
++}
++
++/**
++ * Words on an accent-coloured button: black or white, whichever reads better. Pure black,
++ * because only black and white together promise 4.5:1 on any colour.
++ */
++export function onAccent(accent: string): string {
++  return contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000';
++}
++
++/** CSS variables to set over a base theme. */
++export type ThemeVars = Record<string, string>;
++
++const CSS_NAME: Record<Surface, string> = {
++  bg: '--bg', panel: '--panel', raised: '--raised', tile: '--tile', hover: '--hover', line: '--line', lineStrong: '--line-strong',
++};
++/** Every variable this file may set, so a page can take them all away again. */
++export const VAR_NAMES = [...Object.values(CSS_NAME), '--accent', '--on-accent'];
++
++/** Only an accent colour (a person's own, N7) over a base theme. */
++export function accentVars(base: Palette, accent: string): ThemeVars {
++  const a = readableAccent(accent, [base.bg, base.panel, base.raised], base.text);
++  return { '--accent': a, '--on-accent': onAccent(a) };
++}
++
++/** The GM's custom theme: a base, an accent and a background tint (N7). */
++export function customVars(base: Palette, accent: string, tint: string): ThemeVars {
++  const s = surfaces(base, tint, tintStrength(base, tint));
++  const out: ThemeVars = {};
++  for (const k of Object.keys(CSS_NAME) as Surface[]) out[CSS_NAME[k]] = s[k];
++  const a = readableAccent(accent, [s.bg, s.panel, s.raised], base.text);
++  out['--accent'] = a;
++  out['--on-accent'] = onAccent(a);
++  return out;
++}
+diff --git a/web/app/src/ui/theme.ts b/web/app/src/ui/theme.ts
+index 9d24ced..02f0eb7 100644
+--- a/web/app/src/ui/theme.ts
++++ b/web/app/src/ui/theme.ts
+@@ -1,21 +1,47 @@
+ // Dark or light, and the size of the interface. The choice belongs to the device (GM, 2026-12-17, OPEN-QUESTIONS 60);
+ // a GM can set one theme for everyone at a table, which then wins while the person is
+-// at that table (item 64).
++// at that table (item 64). N7: the GM's theme can be custom (a base, an accent colour and
++// a background tint), and each person can pick their own accent colour, which the GM's
++// theme overrides while it is set.
+ 
+ import { loadPrefs } from '../state/prefs';
++import { accentVars, BASES, customVars, isHex, VAR_NAMES, type ThemeVars } from './colors';
+ 
+ export type ThemePref = 'system' | 'dark' | 'light';
++export type ThemeBase = 'dark' | 'light';
++/** The custom part of the GM's theme (N7); the base travels as the plain theme. */
++export interface CustomTheme { accent: string; tint: string }
++/** The theme the GM set for everyone: a base, and for a custom theme its two colours. */
++export interface Enforced { base: ThemeBase; custom?: CustomTheme }
+ 
+-let enforced: 'dark' | 'light' | undefined;
++let enforced: Enforced | undefined;
+ const system = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+ 
++/** The variables to set over the base: the GM's custom colours, else the person's own accent, else none. */
++export function themeVars(base: ThemeBase, gm: Enforced | undefined, ownAccent: string | undefined): ThemeVars {
++  if (gm?.custom && isHex(gm.custom.accent) && isHex(gm.custom.tint)) return customVars(BASES[base], gm.custom.accent, gm.custom.tint);
++  if (!gm && isHex(ownAccent)) return accentVars(BASES[base], ownAccent);
++  return {};
++}
++
+ function apply(): void {
+-  const own = loadPrefs().theme ?? 'system';
+-  const theme = enforced ?? (own === 'system' ? (system?.matches ? 'light' : 'dark') : own);
+-  document.documentElement.dataset.theme = theme;
++  const prefs = loadPrefs();
++  const own = prefs.theme ?? 'system';
++  const theme = enforced?.base ?? (own === 'system' ? (system?.matches ? 'light' : 'dark') : own);
++  const root = document.documentElement;
++  root.dataset.theme = theme;
++  // For tests and for CSS: "custom" while the GM's custom theme is on, "accent" for the person's own accent.
++  const mark = enforced?.custom ? 'custom' : isHex(prefs.accent) && !enforced ? 'accent' : '';
++  if (mark) root.dataset.themeCustom = mark;
++  else delete root.dataset.themeCustom;
++  const vars = themeVars(theme, enforced, prefs.accent);
++  for (const name of VAR_NAMES) {
++    if (vars[name]) root.style.setProperty(name, vars[name]);
++    else root.style.removeProperty(name);
++  }
+   // The size of the whole interface (GM, 2026-12-17), also a choice of this device.
+-  const scale = clampScale(loadPrefs().scale ?? 1);
+-  document.documentElement.style.setProperty('zoom', scale === 1 ? '' : String(scale));
++  const scale = clampScale(prefs.scale ?? 1);
++  root.style.setProperty('zoom', scale === 1 ? '' : String(scale));
+ }
+ 
+ export const SCALE_MIN = 0.8;
+@@ -28,9 +54,10 @@ export function applyTheme(): void {
+ }
+ 
+ /** The theme the GM set for the table this page is at; undefined when leaving or when there is none. */
+-export function enforceTheme(theme: 'dark' | 'light' | undefined): void {
+-  if (theme === enforced) return;
+-  enforced = theme;
++export function enforceTheme(theme: ThemeBase | undefined, custom?: CustomTheme): void {
++  const next = theme ? { base: theme, ...(custom ? { custom } : {}) } : undefined;
++  if (JSON.stringify(next) === JSON.stringify(enforced)) return;
++  enforced = next;
+   apply();
+ }
+ 
+diff --git a/web/app/test/share.mjs b/web/app/test/share.mjs
+index 4806a97..16adcf1 100644
+--- a/web/app/test/share.mjs
++++ b/web/app/test/share.mjs
+@@ -447,6 +447,40 @@ try {
+     await click(gm, '[data-act=go-table]');
+   });
+ 
++  await check('custom theme for everyone and a person\'s own accent; text stays readable (N7)', async () => {
++    const look = (page) => page.evaluate(() => {
++      const css = getComputedStyle(document.documentElement);
++      const v = (n) => css.getPropertyValue(n).trim();
++      const lum = (hex) => {
++        const n = parseInt(hex.slice(1), 16);
++        const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map((x) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
++        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
++      };
++      const ratio = (a, b) => { const [h, l] = [lum(a), lum(b)].sort((x, y) => y - x); return (h + 0.05) / (l + 0.05); };
++      return { mark: document.documentElement.dataset.themeCustom ?? '', theme: document.documentElement.dataset.theme, accent: v('--accent'), bg: v('--bg'), text: ratio(v('--text'), v('--bg')), dim: ratio(v('--dim'), v('--panel')) };
++    });
++    await openSettings(ann);
++    await fill(ann, '[data-accent-pick]', '#ff00ff');
++    await until('Ann\'s own accent', async () => (await look(ann)).mark === 'accent', 5000);
++    await showSettings();
++    await fill(gm, '[data-game-theme]', 'custom');
++    await until('the custom row', () => has(gm, '[data-theme-custom-row]'), 5000);
++    await fill(gm, '[data-game-theme-base]', 'light');
++    await fill(gm, '[data-game-theme-tint]', '#000000');
++    await fill(gm, '[data-game-theme-accent]', '#ffff00');
++    for (const p of [ann, bob, eye, gm]) {
++      await until('the custom theme everywhere', async () => { const l = await look(p); return l.mark === 'custom' && l.theme === 'light' && l.accent !== '#ffff00'; }, 10000);
++      const l = await look(p);
++      if (l.text < 4.5 || l.dim < 4.5) throw new Error('text is hard to read: ' + JSON.stringify(l));
++    }
++    if (!(await disabled(ann, '[data-accent-pick]'))) throw new Error('Ann can still pick her accent');
++    await fill(gm, '[data-game-theme]', '');
++    await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'accent' && l.theme === 'dark'; }, 10000);
++    await click(ann, '[data-act=accent-reset]');
++    await until('the theme\'s own accent', async () => (await look(ann)).mark === '', 5000);
++    await click(gm, '[data-act=go-table]');
++  });
++
+   await check('a recording link (OBS) joins by itself, shows the table without names, and nobody sees or counts it', async () => {
+     await showSettings();
+     await until('the recording section', () => has(gm, '[data-section=recording] [data-link]'), 5000);
+@@ -601,6 +635,6 @@ try {
+   await browser.close();
+ }
+ 
+-const TOTAL = 19;
++const TOTAL = 20;
+ console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
+ process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
+diff --git a/web/docs/DEV-PLAN.md b/web/docs/DEV-PLAN.md
+index 1d43181..b8ddaef 100644
+--- a/web/docs/DEV-PLAN.md
++++ b/web/docs/DEV-PLAN.md
+@@ -304,6 +304,8 @@ The GM's note, in Russian, in the project chat: "а, ещё небольшие 
+ 
+ **N5 as built.** As decided in V1-SCOPE v1.1: one Away mode, no timers, no away minutes. *Away:* the ☕ in the bottom bar (players: one button; the GM: ☕ ▾, whose main half steps away and whose menu has "☕ Step away" and "🔔 Break's over: call everyone back" with the line "Posts in the chat and plays a sound for everyone, even people who are away", as in the mockup V11GM). Going away turns the mic and camera off (the same way as the Mic and Camera buttons), mutes every tile and the shared screen, and lays a dim veil with the card "☕ You're away · Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat. · I'm back" (mockup V11Player) over the faces; the chat panel beside it is untouched. "I'm back" restores the mic and camera as they were; while away the Mic and Camera buttons are disabled (their device menus still work), so the restore cannot be crossed. Going away and back is not saved as a device choice, so a reload while away comes back with mic and camera as before. The state is an optional `away: true` on the `media` message (`Peer.away` in `room.ts`): every page shows "☕ Away" on that tile (dimmed), the chat's "To" list says "· ☕ Away", the recording link shows the badge too (hidden with names off). *The bell:* `src/rtc/bell.ts`, two sine notes (880 Hz, then 698 Hz 0.32 s later, each with a quiet overtone, fading over about 1.5 s), in its own `AudioContext`, so it plays on an away page whose tiles are all muted, and on the chosen speakers through `AudioContext.setSinkId` where the browser has it (Chrome, Edge; elsewhere the default output). New messages `ring` (GM to everyone, or to one page) and `mute` (GM to one page); a page acts on them only when let in and only when they come over the connection the GM's roster came over (`rosterUuid`), on top of the room's check that `from` matches the connection, so a player cannot ring or mute anyone (unit-tested with a forged `from`). "Break's over" is a chat line from the GM ("🔔 Break's over: back to the table, please!", `BELL_TEXT`) sent through `say` like any GM message (so it is logged), plus a ring for everyone. An away person's tile on the GM's page has "🔔 Ring". After "I'm back" the GM's page shows a banner "Welcome back. Call everyone back? 🔔 Call everyone back · Not now" (one click). The GM's own page plays the bell too when it rings, so the GM hears what went out. *Mute:* "🔇 Mute (they can unmute)" in the GM's tile menu above "Remove from session…", shown while that person's mic is on, for players only; that page turns its mic off and shows "The GM muted you. You can turn your mic on again when you need it." until OK or the mic is on again; if the person is away, the mic simply stays off after "I'm back". Optional field and two new message types that older pages drop as unknown: **no PROTOCOL bump** (an older page would only miss the bell, the mute and the badge). *Choices of mine:* the session counts rings and mutes (`rang`, `mutedByGm`) and the table acts when the count goes up, so tests can count them (`data-rang` on `.table`); no "Maria stepped away" chat line (shown in the mockup's chat, but not in the decided list; the tile and "To" say it); spectators and free rooms have no ☕ (they send nothing / have no GM to ring). **Not done:** no keyboard shortcut. **To check by ear and eye:** whether the chime is pleasant and loud enough next to voices, that it comes out of the chosen speakers, the dimming, and the wording of the card, the banner and the mute note. Browser check added to `test/share.mjs` (Ann away: veil, mic and camera off, all her tiles muted, the others see ☕, only the GM gets "Ring"; ring to Ann only; "call everyone back" rings both and the line reaches Ann's chat; I'm back restores; the GM mutes Bob, he is told and can unmute; the GM's away and back offers the call, one click rings everyone); unit tests in `session.test.ts`, `protocol.test.ts`, `bell.test.ts`. Tried alone on the GM's page headless: menu, away card, offer and the chat line work, and the bell makes its four oscillators.
+ 
++**N7 as built.** *Light theme redone* (`styles.css`): neutral greys (page `#eceef2`, panels `#f7f8fa`, raised `#ffffff`, tiles `#d4d8df`), darker text (`#14161b`, dim `#454a54`, faint `#5f6570`: all at least 4.5:1 on the page, panels and raised surfaces, unit-tested), a blue accent `#1d5fcc` with white words on it, and slightly stronger warning and error colours. *A discrepancy for the GM:* the plan says "a blue accent as in the dark theme", but the dark theme's accent is amber (`#e0a64a`); its only blue is the speaking outline (`#4c8dff`). I made the light accent blue (a darker shade of that outline, so it reads as words on white) and left the dark theme as it is; if the GM wants dark blue too, it is one line (`--accent` in `:root` and `BASES.dark.accent`). The private-message background now follows the accent (`color-mix`) instead of a fixed amber. *Custom for everyone:* Game settings "For everyone" gains "Custom" with Base (Dark / Light), Accent and Background tint (colour pickers; a drag is shown in the picker at once and saved 0.4 s after it pauses, so the game file is not written at every step). Starting colours: dark `#6aa3ff` on tint `#2d4a70`, light `#1d5fcc` on `#b4c6e0`. Stored as `theme` (the base) plus `themeCustom: { accent, tint }`; `normalize` drops a `themeCustom` that is not two `#rrggbb`. In the roster the base goes as the plain `theme` and the colours as optional `custom: { accent, tint }`, which `parse()` keeps only with a base and with both colours exactly `#` + six hex digits (rebuilt, so no other field rides along; unit-tested with near misses). An older page ignores `custom` and still shows the base: **no PROTOCOL bump**. *Readable whatever is picked* (`src/ui/colors.ts`): text colours always come from the base. The tint is mixed into the surfaces (page 30 %, panels 24 %, raised 16 %, tiles 30 %, hover 26 %, lines 34 %) at the highest strength, found by halving, at which text and dim text keep at least 4.5:1 on every surface with words and faint text 3:1 on the page and panels (faint was already below 4.5:1 in the dark theme, so 4.5 there would forbid any tint). The accent is kept as picked when it reads at 4.5:1 on the page, panels and raised surfaces, else moved towards the base's text colour just far enough; words on accent buttons are black or white, whichever reads better. Unit test: both bases, 110 tints, 14 accents (white, black, primaries, greys): every pair keeps 4.5:1. *Own accent:* Settings → Appearance "Accent colour" (colour picker and "Default"), `prefs.accent`, a device setting checked the same way against the base; while the GM sets any theme for everyone it is overridden (picker greyed out). The note in Settings says "The GM set a custom dark theme for everyone". The results are inline CSS variables on `<html>`; `data-theme-custom` says `custom` or `accent` (tests use it). *What this means in practice:* a light accent on the light base (yellow, say) is darkened to olive, and a strong tint is held back to a faint one; the picker still shows the GM's own pick. **Not done:** no preview in Game settings before the change goes to the table (the change itself is the preview); the recording link keeps its plain dark look. **For the GM to judge by eye:** the new light theme, the starting colours of Custom, and whether held-back tints are still visible enough. Browser check added to `test/share.mjs` (Ann's own accent; the GM's Custom on a light base with a black tint and a yellow accent reaches every page, with text and dim text at 4.5:1 or more and Ann's picker greyed out; back to her own accent, then Default); unit tests in `colors.test.ts`, `protocol.test.ts`, `session.test.ts`, `game.test.ts`.
++
+ ### M5 · OBS link and room video quality → v1 done (rest of item 8)
+ 
+ Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
+-- 
+2.43.0
+
