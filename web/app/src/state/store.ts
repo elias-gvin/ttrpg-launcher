@@ -12,6 +12,7 @@
 //   games/<game id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
+import { prepareAccess, type GameAccess } from './access';
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
 import { NoteVersions } from './noteVersions';
 import { GM_FILES, sameName, validName, validPerson, type FileDisk, type FileEntry } from './files';
@@ -202,6 +203,9 @@ export class Store {
     return this.saveTable({ gmName });
   }
 
+  // Saves may be queued while a previous membership change is being signed.
+  private readonly authorities = new Map<string, GameAccess>();
+
   async listGames(): Promise<Game[]> {
     const games: Game[] = [];
     let dir: Dir;
@@ -215,21 +219,34 @@ export class Store {
       const game = await readJson<Game>(entry as Dir, 'game.json').catch(() => null);
       if (game && typeof game.id === 'string' && Array.isArray(game.players)) {
         const current = normalize(game);
-        games.push(current);
-        // A file from before a fixed shared link (guest, watch, rec) existed: save the
-        // new links once, or their keys would be different after every reload.
-        if (linksChanged(game, current) && !this.readOnly) await this.saveGame(current);
+        if (this.readOnly || game.formatVersion > FORMAT_VERSION) {
+          games.push(current);
+          continue;
+        }
+        // Persist newly issued keys before exposing the first usable invitation.
+        games.push(await this.persist(current, linksChanged(game, current)));
       }
     }
     return games.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  async saveGame(game: Game): Promise<void> {
+  saveGame(game: Game): Promise<Game> {
+    return this.persist(game, true);
+  }
+
+  private async persist(game: Game, write: boolean): Promise<Game> {
     this.guard();
-    await this.inTurn(async () => {
-      const games = await this.root.getDirectoryHandle('games', { create: true });
-      const dir = await games.getDirectoryHandle(game.id, { create: true });
-      await writeJson(dir, 'game.json', { ...game, formatVersion: FORMAT_VERSION });
+    if (game.formatVersion > FORMAT_VERSION) throw new Error('This game needs a newer app.');
+    return this.inTurn(async () => {
+      const access = this.authorities.get(game.id) ?? game.access;
+      const prepared = await prepareAccess({ ...game, access });
+      if (write || prepared.access !== access) {
+        const games = await this.root.getDirectoryHandle('games', { create: true });
+        const dir = await games.getDirectoryHandle(game.id, { create: true });
+        await writeJson(dir, 'game.json', { ...prepared, formatVersion: FORMAT_VERSION });
+      }
+      this.authorities.set(game.id, prepared.access!);
+      return prepared;
     });
   }
 

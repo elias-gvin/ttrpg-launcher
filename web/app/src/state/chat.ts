@@ -1,11 +1,7 @@
 // The chat: messages and dice rolls, and who is shown what.
 //
-// Everything goes through the GM's page (DEV-PLAN, M3). A page sends "say" to the GM;
-// the GM's page gives the message its time and name, rolls the dice if it is a roll,
-// writes it to the log and passes it on to the people who may see it. Why through the
-// GM: one order of messages for everyone, names that cannot be faked, nothing for a page
-// that was not let in, history for people who join late, and a complete log in one
-// place. The GM's page already has to be there for a session to run.
+// When the GM is present the GM sequences traffic and writes the session log.
+// Authenticated permanent seats can also exchange text and public rolls directly.
 
 export const MAX_TEXT = 2000;
 export const MAX_ROLL = 120;
@@ -143,6 +139,8 @@ export function base64ToBlob(b64: string, type: string): Blob {
 }
 
 export interface ChatItem {
+  /** Created locally on Start and End. Never forwarded as a message. */
+  boundary?: 'start' | 'end';
   id: string;
   at: number;
   /** Stream ID and shown name of the sender. */
@@ -258,6 +256,7 @@ export function validItem(v: unknown): v is ChatItem {
   const it = v as Record<string, unknown>;
   const str = (x: unknown, max: number) => typeof x === 'string' && x.length <= max;
   const opt = (x: unknown, max: number) => x === undefined || str(x, max);
+  if (it.boundary !== undefined) return false;
   if (!str(it.id, 120) || typeof it.at !== 'number' || !str(it.from, 120) || !str(it.name, 120)) return false;
   if (!opt(it.to, 120) || !opt(it.toName, 120) || !opt(it.text, MAX_TEXT + 200)) return false;
   if (it.error !== undefined && typeof it.error !== 'boolean') return false;
@@ -308,8 +307,10 @@ export function chatFromLog(text: string): ChatItem[] {
 }
 
 /** Name of the log file for a session, from the moment it started (local time). */
-export function logName(startedAt: number): string {
+export function logName(startedAt: number, legacy = false): string {
   const d = new Date(startedAt);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.jsonl`;
+  // Two consecutive starts in the same second must never share an archive.
+  const fraction = legacy || !d.getMilliseconds() ? '' : '.' + String(d.getMilliseconds()).padStart(3, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}${fraction}.jsonl`;
 }

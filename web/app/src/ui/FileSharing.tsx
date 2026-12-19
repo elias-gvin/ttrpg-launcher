@@ -56,8 +56,8 @@ export function ImportFiles({ session, refresh }: { session: Session; refresh: (
   }
   return (
     <>
-      <button className="quiet" data-act="files-legacy" disabled={busy || (!files && !session.canSay)}
-        title={session.canSay ? 'Older files saved with the GM' : 'Available when the GM is connected'}
+      <button className="quiet" data-act="files-legacy" disabled={busy || (!files && !session.canAskGm)}
+        title={session.canAskGm ? 'Older files saved with the GM' : 'Available when the GM is connected'}
         onClick={() => {
           if (!files) return void importFile();
           list(undefined);

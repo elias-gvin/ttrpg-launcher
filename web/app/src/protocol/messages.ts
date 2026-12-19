@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
@@ -20,7 +21,8 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // 7 (N11): files and notes. An older GM page would drop every file request, and the player's
 // files panel would wait in vain with no hint to reload, so pages are told to reload instead.
 // 8: seat files are local. Only legacy imports use the GM's file service.
-export const PROTOCOL = 8;
+// 9: presence and an active session are independent. Never interpret idle as live play.
+export const PROTOCOL = 9;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -48,15 +50,16 @@ export interface ByeMsg extends Base { t: 'bye' }
 export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
-export interface HelloMsg extends Base { t: 'hello'; key: string; name: string; guest?: string }
+export interface HelloMsg extends Base { t: 'hello'; resume?: number; key: string; name: string; guest?: string }
 export interface RosterEntry {
   id: string; name: string; role: 'player' | 'watch';
   /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
   rec?: true;
+  guest?: true;
 }
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base {
-  t: 'roster'; startedAt: number; gmName: string; people: RosterEntry[];
+  t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
   /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
   screen?: boolean;
   /** The theme the GM set for everyone in this game; absent: each person's own. */
@@ -81,10 +84,20 @@ export interface RosterMsg extends Base {
   /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
   music?: true;
 }
-/** GM to one page: not let in (stale link), or removed from this session. */
+/** GM to one page: not let in (stale link), or disconnected by the GM. */
 export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
 /** GM to everyone: the session is over. */
-export interface EndMsg extends Base { t: 'end' }
+export interface EndMsg extends Base { t: 'end'; startedAt: number; at: number }
+/** A seat proves its own invite. Only public, GM-signed grants are forwarded. */
+export type AccessMsg = Base & (
+  | { t: 'challenge'; nonce: string }
+  | { t: 'proof'; nonce: string; signature: string; rule: SeatRule; name: string }
+  | { t: 'rules'; rules: SeatRule[] }
+);
+export interface TableState { startedAt: number | null; closed: number; gmAt: number }
+export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string }
+/** Period is the session start time, or the negative of the last session ID between games. */
+export interface TableChatMsg extends Base { t: 'tableChat'; period: number; items: ChatItem[]; history?: true }
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
  * over the connection of the GM page that let them in. An older page ignores it as unknown.
@@ -100,7 +113,7 @@ export interface MuteMsg extends Base { t: 'mute' }
  * it, so a message sent twice is shown once.
  */
 export interface SayMsg extends Base {
-  t: 'say'; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
+  t: 'say'; period: number; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
   /** A picture: this announces it, its pieces follow as "part" messages with the same id. */
   image?: ChatImage;
   /** A file that is not a picture (N4): announced like a picture, its pieces follow. */
@@ -163,7 +176,7 @@ export interface PicPartMsg extends Base { t: 'ppart'; key: string; i: number; n
  */
 export interface BigMsg extends Base { t: 'big'; on: boolean }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
-export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
+export interface ChatMsg extends Base { t: 'chat'; period: number; items: ChatItem[] }
 
 /** One directed handout. Only the receiver requests the next piece. */
 export type CopyBody =
@@ -174,7 +187,7 @@ export type CopyBody =
   | { op: 'ack' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type Msg = CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = AccessMsg | PresenceMsg | TableChatMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -193,7 +206,32 @@ export function parse(data: unknown): Parsed {
     return { ok: false, reason: 'malformed' };
   }
   if (d.v > PROTOCOL) return { ok: false, reason: 'newer-version' };
+  const bad = { ok: false, reason: 'malformed' } as const;
+  const time = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'challenge':
+    case 'proof': {
+      if (typeof d.nonce !== 'string' || !/^[a-z0-9]{24}$/.test(d.nonce)) return bad;
+      if (d.t === 'proof' && (!validRule(d.rule) || d.rule.id !== d.from || typeof d.signature !== 'string'
+        || d.signature.length !== 86 || typeof d.name !== 'string' || d.name.length > 120)) return bad;
+      return { ok: true, msg: d as unknown as AccessMsg };
+    }
+    case 'rules':
+      if (!Array.isArray(d.rules) || d.rules.length > 24 || !d.rules.every(validRule)) return bad;
+      return { ok: true, msg: d as unknown as AccessMsg };
+    case 'presence':
+      if ((d.startedAt !== null && !time(d.startedAt)) || !time(d.closed) || !time(d.gmAt)
+        || (typeof d.startedAt === 'number' && d.startedAt <= (d.closed as number))
+        || typeof d.name !== 'string' || d.name.length > 120) return bad;
+      return { ok: true, msg: d as unknown as PresenceMsg };
+    case 'tableChat':
+      if (!Number.isSafeInteger(d.period) || !Array.isArray(d.items) || !d.items.length || d.items.length > 100
+        || !d.items.every(validItem) || (d.history !== undefined && d.history !== true)) return bad;
+      return { ok: true, msg: d as unknown as TableChatMsg };
+    case 'end':
+      if (!time(d.startedAt) || !time(d.at)) return bad;
+      return { ok: true, msg: d as unknown as EndMsg };
     case 'media':
       if (typeof d.mic !== 'boolean' || typeof d.cam !== 'boolean' || typeof d.name !== 'string') {
         return { ok: false, reason: 'malformed' };
@@ -208,11 +246,11 @@ export function parse(data: unknown): Parsed {
       return { ok: true, msg: d as unknown as RingMsg };
     case 'bye':
     case 'ping':
-    case 'end':
     case 'mute':
     case 'bget':
       return { ok: true, msg: d as unknown as Msg };
     case 'hello':
+      if (d.resume !== undefined && !time(d.resume)) return bad;
       if (typeof d.key !== 'string' || typeof d.name !== 'string' || (d.guest !== undefined && typeof d.guest !== 'string')) {
         return { ok: false, reason: 'malformed' };
       }
@@ -223,9 +261,11 @@ export function parse(data: unknown): Parsed {
         p && typeof p === 'object' && typeof (p as RosterEntry).id === 'string'
         && typeof (p as RosterEntry).name === 'string'
         && ((p as RosterEntry).role === 'player' || (p as RosterEntry).role === 'watch'));
-      if (!good || typeof d.startedAt !== 'number' || typeof d.gmName !== 'string') {
+      if (!good || (d.startedAt !== null && !time(d.startedAt)) || (d.closed !== undefined && !time(d.closed))
+        || (d.closedAt !== undefined && !time(d.closedAt)) || typeof d.gmName !== 'string') {
         return { ok: false, reason: 'malformed' };
       }
+      if (d.startedAt === null && (d.screen || d.music || d.board)) return bad;
       if (typeof d.screen !== 'boolean') delete d.screen;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       // Colours from another page go into the page's style: only two plain "#rrggbb" values.
@@ -239,7 +279,10 @@ export function parse(data: unknown): Parsed {
       if (d.recCall !== true) delete d.recCall;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;
-      for (const p of people as Record<string, unknown>[]) if (p.rec !== true) delete p.rec;
+      for (const p of people as Record<string, unknown>[]) {
+        if (p.rec !== true) delete p.rec;
+        if (p.guest !== true) delete p.guest;
+      }
       return { ok: true, msg: d as unknown as RosterMsg };
     }
     case 'denied':

@@ -1,0 +1,125 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { make, type HelloMsg, type PingMsg } from '../protocol/messages';
+import { recWant } from '../protocol/link';
+import { Room, type RoomOptions } from './room';
+
+const mock = vi.hoisted(() => ({
+  view: vi.fn(async (_id: string, _want: object) => {}),
+  stopViewing: vi.fn(),
+  sendData: vi.fn(() => true),
+  announce: vi.fn(),
+  published: null as MediaStream | null,
+  events: new EventTarget(),
+}));
+vi.mock('@vdoninja/sdk', () => ({
+  default: class {
+    addEventListener = mock.events.addEventListener.bind(mock.events);
+    view = mock.view;
+    stopViewing = mock.stopViewing;
+    sendData = mock.sendData;
+    announce = mock.announce;
+    async connect() {}
+    async disconnect() {}
+    async joinRoom() {}
+    async publish(stream: MediaStream) { mock.published = stream; }
+    async replaceTrack(old: MediaStreamTrack, next: MediaStreamTrack) {
+      mock.published!.removeTrack(old);
+      old.stop();
+      mock.published!.addTrack(next);
+    }
+  },
+}));
+
+class Track {
+  enabled = true;
+  stop = vi.fn();
+  constructor(readonly kind: string) {}
+  clone() { return new Track(this.kind); }
+}
+class Stream {
+  constructor(private tracks: Track[] = []) {}
+  clone() { return new Stream(this.tracks.map(t => t.clone())); }
+  getTracks() { return [...this.tracks]; }
+  removeTrack(t: Track) { this.tracks = this.tracks.filter(x => x !== t); }
+  addTrack(t: Track) { this.tracks.push(t); }
+}
+const event = (type: string, detail: object) => mock.events.dispatchEvent(new CustomEvent(type, { detail }));
+const stream = () => new Stream([new Track('audio'), new Track('video')]) as unknown as MediaStream;
+const opts: RoomOptions = { room: 'table', id: 'guest', name: 'Helen', waitForSession: true };
+const enabled = () => mock.published!.getTracks().map(t => t.enabled);
+const uuid = 'gm-peer';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mock.events = new EventTarget();
+  mock.published = null;
+  vi.stubGlobal('MediaStream', Stream);
+  vi.stubGlobal('window', new EventTarget());
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('waiting room media', () => {
+  it('keeps the publisher data channel for admission and isolates guest preview and device changes', async () => {
+    const room = new Room(opts);
+    const preview = stream();
+    await room.join(preview, { mic: true, cam: true });
+    event('listing', { list: ['gm'] });
+    event('dataChannelOpen', { uuid, type: 'publisher' });
+    event('dataReceived', { uuid, data: make<PingMsg>('gm', { t: 'ping' }) });
+    expect(room.peers.get('gm')?.uuid).toBe(uuid);
+    const hello = make<HelloMsg>('guest', { t: 'hello', key: 'secret', name: 'Helen', guest: 'guest' });
+    room.send(hello, uuid);
+    expect(mock.sendData).toHaveBeenCalledWith(hello, uuid);
+    expect(preview.getTracks().every(t => t.enabled)).toBe(true);
+    expect(enabled()).toEqual([false, false]);
+    await room.replaceTrack(preview.getTracks()[1], new Track('video') as unknown as MediaStreamTrack);
+    room.setMedia({ mic: true, cam: false });
+    expect(enabled()).toEqual([false, false]);
+    room.watchScreen('gm');
+    room.watchMusic('gm');
+    expect(mock.view).not.toHaveBeenCalled();
+    const early = new Track('audio');
+    event('track', { streamID: 'gm', uuid, track: early });
+    expect(early.stop).toHaveBeenCalledOnce();
+    room.setAdmitted(true);
+    room.setAdmitted(true);
+    expect(mock.view).toHaveBeenCalledExactlyOnceWith('gm', { audio: true, video: true });
+    expect(enabled()).toEqual([true, false]);
+    const incoming = new Track('audio');
+    event('track', { streamID: 'gm', uuid, track: incoming });
+    room.setAdmitted(false);
+    expect(enabled()).toEqual([false, false]);
+    expect(incoming.stop).toHaveBeenCalledOnce();
+    expect(mock.stopViewing).toHaveBeenCalledWith('gm');
+    await room.leave();
+    expect(mock.published!.getTracks()[0].stop).toHaveBeenCalledOnce();
+  });
+
+  it('OBS waits and then subscribes only to its chosen sources', async () => {
+    const room = new Room({ ...opts, watch: true, want: recWant({ show: 'music', names: false, sound: true }) });
+    await room.join(new MediaStream(), { mic: false, cam: false });
+    event('videoaddedtoroom', { streamID: 'gm', uuid });
+    expect(mock.announce).toHaveBeenCalledOnce();
+    expect(mock.published).toBeNull();
+    expect(mock.view).not.toHaveBeenCalled();
+    room.setAdmitted(true);
+    room.watchMusic('gm');
+    room.watchScreen('gm');
+    expect(mock.view.mock.calls).toEqual([
+      ['gm', { audio: false, video: false }],
+      ['gm_music', { audio: true, video: false }],
+    ]);
+    await room.leave();
+  });
+
+  it('permanent pages still open viewer connections immediately for admission', async () => {
+    const room = new Room({ ...opts, waitForSession: false });
+    const preview = stream();
+    await room.join(preview, { mic: true, cam: true });
+    room.setAdmitted(false);
+    event('listing', { list: ['gm'] });
+    expect(mock.view).toHaveBeenCalledExactlyOnceWith('gm', { audio: true, video: true });
+    expect(mock.published).toBe(preview);
+    await room.leave();
+  });
+});

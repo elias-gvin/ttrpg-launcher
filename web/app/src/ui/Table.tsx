@@ -34,6 +34,8 @@ interface Props {
   topSlot?: ReactNode;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;
+  start?: boolean;
+  lastSeen?: number;
   /** GM only: continue the timer of a session that ran before a reload. */
   startedAt?: number;
   /** GM only: the chat of that session so far. */
@@ -93,11 +95,12 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, guest: link.guest, watch: link.role === 'watch', gm, startedAt, history, saveLog, board, fake: link.fake,
+      gmId: link.gm, key: link.key, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret,
+      guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,7 +225,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       alive = false;
       navigator.mediaDevices.removeEventListener('devicechange', refresh);
       onSession?.(null);
-      session.copies?.stop();
+      session.dispose();
       void room.leave();
       stream.getTracks().forEach((t) => t.stop());
       rawMic.current?.stop();
@@ -475,7 +478,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const watchers = session.watchers();
   const connected = room.status === 'connected';
 
-  // A free room has no GM page, and the chat runs through the GM's page.
+  const checking = session.checking;
+  const active = phase === 'in' && !checking && session.startedAt !== null;
+  const idle = phase === 'in' && !checking && !active;
+  const resuming = active && session.startedAt === startedAt;
   const hasChat = phase !== 'free';
   const chatCount = session.chatView().length;
   const chatOpen = hasChat && panel === 'chat';
@@ -487,7 +493,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // panel. The person's choice is kept per device; while a screen or the board is shown they
   // open at the side, so what the table looks at is not covered without being asked.
   const [filesWide, setFilesWide] = useState(() => (loadPrefs().filesSize ?? 'wide') === 'wide');
-  const showing = !!session.screenStream || session.boardOn;
+  const showing = active && (!!session.screenStream || session.boardOn);
   const wasShowing = useRef(showing);
   useEffect(() => {
     // Something starts being shown (the GM opened a board file, a screen share began): the files step aside for it.
@@ -543,7 +549,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [phonePanel]);
-  const share = session.screenStream;
+  const share = active ? session.screenStream : null;
   // The GM away with a screen share running (review of N5): the picture stays (the table
   // keeps its map or handout), but the share's sound (a tab's music, a video) is paused
   // until the GM is back, as everything else of the GM is. Also for a share started while away.
@@ -560,13 +566,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   const [lostTabMusic, setLostTabMusic] = useState(stopped?.music === 'tab');
   const musicTried = useRef(false);
   useEffect(() => {
-    if (!session.isGm || musicTried.current || stopped?.music !== 'device' || room.status !== 'connected') return;
+    if (!resuming || !session.isGm || musicTried.current || stopped?.music !== 'device' || room.status !== 'connected') return;
     musicTried.current = true;
     const deviceId = loadPrefs().musicId;
     if (deviceId) void gmMusic.start({ kind: 'device', deviceId });
     else setLostTabMusic(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.status]);
+  }, [room.status, resuming]);
   useEffect(() => { if (session.screenOn) setLostShare(false); }, [session.screenOn]);
   useEffect(() => { if (session.musicOn) setLostTabMusic(false); }, [session.musicOn]);
   const bigId = useSpeaker(layout === 'speaker', peers.map((p) => p.id), voices.speaking, session.gmId);
@@ -602,11 +608,11 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
 
   return (
-    <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
+    <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-session={checking ? 'checking' : active ? 'active' : idle ? 'idle' : undefined} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
         <span className="game">{link.game ?? 'Table'}</span>
         {watchers > 0 && <span className="dim small" data-spectators={watchers} title="Spectators watch and listen; they cannot be seen or heard">👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></span>}
-        {(session.isGm || phase === 'in') && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
+        {active && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
         <span className="grow" />
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
@@ -621,36 +627,49 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           Chat history is delayed for {[...session.delayedHistory.values()].join(', ')}. Retrying automatically.
         </div>
       )}
-      {connected && phase === 'in' && !session.gmPresent && (
-        // Says what goes on and what waits (the GM, 2026-12-19: what is happening must be obvious).
-        <div className="banner" data-gm-away>
-          <b>⏸ The GM is not connected right now.</b> You can still talk and see each other.{keepFiles && ' Your files work on this device.'} Chat, dice, music and new arrivals wait for the GM to return. The GM can then share their screen again.
+      {(checking || idle) && (
+        <div className="table-state" role="status">
+          <strong>{checking ? 'Checking session…' : 'Session not started'}</strong>
+          {idle && session.isGm && <button className="primary" data-act="table-start" onClick={() => session.start()}>Start session</button>}
+          {idle && !session.canAskGm && <span data-gm-away>{session.gmPresent ? 'Reconnecting to GM…' : 'GM offline'}</span>}
+        </div>
+      )}
+      {connected && active && !session.canAskGm && session.gmPresent && (
+        <div className="banner" role="status">Reconnecting to GM…</div>
+      )}
+      {connected && active && !session.gmPresent && (
+        <div className="banner" role="status" data-gm-away data-gm-warning={session.gmWarning || undefined}>
+          <b>GM disconnected.</b>{' '}
+          {session.gmWarning
+            ? 'The session will end within five minutes unless the GM returns. Regular players stay at the table.'
+            : 'The session ends after 30 minutes without the GM.'}
+          {!link.guest && !watch && ' Calls, public chat, open rolls and files still work.'}
         </div>
       )}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
-      {session.isGm && lostShare && !session.screenOn && (
+      {resuming && session.isGm && lostShare && !session.screenOn && (
         <div className="banner" data-share-lost>
           Your share stopped when the page closed.{' '}
           <button className="quiet" data-act="share-again" onClick={() => { setLostShare(false); void session.startShare(); }}>Share again</button>{' '}
           <button className="quiet" onClick={() => setLostShare(false)}>Dismiss</button>
         </div>
       )}
-      {session.isGm && gmMusic.held && session.musicOn && (
+      {active && session.isGm && gmMusic.held && session.musicOn && (
         // A click anywhere lets it play (MusicMix); this button is simply the obvious place to click.
         <div className="banner" data-music-held>
           🎵 Your music is back, but the players hear silence until you click on this page: the browser asks for a click after a page is opened.{' '}
           <button className="quiet" data-act="music-play">Let it play</button>
         </div>
       )}
-      {session.isGm && lostTabMusic && !session.musicOn && (
+      {resuming && session.isGm && lostTabMusic && !session.musicOn && (
         <div className="banner" data-music-lost>
           Your music stopped when the page closed.{' '}
           <button className="quiet" data-act="music-again" onClick={(e) => { e.stopPropagation(); setLostTabMusic(false); setOpen('music'); }}>Choose the music again</button>{' '}
           <button className="quiet" onClick={() => setLostTabMusic(false)}>Dismiss</button>
         </div>
       )}
-      {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
-      {session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
+      {active && session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
+      {active && session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
       {gmMuted && !micOn && (
         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
       )}
@@ -671,11 +690,15 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       <div className="middle">
       <div className="stage" inert={!!phonePanel}>
       {/* Above the tiles, not over them: the person's own camera picture made it hard to read (GM, 2026-12-16). */}
-      {connected && phase === 'waiting' && !session.gmPresent && (
+      {connected && phase === 'waiting' && !checking && (
         <div className="not-started" data-waiting="1">
-          <b>The game has not started yet</b>
-          <span>This page joins by itself when the GM starts the session. You can leave it open.</span>
-          <span className="small">If the GM says the session is already running, this link is out of date: ask for the current one.</span>
+          {link.guest || watch ? <>
+            <b>Waiting for the session</b>
+            <span>This page joins automatically when the GM starts the session.</span>
+          </> : <>
+            <b>Waiting for the GM</b>
+            <span>This invitation needs the GM at the table. Ask for a fresh personal link to join without the GM.</span>
+          </>}
         </div>
       )}
 
@@ -700,7 +723,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         files={wideFiles ? holdFiles : undefined}
         big={bigId}
         hint={hint}
-        board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
+        board={active && session.boardOn ? <BoardSlot session={session} /> : undefined}
         tiles={[
           ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} avatarLarge={session.selfAvatarLarge} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
           ...peers.map((p) => (
@@ -808,7 +831,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         ) : (
           <button className={'away-btn ico' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? 'You are away. Click to come back' : 'Step away for a moment'} aria-label={away ? 'You are away. Click to come back' : 'Step away for a moment'} onClick={() => goAway(!away)}><AwayIcon /></button>
         ))}
-        {session.isGm && (
+        {active && session.isGm && (
           // What the players see in the middle (item 73): the board, a shared screen, or nothing.
           <div className="split show" onClick={(e) => e.stopPropagation()}>
             <button
@@ -841,17 +864,17 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
             )}
           </div>
         )}
-        {session.isGm && (
+        {active && session.isGm && (
           <MusicMenu session={session} music={gmMusic} inputs={devices.mics} open={open === 'music'} onOpen={() => setOpen(open === 'music' ? null : 'music')} onClose={() => setOpen(null)} />
         )}
-        {session.isGm ? (
+        {active && session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>
             <button className="leave ico wide" data-act="end" title="End the session for everyone…" aria-label="End the session for everyone…" aria-haspopup="dialog" aria-expanded={open === 'end'} onClick={() => setOpen(open === 'end' ? null : 'end')}><PowerIcon /><span>End</span></button>
             {open === 'end' && (
               <div className="popover up confirm">
-                End the session for everyone?
+                End the session? Regular players stay at the table.
                 <div className="row">
-                  <button className="item danger" data-act="end-yes" onClick={() => void session.end()}>End session</button>
+                  <button className="item danger" data-act="end-yes" onClick={() => { setOpen(null); void session.end(); }}>End session</button>
                   <button className="item" onClick={() => setOpen(null)}>Cancel</button>
                 </div>
               </div>
@@ -860,10 +883,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         ) : (
           <>
             {phone && rail}
-            <button className="leave ico" title="Leave the table" aria-label="Leave the table" onClick={leave}><LeaveIcon /></button>
+            {session.isGm ? (
+              <button className="leave ico wide" data-act="table-leave" disabled={checking} onClick={() => void session.close()}><LeaveIcon />Leave table</button>
+            ) : (
+              <button className="leave ico" title="Leave the table" aria-label="Leave the table" onClick={leave}><LeaveIcon /></button>
+            )}
           </>
         )}
-        <span className="side right">{session.startedAt !== null && <Timer since={session.startedAt} />}</span>
+        <span className="side right">{active && session.startedAt !== null && <Timer since={session.startedAt} />}</span>
       </footer>
     </div>
   );

@@ -5,7 +5,8 @@ import { Files } from '../src/ui/Files';
 import { parse } from '../src/protocol/messages';
 import { Chat } from '../src/ui/Chat';
 import { Recorder } from '../src/ui/Recorder';
-import { newGame, newPlayer } from '../src/state/game';
+import { parseLink } from '../src/protocol/link';
+import { newGame, newPlayer, playerLink } from '../src/state/game';
 import { Store } from '../src/state/store';
 import { Session } from '../src/state/session';
 import { Room } from '../src/rtc/room';
@@ -37,7 +38,7 @@ window.mountBoard = on => root.render(on ? <Board session={board} /> : null);
 window.calls = [];
 window.showChat = present => {
   const session = {
-    isGm: true, gmId: 'gm', phase: 'in', canSay: true, chatView: () => [],
+    isGm: true, gmId: 'gm', phase: 'in', canSay: true, canAskGm: true, chatView: () => [],
     chatPeople: () => present ? [{ id: 'a', name: 'Ann' }] : [],
     say: (draft, to) => window.calls.push({ draft, to }),
     sayFile: () => window.calls.push('file'),
@@ -46,7 +47,7 @@ window.showChat = present => {
 };
 
 // Replace only transport. Session still handles admission, the directory, and file transfers.
-window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann'), newPlayer('Bob')] }) => {
+window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann'), newPlayer('Bob')] }, noGM = false) => {
   const members = new Map();
   const base = { room: game.room, password: game.password };
   function connect(opts) {
@@ -75,9 +76,17 @@ window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann
     return session;
   }
   const { store } = await Store.restore(true);
-  await store.saveGame(game);
+  game = await store.saveGame(game);
+  if (noGM) {
+    // The players' first contact is over the real local data channel below.
+    [window.ann, window.bob] = game.players.map(p => {
+      const { gm, ...link } = parseLink(new URL(playerLink(location.origin, game, p)).hash);
+      return connect({ ...link, gmId: gm });
+    });
+    return;
+  }
   window.gmDisk = store.filesOf(game.id);
-  window.gmPage = connect({ id: game.gmId, name: 'GM', gm: { game: () => game, seen() {}, log() {}, files: gmDisk } });
+  window.gmPage = connect({ id: game.gmId, name: 'GM', start: true, gm: { game: () => game, seen() {}, log() {}, files: gmDisk } });
   const join = ({ id, name, key }) => connect({ id, name, key, gmId: game.gmId });
   window.ann = join(game.players[0]);
   window.joinBob = () => { window.bob = join(game.players[1]); };

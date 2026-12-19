@@ -34,7 +34,7 @@ export interface TileProps {
   muted?: boolean;
   onVolume?: (v: number) => void;
   speakerId?: string;
-  /** GM only: remove this person from the session. */
+  /** GM only: end this connection. */
   onRemove?: () => void;
   /** GM only: turn this person's microphone off; they can turn it on again (N5). */
   onMute?: () => void;
@@ -205,13 +205,13 @@ export function Tile(p: TileProps) {
                 <button className="item" data-act="mute" onClick={() => { p.onMute!(); setMenu(false); }}>🔇 Mute (they can unmute)</button>
               )}
               {p.onRemove && !confirming && (
-                <button className="item danger" onClick={() => setConfirming(true)}>Remove from session…</button>
+                <button className="item danger" onClick={() => setConfirming(true)}>Disconnect from table…</button>
               )}
               {p.onRemove && confirming && (
                 <div className="confirm small">
-                  Remove {p.name} until the table is opened again?
+                  Disconnect {p.name}? They can rejoin with the same link.
                   <div className="row">
-                    <button className="item danger" data-act="remove" onClick={p.onRemove}>Remove</button>
+                    <button className="item danger" data-act="remove" onClick={p.onRemove}>Disconnect</button>
                     <button className="item" onClick={() => setConfirming(false)}>Cancel</button>
                   </div>
                 </div>

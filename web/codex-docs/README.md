@@ -70,10 +70,20 @@ For future entries, record the date, speaker, choice, reason, tradeoff and any d
 
 ## Local files and direct copies
 
-19 December 2026 · implementation after `e00e38d`, covering F01–F05 and the replacement of Q77. See [the operating guide](../app/README.md#files-and-notes-n11) and [the transfer protocol](../app/src/state/copies.ts).
+19 December 2026 · implementation in `bdcefe6`, covering F01–F05 and the replacement of Q77. See [the operating guide](../app/README.md#files-and-notes-n11) and [the transfer protocol](../app/src/state/copies.ts).
 
 - Permanent players choose local storage on first opening Files. No installation, account, launch prompt or automatic replication. The GM’s own collection stays in the workspace. Older seat files are available for selective, read-only import while connected to the GM.
 - The sending browser keeps immutable copies until receipt or cancellation. The initial limits are 100 queued recipients per game and sender, 200 kB per note and 3.2 MB per picture or PDF. The receiver requests one part at a time. Clearing site data or changing devices can remove access to the queue and receipts.
 - Codex chose five local snapshots per Markdown filename with five minutes between routine snapshots. History stays with its original folder and filename. Restore makes a copy. Folder switches leave files where they are. These defaults are adjustable implementation choices.
 - Chromium checks use disposable OPFS storage, a local test admission harness and a real loopback WebRTC data channel. They cover a GM receiving a copy, legacy import, a sender reload, offline delivery, name collisions, acknowledged delivery after GM loss and version recovery. Real signalling, multiple machines, OS directory pickers and phones still need field tests.
-- Open risks include a crash between file write and receipt commit, external edits racing the final write and browser storage eviction. No automatic backup or independent first admission yet. Next architectural work separates the table from a running session and reconciles GM-issued access rules. Chat and dice still depend on the GM.
+- Open risks include a crash between file write and receipt commit, external edits racing the final write and browser storage eviction. This milestone left independent admission, chat and dice for the following pass.
+
+## Table and session implementation
+
+19 December 2026 · after `bdcefe6` · T04–T09. See [running the table](../app/README.md#table-and-session) and [the Russian checklist](playtest.ru.md).
+
+- The connection belongs to the game. The session controls time, logging, temporary audiences and presentation. Disconnection, removing a seat and End have separate effects. The GM can still start immediately.
+- Re-copy personal invitations to allow an independent first visit. The GM workspace stores signing keys and versioned public seat rules. Peers prove possession of their own invitation and exchange verified rules even with file sync off. The highest known signed revision wins. A partition can hide a later removal until contact resumes.
+- Regulars exchange text, direct messages, public rolls and file copies without the GM. A peer can supply eligible current-session history. The GM can recover public messages and public rolls. A direct message exchanged while the GM is absent stays with its participants. Full peer archives, spectator writing and independent attachment hosting remain separate work.
+- Two minutes without any regular or GM ends play. The provisional GM timeout warns at 25 minutes and ends play at 30. A stale GM heartbeat gets an eight-second check for a witness. This bounds the wait after reopening a tab but a slow reconnection can miss the window.
+- Vitest covers multiple participants, stale and renewed access, session history, hidden rolls before and after Reveal, and both timeouts. Chromium exercises real UI with simulated room membership and a separate loopback WebRTC pair with fresh invitations. Live signalling, external OBS and multiple physical devices still need a rehearsal.

@@ -89,7 +89,10 @@ describe('the log', () => {
     expect(list[1].roll?.revealed).toBe(true);
   });
   it('names the file after the start of the session', () => {
-    expect(logName(new Date(2026, 11, 17, 0, 5, 9).getTime())).toBe('2026-12-17_00-05-09.jsonl');
+    const at = new Date(2026, 11, 17, 0, 5, 9).getTime();
+    expect(logName(at)).toBe('2026-12-17_00-05-09.jsonl');
+    expect(logName(at + 1)).toBe('2026-12-17_00-05-09.001.jsonl');
+    expect(logName(at + 1, true)).toBe(logName(at));
   });
 });
 

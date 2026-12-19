@@ -334,14 +334,16 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
     }
     const kept = unsaved.notes.has(f.name);
     const bad = unsaved.troubled(f.name);
-    const sub = kind === 'board' ? (isGm ? 'open on the board' : sizeText(f.bytes)) : kind === 'music' ? 'plays in your own player' : sizeText(f.bytes);
+    const boardLocked = kind === 'board' && session.startedAt === null;
+    const sub = boardLocked ? 'Start a session to show the board' : kind === 'board' ? (isGm ? 'open on the board' : sizeText(f.bytes)) : kind === 'music' ? 'plays in your own player' : sizeText(f.bytes);
     return (
       <Fragment key={f.name}>
         <div className={'files-row' + (opened?.name === f.name ? ' on' : '') + (bad ? ' bad' : '')} data-file={f.name} data-kind={kind}>
           <button
             className="files-open"
             data-act="file-open"
-            title={kind === 'board' ? 'Open on the board' : kind === 'music' ? 'Music' : 'Open'}
+            disabled={boardLocked}
+            title={boardLocked ? sub : kind === 'board' ? 'Open on the board' : kind === 'music' ? 'Music' : 'Open'}
             onClick={() => {
               if (kind === 'board') setBoarding(boarding === f.name ? null : f.name);
               else open(f);
@@ -379,7 +381,7 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
             <div className="small dim">It is moved to “removed-files” in your folder.</div>
           </div>
         )}
-        {boarding === f.name && (
+        {!boardLocked && boarding === f.name && (
           <div className="files-confirm" data-files-confirm="board">
             Open “{f.name}” on the board? It replaces what is on the board now; this file stays as it is.{' '}
             <button className="quiet" data-act="file-board-ok" onClick={() => { setBoarding(null); void run(() => session.openOnBoard(f.name), f.name); }}>Open on the board</button>{' '}

@@ -3,8 +3,7 @@
 // (PRD §7.7). Why a library: dice notation has many edge cases and this one is widely
 // used and maintained.
 //
-// It is loaded only when the first roll is made, and only on the GM's page, where all
-// rolls are made: players' pages never download it. A load that failed (the GM's network
+// It loads on demand on whichever page makes the roll. A load that failed (the GM's network
 // was down for a moment) is not kept: the next roll tries again (2026-12-19, bug B4).
 
 export interface Rolled { expr: string; detail: string; total: number }
@@ -20,7 +19,7 @@ export function setDiceLoader(fn: () => Promise<Lib>): void {
 }
 
 /** The text a roller is told when the dice library could not be loaded. */
-export const NOT_LOADED = 'This roll could not be made: the dice could not be loaded on the GM\'s computer. Try the roll again.';
+export const NOT_LOADED = 'This roll could not be made: the dice could not be loaded on this device. Try the roll again.';
 
 /** Rolls the expression; throws an Error with a short, readable message when it cannot. */
 export async function roll(expr: string): Promise<Rolled> {

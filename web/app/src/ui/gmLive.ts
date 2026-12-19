@@ -1,25 +1,22 @@
-// The GM's running session, remembered so that it survives the GM's page closing
-// (the GM, 2026-12-19: "When GM is leaving ... Session factually ends"). Before, it was kept
-// in the tab's own storage, which a reload keeps and a closed tab loses; now it is in the
-// browser's lasting storage, so opening the app again in the same browser goes back into
-// the same session as a reload does (same timer, the chat from the log).
-//
-// Guards: one tab at a time is the GM, held by a lock the browser lets go of by itself when
-// the tab closes or crashes; a second tab sees that the session runs elsewhere and may take
-// it over (never both at once); End session forgets it; and a session nobody's tab has kept
-// alive for STALE_MS is not picked up again.
+import { GM_AWAY_MS } from '../state/tableClock';
 
+// One GM tab owns the connection. A running session can survive reopening the browser.
+// An idle table only reconnects on reload in its own tab or via an explicit takeover.
 export const LIVE_KEY = 'table.gm.live';
-/** A remembered session whose last sign of life is older than this is not resumed (6 hours). */
-export const STALE_MS = 6 * 60 * 60 * 1000;
+const IDLE_TAB = 'table.gm.idle';
+/** Session checks whether regulars kept the game alive after two minutes.
+ * After thirty minutes without a GM there is no session to recover. */
+export const STALE_MS = GM_AWAY_MS;
 /** How often the tab that holds the session says it is still alive. */
-export const ALIVE_EVERY_MS = 60 * 1000;
+export const ALIVE_EVERY_MS = 10 * 1000;
 
 export interface LiveRecord {
   gameId: string;
-  startedAt: number;
+  startedAt: number | null;
   view: 'settings' | 'table';
   saveLog?: boolean;
+  /** Older running sessions keep their original second-resolution log name. */
+  preciseLog?: boolean;
   board?: boolean;
   /** When the holding tab last wrote this; absent in records from before 2026-12-19. */
   aliveAt?: number;
@@ -33,17 +30,19 @@ export interface LiveRecord {
 export function resumable(v: unknown, now: number): LiveRecord | null {
   if (!v || typeof v !== 'object') return null;
   const r = v as LiveRecord;
-  if (typeof r.gameId !== 'string' || typeof r.startedAt !== 'number') return null;
+  if (typeof r.gameId !== 'string' || (r.startedAt !== null && !Number.isFinite(r.startedAt))) return null;
   const alive = typeof r.aliveAt === 'number' ? r.aliveAt : r.startedAt;
-  if (now - alive > STALE_MS) return null;
+  if (alive === null || !Number.isFinite(alive) || now - alive >= STALE_MS) return null;
   return r;
 }
 
-export function readLive(): LiveRecord | null {
+export function readLive(takingOver = false): LiveRecord | null {
   try {
     // A tab of the app from before this change kept it in the tab's own storage.
     const raw = localStorage.getItem(LIVE_KEY) ?? sessionStorage.getItem(LIVE_KEY);
-    return resumable(JSON.parse(raw ?? 'null'), Date.now());
+    const record = resumable(JSON.parse(raw ?? 'null'), Date.now());
+    if (record?.startedAt === null && !takingOver && sessionStorage.getItem(IDLE_TAB) !== record.gameId) return null;
+    return record;
   } catch {
     return null;
   }
@@ -51,6 +50,8 @@ export function readLive(): LiveRecord | null {
 
 export function writeLive(r: LiveRecord): void {
   try {
+    if (r.startedAt === null) sessionStorage.setItem(IDLE_TAB, r.gameId);
+    else sessionStorage.removeItem(IDLE_TAB);
     localStorage.setItem(LIVE_KEY, JSON.stringify({ ...r, aliveAt: Date.now() }));
   } catch { /* the next opening then simply starts fresh */ }
 }
@@ -59,6 +60,7 @@ export function forgetLive(): void {
   try {
     localStorage.removeItem(LIVE_KEY);
     sessionStorage.removeItem(LIVE_KEY);
+    sessionStorage.removeItem(IDLE_TAB);
   } catch { /* nothing to forget */ }
 }
 

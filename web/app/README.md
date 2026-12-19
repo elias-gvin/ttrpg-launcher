@@ -13,8 +13,9 @@ See [dependency installation and verification](DEPENDENCIES.md) for the clean in
     npm run dev            # http://127.0.0.1:5173
 
 The page without a link is the **GM's side**. It asks for a storage folder once, then
-shows Game settings: create a game, add players, copy each player's link, and press
-"Start session". Until then everyone else sees "The game has not started yet". Players open their link in any modern browser.
+shows Game settings. Create a game, add players and copy each player's personal link.
+Choose **Join table** for a call before play, or **Start session** to begin immediately.
+Players open their links in a modern browser. No companion app is required.
 
 The GM's side needs Chromium, Chrome or Edge (it saves files into a folder; Firefox and
 Safari cannot). Camera and microphone work only on `localhost`/`127.0.0.1` or over HTTPS.
@@ -24,7 +25,7 @@ Safari cannot). Camera and microphone work only on `localhost`/`127.0.0.1` or ov
 The storage folder (chosen by the GM, changeable in Game settings):
 
     table.json                  format version, app version, GM name
-    games/<game-id>/game.json   name, room, room secret, players with link keys, shared links
+    games/<game-id>/game.json   room credentials, invitation keys, signing keys and seat rules
     games/<game-id>/logs/<start time>.jsonl   one log per session (see below)
     games/<game-id>/board.excalidraw   the game's board (N10), a normal Excalidraw file
     games/<game-id>/files/gm/          the GM's own files and notes (N11)
@@ -37,13 +38,15 @@ newer version of the app opens read-only. The browser tells a page only the fold
 name, not its full path, so that is all Game settings can show.
 
 In the browser (per browser, not in the folder): which folder was chosen, device and
-volume choices, and the name typed for each link.
+volume choices, the name typed for each link, verified public seat rules and recent session timing.
+Keep both the workspace and personal invitation URLs private. The workspace holds
+the authority to issue invitations. A personal URL grants access as that seat.
 
 ## Who is let in
 
 Ways in, besides the GM's own page:
 
-- **Player link**: one per listed player, carries the player's ID and a key.
+- **Player link** carries a single seat’s ID, key and signed invitation.
 - **Guest player link**: one per game, shared. Guests are shown as "Name (Guest)".
 - **Spectator link**: one per game, shared. Spectators send nothing; players see how
   many there are, and the spectator's page says that it only watches.
@@ -63,30 +66,67 @@ Ways in, besides the GM's own page:
   shared screen sound. Existing URLs retain their original sound flag. A custom visual
   source with sound enabled includes the full mix. Do not mix it twice.
 
-A page shows its link to the GM's page only; the GM's page checks it against the game and
-sends everyone the list of who is in. Pages show the GM and the people on that list,
-nobody else. "Replace link" changes one key, "Remove from session" blocks
-that ID until the table is opened again, "End session" closes the table for everyone.
-Nobody new can be let in while the GM's page is away.
+## Table and session
+
+The table belongs to a game. It can stay connected through successive sessions.
+
+| State | Participants | Available actions |
+| --- | --- | --- |
+| Checking session | Joining or recovering | Wait for the GM or verified permanent players to confirm the current state. |
+| Session not started | GM and permanent seats | Voice, video, text, dice, personal files and Send a copy. The timer and log are off. |
+| Active session | Also admitted guests, spectators and OBS | The GM can show the board, share a screen, play music and end the session. |
+
+A regular can open a fresh personal invitation at an empty table, even on a first
+visit without the GM. Re-copy personal links from Game settings after upgrading.
+Older personal links still work with the GM present. Other regulars verify the
+GM's signed invitation and a connection challenge. No player receives another
+player's invitation secret from the app. A signed replacement or removal overrides
+older invites once received. Disconnected groups can temporarily disagree.
+
+When present, the GM checks each link and issues a roster. **Disconnect from table**
+ends one connection. That person can rejoin. **Replace link** changes one invitation.
+Guests, spectators and OBS wait for an active session and GM admission before
+subscribing to table media. A waiting guest's outgoing tracks carry silence and black
+frames. **End session** stops presentation, music, the timer and the session log.
+Regulars and the GM stay connected. Guests and spectators leave. OBS waits for the
+next Start. **Leave table** disconnects the GM from an idle table.
+
+Regulars may keep playing during a GM outage. The initial timeout warns after 25
+minutes and ends play after 30. A separate two-minute grace period begins when the
+last GM or regular disconnects. Temporary viewers and guests cannot extend it.
+If all tabs close, the next page checks elapsed time. A GM heartbeat older than
+two minutes needs a returning permanent seat with the same active session ID
+within eight seconds. An idle GM tab reconnects on reload in that tab. Active
+recovery uses the same browser profile. These are local observations. A network
+partition can delay or prevent recovery.
 
 There is no password to type. Every link carries a hidden room secret (`pass`), from
 which the room's address on the signalling server is derived. **Reset all links** makes a
 new secret and new keys for everyone; during a game it ends the session first. This is
-the hard stop, also against someone who writes their own client. Short of that reset, the
-checks above are not encryption. A removed guest can come back through the guest link in
-a new tab, so replace the guest link too.
+way to move future play to fresh room credentials. These admission checks are
+for a trusted group. Anyone holding room credentials can use a modified client.
+To retire a shared guest invitation, replace that link too.
 
 The name a player types on the join screen wins over the name the GM gave them, and is
 saved back into the game.
 
 ## Chat, dice and the log
 
-Every message goes to the GM's page, which gives it its time and name, rolls the dice,
-writes the log and passes the message on to the people who may see it. So the chat pauses
-while the GM's page is away.
+With the GM online, that page rolls the dice, routes messages to their audience and
+writes the session log if enabled. In the GM's absence, regulars send text and
+public rolls directly to each other. The sender rolls once. Direct messages go
+only to the recipient. Blind rolls and chat attachments need the GM. Send a copy
+still works between regulars.
+
+Start and End insert timestamped dividers. Each connected page keeps its own
+visible scrollback. New arrivals during play receive eligible history from this
+Start only. New idle arrivals start with an empty chat. When the GM returns,
+regulars can contribute missing public text and public rolls from the current
+session. Direct messages exchanged without the GM stay outside the GM archive.
+There is no permanent peer archive or guaranteed replay after all pages close.
 
 - `/r 2d6+1` rolls for everyone (notation of `@dice-roller/rpg-dice-roller`: `4d6kh3`,
-  `3d6!`, `4dF`, `(2d6+3)*2`). The library is loaded on the GM's page only, on the first roll.
+  `3d6!`, `4dF`, `(2d6+3)*2`). The page making the roll loads the library on demand.
 - `/br d20` is a blind roll: only the GM sees the result, and can reveal it. On the GM's
   page it is a secret roll: the others see only "rolled in secret".
 - A roll never follows "To" (GM, 2026-12-17): `/r` is seen by everyone, `/br` in result by the
@@ -117,7 +157,7 @@ while the GM's page is away.
   they return or the author explicitly changes the recipient. Rolls retain their own audience.
   New games show DMs in the GM’s live chat by default. Existing games keep their setting.
   A message is included in GM chat only when both sides agreed at send time. Changing the
-  setting does not expose older messages. The full GM log includes DMs even with live display off.
+  setting does not expose older messages. The GM log includes routed DMs even with live display off.
 - The initial chat view renders the latest 300 entries. Earlier messages can be opened above
   them. Reveal and late joins use the full available session history. With logs off the GM
   holds that history and its attachments in memory while the page is open.
@@ -131,12 +171,11 @@ The log is JSON Lines, one object per line with `at` and `type`: `start`, `resum
 `join`, `leave`, `rename`, `remove`, `share`, `chat` (the whole message, hidden results
 included; for a picture its preview and file name, for a file its name and file name) and `reveal`. The folder therefore holds private messages: one more reason to keep it private.
 
-"Save full game log" in Game settings (N3; `saveLog: false` in `game.json`, absent = on) turns
-all of that off: no log file and no picture files for the session. The chat then lives only
-in the open pages (the GM's page keeps pictures in memory to serve them), and a reload of the
-GM's page comes back with an empty chat. The choice is read when a session starts and kept
-for the whole session, also across a reload of the GM's page (`table.gm.live` in
-sessionStorage remembers it), so a session never has half a log.
+The GM chooses **Save full game log** for each game. The choice at Start holds for
+that session, including after reload. With logging off, chat history and attachments
+depend on open pages. The GM browser keeps a session marker in localStorage
+(`table.gm.live`). A reload can lose attachments, direct messages and unrevealed
+rolls that were only on that page.
 
 ## Screen share, the board, layout, settings
 
@@ -281,7 +320,8 @@ shows pending deliveries and allows cancellation. Cancellation cannot recall a c
 already saved or prevent a final write already in progress.
 
 The GM sends seat IDs, names and admitted connection IDs only to permanent seats.
-Already connected players can exchange copies directly when the GM drops out.
+Without the GM, verified regulars can exchange copies directly. A fresh browser
+only knows the seats it has encountered until it receives the GM directory.
 The receiver asks for one chunk at a time. A repeated offer resumes a partial transfer
 while the receiver still has it in memory. The sender clears its item on receipt.
 The recipient chooses a free filename, checks the saved bytes and stores the receipt
@@ -290,8 +330,8 @@ A crash between the filesystem write and receipt commit, or switching the receiv
 device after a lost acknowledgement, can leave an extra copy. This is a trusted group
 model. An invitation and a connection ID do not provide end-to-end file secrecy.
 
-Wire protocol 8 removes remote edits. Reload all pages after upgrading. The GM
-workspace format stays unchanged. `freq`, `fres` and `fpart` serve legacy imports only.
+Wire protocol 9 separates table presence from session state. Reload all pages after
+upgrading. The GM workspace now stores signed access rules in `game.json`. `freq`, `fres` and `fpart` serve legacy imports only.
 `seats` and `copy` carry the directory and direct transfer messages. There is no server
 mailbox. The outbox holds up to 100 pending recipients across all sends in one seat.
 
@@ -369,6 +409,7 @@ and a share or the board sits on top of them (at the left when the phone is side
 
 ## Checks
 
+    node test/idle-gm.mjs                  # Chromium, disposable GM workspace, local transport and phone layout on :5438
     node test/isolated.mjs                 # Chromium, disposable storage, simulated admission, local WebRTC and Vite on :5426
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
     npm run build && npm run preview &     # serve the built site on :5173
@@ -385,7 +426,8 @@ and a share or the board sits on top of them (at the left when the phone is side
   camera/microphone handling (`media.ts`), the music source and its level (`music.ts`).
 - `src/protocol/`: the join link and every message pages send each other, versioned.
 - `src/state/`: games and the rules for letting people in (`game.ts`), the storage folder
-  (`store.ts`), the running session (`session.ts`), this browser's choices (`prefs.ts`),
+  (`store.ts`), the connected table (`session.ts`), play times (`tableClock.ts`),
+  invitations and admission (`access.ts`, `seatPeers.ts`), browser choices (`prefs.ts`),
   the rules for everyone's files (`files.ts`).
 - `src/ui/`: the screens.
 - `spike/`: the M0 test page. Throwaway; kept until M1 has been tried by hand.

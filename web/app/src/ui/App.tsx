@@ -24,8 +24,8 @@ function tabId(link: JoinLink): string {
 
 const goodbye: Record<LeftReason, { title: string; text: string; again: boolean }> = {
   left: { title: 'You left the table', text: 'You can close this tab, or come back in.', again: true },
-  ended: { title: 'The session has ended', text: 'The GM closed the table. See you next time.', again: false },
-  removed: { title: 'The GM removed you from this session', text: 'You can join again when the GM opens the table next time.', again: false },
+  ended: { title: 'The session has ended', text: 'You can use your link again for the next session.', again: false },
+  removed: { title: 'The GM disconnected you', text: 'You can use the same link to return.', again: true },
   denied: { title: 'This link does not work any more', text: 'The GM made a new link, or this one was revoked. Ask your GM for the current link.', again: false },
 };
 

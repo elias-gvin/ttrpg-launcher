@@ -54,6 +54,8 @@ export interface RoomOptions {
   pic?: string;
   /** Watch-only: joins without sending camera or microphone. */
   watch?: boolean;
+  /** Guests, spectators and OBS need the roster before they may exchange live media. */
+  waitForSession?: boolean;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
 }
@@ -109,7 +111,44 @@ export class Room {
   /** Viewer side: what each person's page was last told, on which connection. */
   private told = new Map<string, { big: boolean; uuid: string; at: number }>();
 
-  constructor(private readonly opts: RoomOptions) {}
+  private admitted: boolean;
+  /** Guest preview and device changes must never unmute a pending publication. */
+  private guestStream: MediaStream | null = null;
+
+  constructor(private readonly opts: RoomOptions) {
+    this.admitted = !opts.waitForSession;
+  }
+
+  private updateGuestTracks(): void {
+    for (const track of this.guestStream?.getTracks() ?? []) {
+      track.enabled = this.admitted && (track.kind === 'audio' ? this.media.mic : this.media.cam);
+    }
+  }
+
+  /** The GM already views every announcement. Its bidirectional data channel
+   * carries hello/roster. Do not call view until admitted: the SDK only sends
+   * audio/video preferences after the initial media negotiation. */
+  setAdmitted(active: boolean): void {
+    if (!this.opts.waitForSession || this.admitted === active || this.status === 'left') return;
+    this.admitted = active;
+    this.updateGuestTracks();
+    if (!active) {
+      this.watchScreen(null);
+      this.watchMusic(null);
+    }
+    const sdk = this.sdk;
+    if (!sdk) return;
+    for (const p of this.peers.values()) {
+      if (active) {
+        void this.subscribe(sdk, p.id);
+      } else {
+        for (const t of p.stream.getTracks()) t.stop();
+        p.stream = new MediaStream();
+        sdk.stopViewing(p.id);
+      }
+    }
+    this.send(this.mediaMsg());
+  }
 
   async join(stream: MediaStream, media: { mic: boolean; cam: boolean }): Promise<void> {
     this.local = stream;
@@ -123,9 +162,20 @@ export class Room {
     this.wire(sdk);
     stereoMusicViews(sdk);
     await sdk.connect();
+    if (this.sdk !== sdk) return;
     await sdk.joinRoom({ room: this.opts.room });
+    if (this.sdk !== sdk) return;
     if (this.opts.watch) await sdk.announce({ streamID: this.opts.id, label: this.opts.name });
-    else await sdk.publish(stream, { streamID: this.opts.id, label: this.opts.name });
+    else {
+      if (this.opts.waitForSession) {
+        // Disabled clones send black/silence. Keeping the original preview tracks separate
+        // avoids a second permission request and repeated renegotiation on admission.
+        this.guestStream = stream.clone();
+        this.updateGuestTracks();
+      }
+      await sdk.publish(this.guestStream ?? stream, { streamID: this.opts.id, label: this.opts.name });
+    }
+    if (this.sdk !== sdk) return;
     this.status = 'connected';
     this.pinger = setInterval(() => this.tick(), PING_EVERY_MS);
     // A closed or reloaded tab cannot wait for anything; say bye on the way out.
@@ -136,6 +186,7 @@ export class Room {
   /** Tell everyone the new microphone, camera and away state. The tracks are the caller's. */
   setMedia(media: { mic: boolean; cam: boolean; away?: boolean }): void {
     this.media = { ...media };
+    this.updateGuestTracks();
     this.send(this.mediaMsg());
   }
 
@@ -145,12 +196,26 @@ export class Room {
    */
   async replaceTrack(oldTrack: MediaStreamTrack | undefined, newTrack: MediaStreamTrack): Promise<void> {
     if (!this.sdk || !this.local) return;
-    if (oldTrack) {
+    if (this.guestStream) {
+      const previous = this.guestStream.getTracks().find(t => t.kind === newTrack.kind);
+      const outgoing = newTrack.clone();
+      outgoing.enabled = this.admitted && newTrack.enabled;
+      try {
+        if (previous) await this.sdk.replaceTrack(previous, outgoing);
+        else await this.sdk.addTrack(outgoing, this.guestStream);
+      } catch (e) {
+        outgoing.stop();
+        throw e;
+      }
+      this.updateGuestTracks();
+    } else if (oldTrack) {
       await this.sdk.replaceTrack(oldTrack, newTrack);
-      this.local.removeTrack(oldTrack);
-      oldTrack.stop();
     } else {
       await this.sdk.addTrack(newTrack, this.local);
+    }
+    if (oldTrack) {
+      this.local.removeTrack(oldTrack);
+      oldTrack.stop();
     }
     this.local.addTrack(newTrack);
   }
@@ -266,7 +331,7 @@ export class Room {
   watchScreen(personId: string | null): void {
     const sdk = this.sdk;
     const screen = this.opts.want?.screen ?? 'full';
-    const id = personId && screen !== 'none' ? Room.screenId(personId) : null;
+    const id = this.admitted && personId && screen !== 'none' ? Room.screenId(personId) : null;
     if (!sdk) return;
     if (id !== this.screenWanted) {
       if (this.screenWanted) this.dropScreen(true);
@@ -350,7 +415,7 @@ export class Room {
   /** Fetch this person's music, or stop (null). Repeatable, like watchScreen. */
   watchMusic(personId: string | null): void {
     const sdk = this.sdk;
-    const id = personId && this.opts.want?.music !== false ? Room.musicId(personId) : null;
+    const id = this.admitted && personId && this.opts.want?.music !== false ? Room.musicId(personId) : null;
     if (!sdk) return;
     if (id !== this.musicWanted) {
       if (this.musicWanted) this.dropMusic(true);
@@ -389,6 +454,8 @@ export class Room {
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
     this.sayBye();
+    this.guestStream?.getTracks().forEach(t => t.stop());
+    this.guestStream = null;
     const sdk = this.sdk;
     this.sdk = null;
     this.status = 'left';
@@ -401,6 +468,7 @@ export class Room {
   // -------------------------------------------------------------------------
 
   private mediaMsg(): MediaMsg {
+    if (!this.admitted) return make<MediaMsg>(this.opts.id, { t: 'media', mic: false, cam: false, name: this.opts.name });
     const { mic, cam, away } = this.media;
     return make<MediaMsg>(this.opts.id, { t: 'media', mic, cam, name: this.opts.name, avatar: this.opts.avatar, ...(this.opts.avatar && this.opts.pic ? { pic: this.opts.pic } : {}), ...(away ? { away: true as const } : {}) });
   }
@@ -498,7 +566,11 @@ export class Room {
     if (known) {
       // Same person, new connection: they reloaded. Drop the dead view and view again,
       // instead of waiting for the old connection to time out.
-      if (!uuid || !known.uuid || known.uuid === uuid) return;
+      if (!uuid || known.uuid === uuid) return;
+      if (!known.uuid) {
+        if (!this.admitted) known.uuid = uuid;
+        return;
+      }
       try {
         sdk.stopViewing(id);
       } catch {
@@ -512,6 +584,10 @@ export class Room {
       this.peer(id).uuid = uuid ?? null;
     }
     this.onChange();
+    if (this.admitted) await this.subscribe(sdk, id);
+  }
+
+  private async subscribe(sdk: SDK, id: string): Promise<void> {
     try {
       // Not asked for: the sending page then sends no such track at all (and caps nothing).
       // Neither asked for still opens the connection, for its data channel.
@@ -562,6 +638,10 @@ export class Room {
     });
 
     on<{ track: MediaStreamTrack; streamID: string | null; uuid: string }>('track', (d) => {
+      if (!this.admitted || this.sdk !== sdk) {
+        d.track.stop();
+        return;
+      }
       if (d.streamID && d.streamID === this.screenWanted) {
         const keep = (this.screen?.getTracks() ?? []).filter((t) => t.kind !== d.track.kind && t.readyState === 'live');
         this.screen = new MediaStream([...keep, d.track]);
@@ -603,10 +683,10 @@ export class Room {
       }
       const msg = r.msg;
       if (!this.isPerson(msg.from)) return;
-      if (msg.t === 'bye') return this.drop(msg.from);
       const p = this.peers.get(msg.from);
       // Only believe "from" when the message came over that person's own connection.
       if (!p || (p.uuid && p.uuid !== d.uuid)) return;
+      if (msg.t === 'bye') return this.drop(msg.from);
       p.uuid = d.uuid;
       p.lastHeard = Date.now();
       let changed = p.link !== 'ok';
@@ -633,7 +713,8 @@ export class Room {
 
     // The SDK gave up on a connection (or got its own bye).
     on<{ uuid: string; type?: string }>('peerDisconnected', (d) => {
-      if (d.type === 'publisher') return; // someone stopped watching us; not a person leaving
+      // Before admission the publisher connection is the only one we have.
+      if (this.admitted && d.type === 'publisher') return;
       if (d.uuid === this.screenUuid) return this.dropScreen(false);
       if (d.uuid === this.musicUuid) return this.dropMusic(false);
       for (const p of [...this.peers.values()]) if (p.uuid === d.uuid) this.drop(p.id);

@@ -210,19 +210,19 @@ try {
     await until('streams folded by the second click', async () => (await streams()) === 'false' && (await expanded('streams')) === 'false', 3000);
   });
 
-  await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
+  await check('before Start session a permanent player can enter the idle table alone', async () => {
     if ((await has(gm, '[data-act=go-table]')) || !(await has(gm, '[data-act=start-session]'))) throw new Error('a way to the table before Start session');
     await fill(gm, '[data-section=start] input', 'Master');
     await click(gm, '[data-section=start] [data-act=profile-save]');
     ann = await open('ann', test(annLink));
-    await until('not-started screen', () => has(ann, '[data-waiting]'), 60000);
-    if (!(await text(ann, '[data-waiting]')).includes('has not started yet')) throw new Error('wrong text');
+    await until('idle table', () => has(ann, '.table[data-session=idle]'), 60000);
+    if (!(await text(ann, '.table-state')).includes('Session not started')) throw new Error('missing idle state');
   }, { needed: true });
 
   await check('Start session opens the table in one click; the waiting player joins and both see each other', async () => {
     await showTable();
     await until('GM table', () => has(gm, '.table[data-status=connected]'), 60000);
-    await until('Ann is let in', async () => (await phase(ann)) === 'in', 90000);
+    await until('Ann sees play start', () => has(ann, '.table[data-session=active]'), 90000);
     await until('GM sees Ann', () => sees(gm, 'Ann'), 60000);
     await until('Ann sees the GM under the name set in Game settings', () => sees(ann, 'Master'), 60000);
   }, { needed: true });
@@ -357,12 +357,8 @@ try {
       await edited.evaluate((h) => { location.hash = h; }, new URL(noPass + '&fake=1').hash);
       await until('password field is shown and empty', () => edited.evaluate(() => document.querySelector('.card.join input[type=password]')?.value === ''), 10000);
       await click(edited, '.card.join button.primary');
-      await until('edited page is at the table screen', () => has(edited, '.table[data-status=connected]'), 60000);
-      await until('wrong-password page is at the table screen', () => has(wrong, '.table[data-status=connected]'), 60000);
-      await sleep(15000);
-      for (const [label, page] of [['wrong password', wrong], ['password removed', edited]]) {
-        if ((await phase(page)) === 'in') throw new Error(label + ': the page was let in');
-        if ((await tiles(page)).length) throw new Error(label + ': the page sees someone');
+      for (const page of [wrong, edited]) {
+        await until('personal invitation refuses the wrong room password', async () => (await left(page)) === 'denied', 60000);
       }
       if (await sees(gm, 'Bob', false)) throw new Error('the GM shows a tile for a page without the password');
     } finally { await wrong.close(); await edited.close(); }
@@ -551,24 +547,27 @@ try {
     }
   });
 
-  await check('the GM removes a player from the session; their link stays out until the next session', async () => {
+  await check('the GM can disconnect a player without revoking their invitation', async () => {
     await click(gm, '[data-act=go-table]').catch(() => undefined);
     const tile = await gm.evaluateHandle(() => [...document.querySelectorAll('.tile')].find((t) => t.querySelector('.nameplate')?.textContent.includes('Ann')));
     await tile.evaluate((t) => t.querySelector('.tile-menu').click());
-    await tile.evaluate((t) => [...t.querySelectorAll('.popover .item')].find((b) => b.textContent.includes('Remove from session')).click());
+    await tile.evaluate((t) => [...t.querySelectorAll('.popover .item')].find((b) => b.textContent.includes('Disconnect from table')).click());
     await tile.evaluate((t) => t.querySelector('[data-act=remove]').click());
     const ms = await until('Ann sees she was removed', async () => (await left(ann)) === 'removed', 10000);
     await until('Ann is gone for the GM', async () => !(await sees(gm, 'Ann', false)), 10000);
     await ann.reload();
-    await until('Ann is refused when she comes back', async () => (await left(ann)) === 'removed', 60000);
+    await until('Ann can return with the same invitation', () => has(ann, '.table[data-session=active]'), 60000);
     return ms + ' ms';
   });
 
-  await check('End session closes the table for everyone; the shared links stay the same', async () => {
+  await check('End dismisses guests and keeps permanent players at the same table', async () => {
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');
-    const ms = await until('Bob sees the session ended', async () => (await left(bob2)) === 'ended', 10000);
+    const ms = await until('Bob stays at the table', () => has(bob2, '.table[data-session=idle]'), 10000);
     await until('guest sees the session ended', async () => (await left(gus)) === 'ended', 10000);
+    await until('GM stays at the table', () => has(gm, '.table[data-session=idle]'), 10000);
+    await showSettings();
+    await bob2.close();
     await until('GM is back on Game settings', () => has(gm, '[data-section=players]'), 10000);
     if ((await attr(gm, '[data-guest=guest] [data-link]', 'data-link')) !== guestUrl) throw new Error('the guest link changed');
     return ms + ' ms';
@@ -598,9 +597,9 @@ try {
       await until('End session button in settings again', () => has(gm, '[data-act=end-session]'), 10000);
       await click(gm, '[data-act=end-session]');
       await sleep(1000);
-      if ((await left(bob3)) === 'ended') throw new Error('the session ended before the confirmation');
+      if (!(await has(bob3, '.table[data-session=active]'))) throw new Error('the session ended before the confirmation');
       await click(gm, '[data-act=end-session-yes]');
-      const ms = await until('Bob sees the session ended', async () => (await left(bob3)) === 'ended', 10000);
+      const ms = await until('Bob sees the idle table', () => has(bob3, '.table[data-session=idle]'), 10000);
       await until('GM shows Start session again', () => has(gm, '[data-act=start-session]'), 10000);
       return ms + ' ms';
     } finally { await bob3.close(); }

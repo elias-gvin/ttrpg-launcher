@@ -175,6 +175,25 @@ try {
   assert.equal(await page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text()), 'edited');
   console.log('An earlier version restores to a separate file across reloads.');
 
+  await page.evaluate(async () => {
+    await window.fileTable(undefined, true);
+    await window.connectLocalRTC();
+  });
+  await page.waitForFunction(() => window.rtcReady());
+  await page.waitForFunction(() => {
+    ann.room.onTick();
+    bob.room.onTick();
+    return ann.canSay && bob.canSay && ann.chatPeople().length && bob.chatPeople().length;
+  }, { polling: 150 });
+  assert.equal(await page.evaluate(() => ann.say({ kind: 'text', text: 'Meet before play' })), true);
+  await page.waitForFunction(() => bob.chat.at(-1)?.text === 'Meet before play');
+  await page.evaluate(() => bob.say({ kind: 'roll', expr: 'd6', blind: false }));
+  await page.waitForFunction(() => ann.chat.at(-1)?.roll?.total > 0);
+  assert.ok(await page.evaluate(() => ann.startedAt === null && bob.startedAt === null
+    && ann.chat.at(-1).roll.total === bob.chat.at(-1).roll.total));
+  await page.evaluate(() => window.closeRTC());
+  console.log('Two fresh invitations authenticate, chat and share one roll over local WebRTC without a GM.');
+
   await page.evaluate(() => window.recordMusic());
   await page.waitForFunction(() => document.querySelector('[data-rec=music] audio')?.srcObject);
   assert.ok(await page.evaluate(() => {

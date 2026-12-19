@@ -874,7 +874,8 @@ try {
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');
-    for (const p of [ann, bob, eye]) await until('the page says the session ended', async () => (await left(p)) === 'ended', 15000);
+    for (const p of [gm, ann, bob]) await until('idle table', () => has(p, '.table[data-session=idle]'), 15000);
+    await until('spectator sees End', async () => (await left(eye)) === 'ended', 15000);
     // The recording page waits for the next session instead of showing a goodbye.
     if (rec) await until('the recording page waits', async () => (await attr(rec, '.recorder', 'data-phase')) !== 'in', 15000);
     const log = await logText();

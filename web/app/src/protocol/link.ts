@@ -2,6 +2,8 @@
 // do not send to the web host, so the room password never reaches the host's logs
 // (PRD §5.4).
 
+import { validRule, type SeatRule } from '../state/access';
+
 /** What a recording page shows (N2). */
 export type RecShow = 'all' | 'faces' | 'screen' | 'person' | 'sound' | 'music';
 export interface RecChoices {
@@ -69,6 +71,10 @@ export interface JoinLink {
   id?: string;
   /** Secret that proves the link is the current one for this player or guest link. */
   key?: string;
+  /** Personal invitation only. Keep the signing secret off all peer messages. */
+  pin?: string;
+  proof?: SeatRule;
+  seatSecret?: string;
   /** The GM's stream ID. With it, the GM's page decides who is let in. */
   gm?: string;
   /** Guest link ID. */
@@ -117,6 +123,18 @@ export function parseLink(hash: string): JoinLink | null {
     const who = p.get('who');
     if (who) link.rec.who = cleanId(who);
   }
+  if (link.id && link.key && link.gm && !link.guest && !link.role && !link.rec && p.has('pin')) {
+    const pin = p.get('pin')!;
+    const secret = p.get('secret');
+    const proof = {
+      id: link.id, revision: Number(p.get('rev')), keyHash: p.get('kh'),
+      publicKey: p.get('pk'), signature: p.get('sig'),
+    };
+    if (!/^[a-zA-Z0-9_-]{87}$/.test(pin) || !secret || !/^[a-zA-Z0-9_-]{1,256}$/.test(secret) || !validRule(proof)) return null;
+    link.pin = pin;
+    link.proof = proof;
+    link.seatSecret = secret;
+  }
   if (p.get('fake') === '1') link.fake = true;
   if (p.get('auto') === '1') link.auto = true;
   return link;
@@ -139,6 +157,14 @@ export function buildLink(base: string, link: JoinLink): string {
     if (link.rec.show === 'person' && link.rec.who) p.set('who', link.rec.who);
     if (!link.rec.names) p.set('names', '0');
     if (!link.rec.sound) p.set('sound', '0');
+  }
+  if (link.pin && link.proof?.keyHash && link.seatSecret && link.proof.id === link.id && !link.guest && !link.rec && !link.role) {
+    p.set('pin', link.pin);
+    p.set('rev', String(link.proof.revision));
+    p.set('kh', link.proof.keyHash);
+    p.set('pk', link.proof.publicKey);
+    p.set('sig', link.proof.signature);
+    p.set('secret', link.seatSecret);
   }
   if (link.fake) p.set('fake', '1');
   if (link.auto) p.set('auto', '1');

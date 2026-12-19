@@ -1,16 +1,13 @@
-// One sitting at the table: the room plus the rules of who is shown.
-//
-// The GM's page is the authority (PRD §5.2, §5.3). Each page tells the GM "hello" with
-// the secret from its link; the GM answers by putting it on the roster, which goes to
-// everyone. Pages show only the GM and the people on the roster. A link without a GM
-// in it opens a free room where everyone sees everyone (used by tests).
-//
-// What this does and does not protect: it keeps a stale or forwarded link out of the
-// table in this app. It is not encryption; someone who knows the room name and password
-// and writes their own client could still fetch the streams. Changing the room password
-// in Game settings shuts that door.
+// One connection to a game table can span multiple play sessions. A live GM
+// admits players, guests and recording pages. In the GM's absence, permanent
+// players can also verify each other's signed personal invitations. Access
+// checks govern the app UI and messages. Room credentials still grant access
+// to the underlying media transport. Free test rooms use neither roster.
 
-import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
+import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
+import { SeatPeers } from './seatPeers';
+import type { SeatRule } from './access';
+import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -92,6 +89,12 @@ export interface SessionOptions {
   watch?: boolean;
   /** Present on the GM's own page. */
   gm?: GmSide;
+  /** Only the Start action or a recovered session starts the clock. */
+  start?: boolean;
+  lastSeen?: number;
+  pin?: string;
+  proof?: SeatRule;
+  seatSecret?: string;
   /** GM only: the session was already running before this page was reloaded. */
   startedAt?: number;
   /** GM only: the chat so far, read back from the log after a reload. */
@@ -126,7 +129,16 @@ const picOf = (avatar: string | undefined) => (avatar && largeFor(avatar) ? pict
 export class Session {
   readonly room: Room;
   phase: Phase;
-  startedAt: number | null = null;
+  private readonly clock: TableClock;
+  private readonly seatsOffline?: SeatPeers;
+  private checkSince = 0;
+  checking = false;
+  gmWarning = false;
+  get startedAt() { return this.clock.startedAt; }
+  private earlier: ChatItem[] = [];
+  private readonly sentPresence = new Map<string, number>();
+  private lastRules?: SeatRule[];
+  private readonly sentRules = new Map<string, { at: number; rules: SeatRule[] }>();
   gmName = 'GM';
   /** People the GM let in, by stream ID. On the GM's page this is the source of truth. */
   readonly roster = new Map<string, RosterEntry>();
@@ -137,39 +149,59 @@ export class Session {
    */
   chat: ChatItem[] = [];
 
-  /**
-   * GM: this session writes its log and keeps chat pictures as files (N3). Fixed for the
-   * whole session: "off" must not leave half a log behind, and "on" halfway would give a
-   * log without its beginning. Off: the chat lives only in the open pages' memory.
-   */
-  readonly saveLog: boolean = false;
+  /** Fixed for one session. Between sessions no archive is written. */
+  saveLog = false;
 
   private readonly listeners = new Set<() => void>();
   private readonly removedIds = new Set<string>();
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, waitForSession: !!(opts.guest || opts.watch) });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
+    const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
+    this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
+    this.clock.recover(Date.now(), !!regular);
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
     if (opts.gm) {
-      this.startedAt = opts.startedAt ?? Date.now();
-      this.saveLog = opts.saveLog ?? savesLog(opts.gm.game());
+      // An older GM tab cannot undo an explicit End recorded in this browser.
+      const resuming = opts.startedAt !== undefined && opts.startedAt > this.clock.closed;
+      if (resuming && opts.lastSeen !== undefined && Date.now() - opts.lastSeen >= EMPTY_MS) {
+        // An old browser heartbeat alone cannot distinguish an empty table from
+        // players continuing the same session while the GM was disconnected.
+        this.checking = true;
+      } else if (opts.start || resuming) {
+        this.clock.begin(opts.startedAt ?? Math.max(Date.now(), this.clock.closed + 1), Date.now());
+        this.saveLog = opts.saveLog ?? savesLog(opts.gm.game());
+      }
       this.gmName = opts.name;
-      this.chat = opts.history ?? [];
+      if (this.startedAt !== null) this.chat = opts.history ?? [];
       this.enforcedTheme = opts.gm.game()?.theme;
       this.customTheme = customOf(opts.gm.game());
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
       this.recCall = opts.gm.game()?.recQuality === 'call';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
-      this.boardOn = !!opts.board;
+      this.boardOn = this.startedAt !== null && !!opts.board;
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       this.log({ type: opts.startedAt ? 'resume' : 'start', game: opts.gm.game().name });
     }
     if (!opts.gm && opts.gmId && !opts.watch && !opts.guest) {
       this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit());
+      if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
+        this.checking = true;
+        this.seatsOffline = new SeatPeers({
+          room: opts.room, password: opts.password ?? '', gmId: opts.gmId, id: opts.id, key: opts.key,
+          pin: opts.pin, proof: opts.proof, seatSecret: opts.seatSecret,
+        }, {
+          name: () => this.selfName,
+          uuid: id => this.room.peers.get(id)?.uuid ?? undefined,
+          send: (msg, uuid) => this.room.send(msg, uuid),
+          changed: () => this.syncPermanentPeers(),
+          denied: () => this.reject('denied'),
+        });
+      }
     }
     if (this.filesHost || this.personal) {
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
@@ -195,17 +227,35 @@ export class Session {
     }
     this.room.onChange = () => {
       if (this.opts.gm) this.prune();
-      else this.syncScreen();
+      else {
+        this.syncScreen();
+        if (!this.gmPresent) {
+          if (this.rosterUuid) this.peerHistory.delete(this.rosterUuid);
+          this.rosterUuid = undefined;
+          this.syncPermanentPeers();
+        }
+      }
       this.emit();
     };
     this.room.onMessage = (msg, uuid) => this.receive(msg, uuid);
     this.room.onTick = () => this.tick();
   }
 
+  /** Called after the data channel is available, never while rendering React. */
+  private async prepareSeat(): Promise<void> {
+    await this.seatsOffline!.start();
+    this.syncPermanentPeers();
+  }
+
   get isGm(): boolean { return !!this.opts.gm; }
   get gmId(): string | undefined { return this.opts.gm ? this.opts.id : this.opts.gmId; }
   /** True when the GM's page is connected (always, on the GM's own page). */
-  get gmPresent(): boolean { return this.isGm || (!!this.opts.gmId && this.room.peers.has(this.opts.gmId)); }
+  get gmPresent(): boolean { return this.isGm || (!!this.opts.gmId && this.connected(this.opts.gmId)); }
+
+  private connected(id: string): boolean {
+    const peer = this.room.peers.get(id);
+    return !!peer && peer.link !== 'recovering';
+  }
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -271,7 +321,7 @@ export class Session {
   /** Not on the GM's page: the roster said this session writes no log (N3). */
   private noLog = false;
   /** Whether the GM's page saves this session's chat, so the chat can say so truthfully. */
-  get logSaved(): boolean { return this.opts.gm ? this.saveLog : !this.noLog; }
+  get logSaved(): boolean { return this.startedAt !== null && (this.opts.gm ? this.saveLog : !this.noLog); }
 
   /** The shared screen to show in the middle, when there is one. */
   get screenStream(): MediaStream | null {
@@ -280,7 +330,8 @@ export class Session {
 
   /** GM: ask the browser for a screen, tab or window and send it to everyone. */
   async startShare(): Promise<void> {
-    if (!this.opts.gm || this.room.localScreen) return;
+    if (!this.opts.gm || this.startedAt === null || this.room.localScreen) return;
+    const period = this.startedAt;
     this.shareProblem = undefined;
     let stream: MediaStream;
     try {
@@ -293,6 +344,10 @@ export class Session {
       }
       return;
     }
+    if (period !== this.startedAt) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
     // The browser's own "Stop sharing" bar ends the track.
     stream.getVideoTracks()[0]?.addEventListener('ended', () => void this.stopShare());
     try {
@@ -302,6 +357,7 @@ export class Session {
       this.emit();
       return;
     }
+    if (period !== this.startedAt) return this.room.stopScreen();
     this.screenOn = true;
     // One thing in the middle at a time (item 73): the screen takes the board's place.
     this.closeBoard(false);
@@ -345,7 +401,8 @@ export class Session {
    * (rtc/music.ts); the session sends it and tells the table. Starting again replaces it.
    */
   async startMusic(stream: MediaStream, source: 'device' | 'tab'): Promise<boolean> {
-    if (!this.opts.gm) return false;
+    if (!this.opts.gm || this.startedAt === null) return false;
+    const period = this.startedAt;
     this.musicProblem = undefined;
     try {
       await this.room.shareMusic(stream);
@@ -366,6 +423,10 @@ export class Session {
     }
     // The same race, seen from here: only the stream the room is sending now turns music on.
     if (this.room.localMusic !== stream) return false;
+    if (period !== this.startedAt) {
+      await this.room.stopMusic();
+      return false;
+    }
     const was = this.musicOn;
     this.musicOn = true;
     this.musicSource = source;
@@ -416,8 +477,10 @@ export class Session {
 
   /** GM: show the board in the middle instead of anything else. */
   async openBoard(): Promise<void> {
-    if (!this.opts.gm || this.boardOn) return;
+    if (!this.opts.gm || this.startedAt === null || this.boardOn) return;
+    const period = this.startedAt;
     if (this.screenOn) await this.stopShare();
+    if (period !== this.startedAt) return;
     this.boardOn = true;
     this.log({ type: 'board', on: true });
     this.sendRoster();
@@ -524,7 +587,13 @@ export class Session {
   }
 
   private seats(): SeatsMsg['seats'] {
-    if (!this.opts.gm) return this.directory;
+    if (!this.opts.gm) {
+      const known = this.directory.filter(s => !this.seatsOffline?.revoked(s.id));
+      if (this.canAskGm || !this.seatsOffline) return known;
+      const all = new Map(known.map(s => [s.id, s]));
+      for (const [id, peer] of this.seatsOffline.peers) all.set(id, { id, ...peer });
+      return [...all.values()];
+    }
     return this.opts.gm.game().players.map(({ id, name }) => {
       const uuid = this.admittedConnections.get(id);
       const online = uuid && this.roster.has(id) && this.room.peers.get(id)?.uuid === uuid && !this.guests.has(id);
@@ -541,7 +610,7 @@ export class Session {
     if (this.opts.gm) {
       if (this.admittedConnections.get(id) === uuid && !this.guests.has(id)
         && this.opts.gm.game().players.some(p => p.id === id)) return uuid;
-    } else if (this.directory.some(s => s.id === id && s.uuid === uuid)) return uuid;
+    } else if (this.seats().some(s => s.id === id && s.uuid === uuid)) return uuid;
   }
 
   copyRecipients() {
@@ -700,7 +769,7 @@ export class Session {
   private async fileRemote(req: Extract<FileReq, { op: 'list' | 'read' }>): Promise<FileResult> {
     if (!this.personal || !this.filesReachable) throw new FileProblem('denied');
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
-    if (!uuid || !this.canSay) return { ok: false, error: 'away' };
+    if (!uuid || !this.canAskGm) return { ok: false, error: 'away' };
     const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
     return new Promise<FileResult>((resolve) => {
       const wait = {
@@ -803,7 +872,7 @@ export class Session {
    * under a free name like "Picture from Ann.webp". Resolves with the name it got.
    */
   async keepChatPicture(itemId: string): Promise<string> {
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     const blob = this.media.get(itemId)?.blob;
     if (!item?.image || !blob) throw new FileProblem('missing');
     const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type];
@@ -828,28 +897,38 @@ export class Session {
   /** GM: open one of the GM's .excalidraw files on the board (it replaces what is on the board; the file itself stays as it is). */
   async openOnBoard(name: string): Promise<void> {
     if (!this.opts.gm || kindOf(name) !== 'board') return;
+    if (this.startedAt === null) throw new Error('Start a session before showing the board.');
+    const period = this.startedAt;
     const { blob } = await this.fileRead(name);
-    this.boardLoad = { name, text: await blob.text(), seq: ++this.boardLoads };
+    const text = await blob.text();
+    if (period !== this.startedAt) return;
+    this.boardLoad = { name, text, seq: ++this.boardLoads };
     if (!this.boardOn) await this.openBoard();
     this.emit();
   }
 
   // --- chat ---
 
-  /** The messages this page shows. */
-  chatView(): ChatItem[] {
-    if (!this.opts.gm) return this.chat;
-    const me = this.opts.id;
-    return this.chat.flatMap((it) => viewFor(it, me, me) ?? []);
+  private visibleAttachment(id: string): ChatItem | undefined {
+    return this.chat.find(it => it.id === id) ?? this.earlier.find(it => it.id === id);
   }
 
-  /** Whether this page can write in the chat right now. */
+  /** The messages this page shows. */
+  chatView(): ChatItem[] {
+    const me = this.opts.id;
+    const current = this.opts.gm ? this.chat.flatMap(it => viewFor(it, me, me) ?? []) : this.chat;
+    return this.earlier.length ? this.earlier.concat(current) : current;
+  }
+
+  private get admittedByGm(): boolean {
+    return this.isGm || (!!this.rosterUuid && this.phase === 'in' && this.room.peers.get(this.opts.gmId!)?.uuid === this.rosterUuid);
+  }
+
+  get canAskGm(): boolean { return this.admittedByGm && !this.checking && this.phase === 'in'; }
+
   get canSay(): boolean {
-    if (this.opts.gm) return true;
-    if (this.phase !== 'in' || this.opts.watch || !this.gmPresent) return false;
-    // After a GM reload the old roster still says "in", but the new GM page has not let
-    // this page in yet and would drop the message: wait for its own roster.
-    return this.room.peers.get(this.opts.gmId!)?.uuid === this.rosterUuid;
+    if (this.phase !== 'in' || this.opts.watch || this.checking) return false;
+    return this.canAskGm || (!!this.personal && !this.gmPresent);
   }
 
   /** The connection of the GM page the last roster came from. */
@@ -861,8 +940,8 @@ export class Session {
     const gmId = this.gmId;
     // Away (N5) as each person's own page says it; shown next to the name.
     const away = (id: string) => (this.room.peers.get(id)?.away ? { away: true } : {});
-    if (gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName, ...away(gmId) });
-    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id) out.push({ id: e.id, name: e.name, ...away(e.id) });
+    if (this.canAskGm && gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName, ...away(gmId) });
+    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id && (this.canAskGm || this.copyConnection(e.id))) out.push({ id: e.id, name: e.name, ...away(e.id) });
     return out;
   }
 
@@ -881,13 +960,14 @@ export class Session {
     if (!this.canSay) return false;
     if (draft.kind === 'text' && to && !this.chatPeople().some(p => p.id === to)) return false;
     const body = {
-      t: 'say' as const,
+      t: 'say' as const, period: this.clock.period,
       id: `${Date.now().toString(36)}${(this.said++).toString(36)}`,
       to: draft.kind === 'text' ? to || undefined : undefined,
       ...(draft.kind === 'text' ? { text: draft.text } : { roll: draft.expr, blind: draft.blind || undefined }),
       ...(draft.kind === 'text' ? this.gmReadsMark(to) : {}),
     };
     const msg = make<SayMsg>(this.opts.id, body);
+    if (!this.canAskGm) return this.sayAtTable(msg);
     if (this.opts.gm) {
       void this.accept(msg);
       return true;
@@ -896,6 +976,93 @@ export class Session {
     if (!uuid) return false;
     // To the GM only; the GM's page passes it on (see chat.ts for why).
     return this.room.trySend(msg, uuid);
+  }
+
+  /** The GM is absent. Never broadcast a direct message or re-roll a received result. */
+  private sayAtTable(msg: SayMsg): boolean {
+    if (msg.blind || (!msg.text && !msg.roll)) return false;
+    const period = this.clock.period;
+    const item: ChatItem = { id: `${msg.from}:${msg.id}`, at: Date.now(), from: this.opts.id, name: this.selfName };
+    const people = this.chatPeople().filter(p => !msg.to || msg.to === p.id);
+    if (msg.to && !people.length) return false;
+    if (msg.to) {
+      item.to = msg.to;
+      item.toName = people[0].name;
+    }
+    const publish = () => {
+      if (period !== this.clock.period || this.phase !== 'in') return false;
+      let sent = 0;
+      const packet = make<TableChatMsg>(this.opts.id, { t: 'tableChat', period, items: [item] });
+      if (!item.error) for (const p of people) {
+        const uuid = this.copyConnection(p.id);
+        if (uuid && this.room.trySend(packet, uuid)) sent++;
+      }
+      if (!sent && people.length && !item.error && !item.roll) return false;
+      this.chat = upsert(this.chat, [item]);
+      this.emit();
+      return true;
+    };
+    if (msg.roll) {
+      void rollDice(msg.roll).then(result => {
+        item.roll = result;
+        publish();
+      }, e => {
+        item.error = true;
+        item.text = why(e);
+        publish();
+      });
+      return true;
+    }
+    item.text = msg.text;
+    return publish();
+  }
+
+  private readonly peerHistory = new Map<string, number>();
+
+  /** Reconcile visible events for this play period only. Preserve recipient projection.
+   * In particular, never accept a peer's rendition of a hidden result on the GM page. */
+  private async shareHistory(id: string, uuid: string): Promise<void> {
+    const period = this.startedAt;
+    if (period === null || this.peerHistory.get(uuid) === period) return;
+    this.peerHistory.set(uuid, period);
+    const gm = this.gmId!;
+    const items = id === gm ? this.chat.filter(it => !it.to && !it.roll?.blind && !attached(it)) : this.chat;
+    for (const batch of historyBatches(items, id, gm)) {
+      const msg = make<TableChatMsg>(this.opts.id, { t: 'tableChat', period, items: batch, history: true });
+      let delay = 40;
+      while (true) {
+        if (this.startedAt !== period || this.copyConnection(id) !== uuid || this.peerHistory.get(uuid) !== period) return;
+        if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) break;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 1000);
+      }
+    }
+  }
+
+  private hearTableChat(msg: TableChatMsg, uuid: string): void {
+    if (this.phase !== 'in' || msg.period !== this.clock.period || !this.gmId) return;
+    if (this.isGm) {
+      if (!msg.history || this.guests.has(msg.from) || this.admittedConnections.get(msg.from) !== uuid || !this.roster.has(msg.from)) return;
+    } else if (this.copyConnection(msg.from) !== uuid || msg.from === this.gmId) return;
+    if (msg.history && this.startedAt === null) return;
+    const updates: ChatItem[] = [];
+    for (const item of msg.items) {
+      if (item.error || item.boundary || !item.id.startsWith(item.from + ':')) continue;
+      if (!msg.history && (item.from !== msg.from || item.roll?.blind || attached(item))) continue;
+      if (this.isGm && (item.to || item.roll?.blind || attached(item))) continue;
+      if (item.to && item.to !== this.opts.id && item.from !== this.opts.id) continue;
+      if (item.roll?.blind && !item.roll.revealed && item.roll.total !== undefined) continue;
+      const previous = this.chat.find(it => it.id === item.id);
+      if (previous && !(previous.roll?.blind && !previous.roll.revealed && item.roll?.revealed)) continue;
+      if (this.isGm) {
+        this.log({ type: 'chat', item });
+        this.deliver(item);
+      }
+      updates.push(item);
+    }
+    if (!updates.length) return;
+    this.chat = upsert(this.chat, updates);
+    this.emit();
   }
 
   // --- pictures in the chat ---
@@ -913,6 +1080,18 @@ export class Session {
    * session does not hold every sent file in memory.
    */
   private readonly sent = new Map<string, Blob>();
+
+  // Only a connection that was offered an attachment may still open it after a divider.
+  private readonly offered = new Map<string, { item: ChatItem; viewers: Set<string> }>();
+
+  private rememberOffers(items: ChatItem[], uuid: string): void {
+    for (const item of items) {
+      if (!attached(item)) continue;
+      const offer = this.offered.get(item.id) ?? { item, viewers: new Set<string>() };
+      offer.viewers.add(uuid);
+      this.offered.set(item.id, offer);
+    }
+  }
   /** Downloads asked for and not yet handed over, by chat message ID (see fetchFile). */
   private readonly downloads = new Map<string, (blob: Blob, name: string) => void>();
   /** GM: pictures being received from players, by sender. One at a time per person. */
@@ -940,9 +1119,9 @@ export class Session {
   }
 
   private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
-    if (!this.canSay || (to && !this.chatPeople().some(p => p.id === to))) return false;
+    if (!this.canSay || !this.canAskGm || (to && !this.chatPeople().some(p => p.id === to))) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
-    const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
+    const msg = make<SayMsg>(this.opts.id, { t: 'say', period: this.clock.period, id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
     if (this.opts.gm) {
       void this.accept(msg, blob);
       return true;
@@ -985,7 +1164,7 @@ export class Session {
    * go once handed over; a second download fetches them again.
    */
   fetchFile(itemId: string, deliver: (blob: Blob, name: string) => void): void {
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     if (!item?.file) return;
     this.downloads.set(itemId, deliver);
     const have = this.media.get(itemId);
@@ -997,7 +1176,7 @@ export class Session {
 
   private handOver(itemId: string, blob: Blob): void {
     const deliver = this.downloads.get(itemId);
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     this.downloads.delete(itemId);
     if (!deliver || !item?.file) return;
     deliver(blob, item.file.name);
@@ -1013,7 +1192,7 @@ export class Session {
    * it is read back from the folder if it is opened once more.
    */
   doneWith(itemId: string): void {
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     if (!this.opts.gm || !item || !attached(item)?.file) return;
     this.forget(itemId);
     this.emit();
@@ -1032,8 +1211,8 @@ export class Session {
    */
   private tidyMedia(): void {
     if (this.media.size === 0 && this.sent.size === 0) return;
-    const ids = new Set(this.chat.map((it) => it.id));
-    for (const id of [...this.media.keys()]) if (!ids.has(id)) this.forget(id);
+    const ids = new Set([...this.earlier, ...this.chat].map(it => it.id));
+    for (const id of [...this.media.keys()]) if (!ids.has(id) && !this.offered.has(id)) this.forget(id);
     const mine = this.opts.id + ':';
     for (const id of ids) if (id.startsWith(mine)) this.sent.delete(id.slice(mine.length));
   }
@@ -1042,7 +1221,7 @@ export class Session {
   openMedia(itemId: string): void {
     const have = this.media.get(itemId);
     if (have && (have.state === 'ready' || have.state === 'gone' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < MEDIA_TIMEOUT_MS))) return;
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     const what = item && attached(item);
     if (!item || !what) return;
     // This page sent it: no need to fetch.
@@ -1082,7 +1261,7 @@ export class Session {
   }
 
   private haveMedia(itemId: string, blob: Blob): void {
-    const item = this.chat.find((it) => it.id === itemId);
+    const item = this.visibleAttachment(itemId);
     if (!item) return;
     this.forget(itemId);
     if (item.image) {
@@ -1129,7 +1308,7 @@ export class Session {
     m.got = (m.got ?? 0) + 1;
     m.at = Date.now();
     if (m.got < msg.n) return;
-    const item = this.chat.find((it) => it.id === msg.id);
+    const item = this.visibleAttachment(msg.id);
     const what = item && attached(item);
     try {
       if (!what) throw new Error('no such message');
@@ -1143,7 +1322,8 @@ export class Session {
   private async serveMedia(msg: GetMsg, uuid: string): Promise<void> {
     const gm = this.opts.gm;
     if (!gm || !this.roster.has(msg.from)) return;
-    const item = this.chat.find((it) => it.id === msg.id);
+    const offer = this.offered.get(msg.id);
+    const item = this.chat.find(it => it.id === msg.id) ?? (offer?.viewers.has(uuid) ? offer.item : undefined);
     // Unknown here (a reload with the log off empties the chat), not this page's to see, or
     // not kept: the same short answer for each, so it tells nothing about other messages,
     // and the asking page stops waiting.
@@ -1180,6 +1360,7 @@ export class Session {
     // Whether the GM reads private messages is decided when the message arrives (for a
     // picture: when it is announced), not when it is finished, so ticking the box while a
     // picture is still coming in does not show it to the GM (N9).
+    const period = this.clock.period;
     const gmOn = gmOnAtArrival ?? !!gm.game()?.showPrivate;
     const me = this.opts.id;
     const nameOf = (id: string) => (id === me ? this.gmName : this.roster.get(id)?.name);
@@ -1207,6 +1388,7 @@ export class Session {
         item.roll = { expr: r.expr, detail: r.detail, total: r.total, ...(msg.blind ? { blind: true } : {}) };
       } catch (e) {
         // Told to the sender only, and not kept.
+        if (period !== this.clock.period) return;
         const note: ChatItem = { ...item, to: msg.from, error: true, text: (e as Error).message };
         if (msg.from === me) this.chat = upsert(this.chat, [note]);
         else this.sendItems([note], msg.from);
@@ -1232,6 +1414,10 @@ export class Session {
       item.at = Date.now();
     } else {
       item.text = msg.text;
+    }
+    if (period !== this.clock.period) {
+      if (held?.url) URL.revokeObjectURL(held.url);
+      return;
     }
     if (to !== undefined) {
       item.to = to;
@@ -1284,7 +1470,9 @@ export class Session {
   /** Live traffic need not wait for history to drain. */
   private sendItems(items: ChatItem[], id: string): void {
     const uuid = this.room.peers.get(id)?.uuid;
-    if (uuid) this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items }), uuid);
+    if (!uuid) return;
+    this.rememberOffers(items, uuid);
+    this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items, period: this.clock.period }), uuid);
   }
 
   /** A delayed history transfer must be visible even when the chat panel is closed. */
@@ -1294,19 +1482,23 @@ export class Session {
   private async sendHistory(id: string): Promise<void> {
     const uuid = this.room.peers.get(id)?.uuid;
     const key = this.keys.get(id);
-    const admitted = () => this.phase === 'in' && this.room.peers.get(id)?.uuid === uuid
+    const period = this.clock.period;
+    const admitted = () => period === this.clock.period && this.phase === 'in' && this.room.peers.get(id)?.uuid === uuid
       && this.keys.get(id) === key && this.roster.has(id) && !this.roster.get(id)?.rec;
     if (!uuid || !key || !admitted()) return;
 
     // upsert replaces the array. This iterator sees a snapshot while live messages continue.
     for (const items of historyBatches(this.chat, id, this.opts.id)) {
       const warnAt = Date.now() + 5_000;
-      const msg = make<ChatMsg>(this.opts.id, { t: 'chat', items });
+      const msg = make<ChatMsg>(this.opts.id, { t: 'chat', items, period: this.clock.period });
       let delay = 40;
       try {
         while (true) {
           if (!admitted()) return;
-          if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) break;
+          if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) {
+            this.rememberOffers(items, uuid);
+            break;
+          }
           if (Date.now() >= warnAt && !this.delayedHistory.has(uuid)) {
             this.delayedHistory.set(uuid, this.roster.get(id)!.name);
             this.emit();
@@ -1386,7 +1578,8 @@ export class Session {
     const gm = this.opts.gmId ? this.room.peers.get(this.opts.gmId) : undefined;
     if (!gm?.uuid) return;
     this.room.send(make<HelloMsg>(this.opts.id, {
-      t: 'hello', key: this.opts.key ?? '', name: this.opts.name, guest: this.opts.guest,
+      t: 'hello', key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest,
+      ...(this.startedAt !== null ? { resume: this.startedAt } : {}),
     }), gm.uuid);
   }
 
@@ -1437,41 +1630,129 @@ export class Session {
 
   // --- GM actions ---
 
-  /** Remove someone for the rest of this session. */
+  /** Kick the current connection. The personal invitation remains valid. */
   remove(id: string): void {
     if (!this.opts.gm) return;
     this.removedIds.add(id);
     const who = this.roster.get(id);
     if (who) this.log({ type: 'remove', id, name: who.name, role: who.role });
     const uuid = this.room.peers.get(id)?.uuid;
+    this.roster.delete(id);
     if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'removed' }), uuid);
-    if (this.roster.delete(id)) this.sendRoster();
+    this.sendRoster();
     this.emit();
   }
 
-  /** End the session for everyone. */
-  async end(): Promise<void> {
-    if (this.opts.gm) {
-      if (this.screenOn) {
-        this.screenOn = false;
-        this.log({ type: 'share', on: false });
-      }
-      if (this.boardOn) {
-        this.boardOn = false;
-        this.boardHost.reset();
-        this.log({ type: 'board', on: false });
-      }
-      if (this.musicOn) {
-        this.musicOn = false;
-        this.musicSource = null;
-        this.log({ type: 'music', on: false });
-      }
-      this.room.send(make<EndMsg>(this.opts.id, { t: 'end' }));
-      this.log({ type: 'end', game: this.opts.gm.game().name });
+  /** Keep visible scrollback on this page. Only the new period can be replayed. */
+  private divider(boundary: 'start' | 'end', at: number): void {
+    this.earlier = [...this.chatView(), { id: `boundary:${boundary}:${at}`, boundary, at, name: '', from: '' }];
+    this.chat = [];
+    this.uploads.clear();
+    this.sent.clear();
+    this.peerHistory.clear();
+    this.sentPresence.clear();
+    this.tidyMedia();
+  }
+
+  start(): void {
+    if (!this.opts.gm || this.phase !== 'in' || this.checking || this.startedAt !== null) return;
+    const now = Math.max(Date.now(), this.clock.closed + 1);
+    this.divider('start', now);
+    this.clock.begin(now, now);
+    this.saveLog = savesLog(this.opts.gm.game());
+    this.log({ type: 'start', game: this.opts.gm.game().name });
+    for (const entry of this.roster.values()) {
+      this.log({ type: 'join', id: entry.id, name: entry.name, role: entry.role });
     }
+    this.sendRoster();
+    this.emit();
+  }
+
+  /** Only a currently valid permanent invitation can witness continued play. */
+  private checkResume(witness: boolean): void {
+    const { gm, startedAt, lastSeen } = this.opts;
+    if (!gm || startedAt === undefined || lastSeen === undefined || !this.checking) return;
+    this.checking = false;
+    this.clock.begin(startedAt, Date.now());
+    this.saveLog = this.opts.saveLog ?? savesLog(gm.game());
+    if (witness && Date.now() - lastSeen < GM_AWAY_MS) {
+      this.chat = this.opts.history ?? [];
+      this.boardOn = !!this.opts.board;
+      this.log({ type: 'resume', game: gm.game().name });
+    } else {
+      this.log({ type: 'end', game: gm.game().name });
+      this.clock.finish(Math.min(Date.now(), lastSeen + EMPTY_MS));
+      this.saveLog = false;
+    }
+    this.emit();
+  }
+
+  private finishPlay(at: number): void {
+    if (this.startedAt === null) return;
+    if (this.screenOn) this.log({ type: 'share', on: false });
+    if (this.musicOn) this.log({ type: 'music', on: false });
+    if (this.boardOn) this.log({ type: 'board', on: false });
+    this.screenOn = this.musicOn = this.boardOn = this.gmWarning = false;
+    this.musicSource = this.boardLoad = null;
+    this.boardHost.reset();
+    this.boardClient.reset();
+    if (this.opts.gm) this.log({ type: 'end', game: this.opts.gm.game().name });
+    this.divider('end', at);
+    this.clock.finish(at);
+    this.saveLog = false;
+    this.noLog = true;
+    for (const [id, entry] of this.roster) {
+      if (entry.guest || entry.role === 'watch' || this.guests.has(id)) {
+        this.roster.delete(id);
+        this.guests.delete(id);
+        this.admittedConnections.delete(id);
+        this.keys.delete(id);
+      }
+    }
+    if (this.opts.guest || this.opts.watch) {
+      this.room.setAdmitted?.(false);
+      void this.close();
+    } else this.syncScreen();
+    this.emit();
+  }
+
+  /** End play but keep the GM and permanent seats at the table. */
+  async end(): Promise<void> {
+    if (!this.opts.gm || this.startedAt === null) return;
+    const at = Date.now();
+    const stopScreen = this.screenOn || !!this.room.localScreen;
+    const stopMusic = this.musicOn || !!this.room.localMusic;
+    const end = make<EndMsg>(this.opts.id, { t: 'end', at, startedAt: this.startedAt });
+    for (const id of this.roster.keys()) {
+      const uuid = this.room.peers.get(id)?.uuid;
+      if (uuid) this.room.send(end, uuid);
+    }
+    this.finishPlay(at);
+    this.sendRoster();
+    await Promise.all([stopScreen && this.room.stopScreen(), stopMusic && this.room.stopMusic()]);
+  }
+
+  /** Leave the call. A transport disconnect alone never announces End. */
+  async close(): Promise<void> {
+    if (this.phase === 'ended') return;
     this.phase = 'ended';
-    this.copies?.stop();
+    this.dispose();
+    this.emit();
     await this.room.leave();
+  }
+
+  dispose(): void {
+    this.copies?.stop();
+    this.seatsOffline?.stop();
+    this.peerHistory.clear();
+    this.offered.clear();
+    for (const id of this.media.keys()) this.forget(id);
+  }
+
+  private reject(reason: 'removed' | 'denied'): void {
+    this.phase = reason;
+    this.dispose();
+    void this.room.leave();
     this.emit();
   }
 
@@ -1493,7 +1774,7 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
+    if (changed || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -1516,7 +1797,7 @@ export class Session {
   }
 
   private sendRoster(uuid?: string): void {
-    if (!this.opts.gm || this.startedAt === null) return;
+    if (!this.opts.gm || this.checking || this.phase !== 'in') return;
     const theme = this.opts.gm.game()?.theme;
     const custom = customOf(this.opts.gm.game());
     const big = !!this.opts.gm.game()?.bigAvatars;
@@ -1529,8 +1810,8 @@ export class Session {
     this.quality = quality ?? 'auto';
     this.recCall = this.opts.gm.game()?.recQuality === 'call';
     this.applyCaps();
-    this.room.send(make<RosterMsg>(this.opts.id, {
-      t: 'roster', startedAt: this.startedAt, gmName: this.gmName, people: [...this.roster.values()],
+    const roster = make<RosterMsg>(this.opts.id, {
+      t: 'roster', startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(this.boardOn && !this.screenOn ? { board: true as const } : {}),
       ...(this.musicOn ? { music: true as const } : {}),
@@ -1541,41 +1822,145 @@ export class Session {
       ...(this.recCall ? { recCall: true as const } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
       ...(this.saveLog ? {} : { noLog: true as const }),
-    }), uuid);
+    });
+    // Waiting links receive no information about the people at an idle table.
+    for (const id of this.roster.keys()) {
+      const target = this.room.peers.get(id)?.uuid;
+      if (target && this.admittedConnections.get(id) === target && (!uuid || uuid === target)) this.room.send(roster, target);
+    }
     // Never broadcast the offline directory or include invitation keys.
     const seats = this.seats();
+    const rules = this.opts.gm.game().access?.rules;
+    this.lastRules = rules;
     const directory = make<SeatsMsg>(this.opts.id, { t: 'seats', seats });
     for (const seat of seats) {
-      if (seat.uuid && (!uuid || uuid === seat.uuid)) this.room.send(directory, seat.uuid);
+      if (!seat.uuid || (uuid && uuid !== seat.uuid)) continue;
+      this.room.send(directory, seat.uuid);
+      const sent = this.sentRules.get(seat.uuid);
+      if (rules && (!sent || sent.rules !== rules || Date.now() - sent.at > 30_000)) {
+        for (let i = 0; i < rules.length; i += 24) {
+          this.room.send(make<AccessMsg>(this.opts.id, { t: 'rules', rules: rules.slice(i, i + 24) }), seat.uuid);
+        }
+        this.sentRules.set(seat.uuid, { at: Date.now(), rules });
+      }
     }
   }
 
   /** GM: someone on the roster is no longer connected. */
   private prune(): void {
+    // Drop any queued hello from the kicked connection, but allow a fresh join.
+    for (const id of this.removedIds) {
+      if (this.room.peers.get(id)?.uuid !== this.admittedConnections.get(id)) {
+        this.removedIds.delete(id);
+        this.admittedConnections.delete(id);
+      }
+    }
     let changed = false;
     for (const [id, entry] of this.roster) {
-      if (!this.room.peers.has(id)) {
+      if (this.room.peers.get(id)?.uuid !== this.admittedConnections.get(id)) {
         this.log({ type: 'leave', id, name: entry.name, role: entry.role });
         this.roster.delete(id);
+        const uuid = this.admittedConnections.get(id);
+        if (uuid) this.sentRules.delete(uuid);
         this.admittedConnections.delete(id);
+        this.guests.delete(id);
+        this.keys.delete(id);
         changed = true;
       }
     }
     if (changed) this.sendRoster();
   }
 
+  /** Use only authenticated permanent connections when there is no GM roster. */
+  private syncPermanentPeers(): void {
+    const seats = this.seatsOffline;
+    if (!seats?.ready || this.gmPresent || (this.phase !== 'in' && this.phase !== 'waiting')) return;
+    this.phase = 'in';
+    this.roster.set(this.opts.id, { id: this.opts.id, name: this.selfName, role: 'player' });
+    for (const [id, entry] of this.roster) {
+      if (id === this.opts.id || entry.guest) continue;
+      if (!this.room.peers.has(id) || seats.revoked(id) || !seats.peers.has(id)) this.roster.delete(id);
+    }
+    for (const [id, peer] of seats.peers) {
+      if (this.room.peers.get(id)?.uuid === peer.uuid) this.roster.set(id, { id, role: 'player', name: peer.name });
+    }
+    this.openFiles();
+    this.emit();
+  }
+
+  private presence(now: number): void {
+    if (!this.personal || this.phase !== 'in' || this.gmPresent) return;
+    for (const { id } of this.roster.values()) {
+      const uuid = this.copyConnection(id);
+      if (!uuid || now - (this.sentPresence.get(uuid) ?? 0) < 3_000) continue;
+      this.sentPresence.set(uuid, now);
+      this.room.send(make<PresenceMsg>(this.opts.id, {
+        t: 'presence', name: this.selfName, ...this.clock.state,
+      }), uuid);
+    }
+  }
+
+  private hearPresence(msg: PresenceMsg, uuid: string): void {
+    if (this.gmPresent || !this.personal || this.copyConnection(msg.from) !== uuid) return;
+    const now = Date.now();
+    const previous = this.startedAt;
+    this.checking = false;
+    const member = this.roster.get(msg.from);
+    if (member) member.name = msg.name;
+    if (previous !== null && msg.closed >= previous) this.finishPlay(now);
+    this.clock.closed = Math.max(this.clock.closed, msg.closed);
+    if (msg.startedAt !== null && msg.startedAt > this.clock.closed && now - msg.gmAt < GM_AWAY_MS) {
+      if (msg.startedAt > (this.startedAt ?? 0)) {
+        if (this.startedAt !== null) this.finishPlay(now);
+        if (this.chat.length || this.earlier.length) this.divider('start', msg.startedAt);
+        this.clock.begin(msg.startedAt, Math.min(now, msg.gmAt));
+      } else if (msg.startedAt === this.startedAt) {
+        this.clock.gmAt = Math.max(this.clock.gmAt, Math.min(now, msg.gmAt));
+      }
+    }
+    if (previous !== this.startedAt) this.sentPresence.clear();
+    // Never replay between-session conversation. Wait for a matching session ID.
+    if (this.startedAt !== null && this.startedAt === msg.startedAt) void this.shareHistory(msg.from, uuid);
+    this.clock.remember(now);
+    this.emit();
+  }
+
   private tick(): void {
     this.ticks++;
+    const now = Date.now();
+    if (this.ticks === 1) {
+      this.checkSince = now;
+      if (this.seatsOffline) void this.prepareSeat();
+    }
+    if (this.checking && now - this.checkSince >= CHECK_MS) {
+      if (this.isGm) this.checkResume(false);
+      else if (this.seatsOffline?.ready && !this.gmPresent) {
+        this.checking = false;
+        this.emit();
+      }
+    }
+    this.seatsOffline?.tick([...this.room.peers.keys()].filter(id => id.startsWith('p_')));
     this.openFiles();
     this.copies?.tick();
     if (this.opts.gm) {
-      // Repeating the roster costs little and heals any page that missed a change.
       if (this.ticks % 2 === 0) this.sendRoster();
       return;
     }
-    if (this.phase === 'waiting' && this.opts.gmId) this.sayHello();
+    // Periodic temporary-link checks also recover from a missed End packet.
+    const recheckTemporary = !this.personal && this.ticks % 5 === 0;
+    if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && (!this.admittedByGm || recheckTemporary)))) this.sayHello();
+    if (this.phase === 'in') {
+      const regular = !!this.personal || [...this.roster.values()].some(e =>
+        e.role === 'player' && !e.guest && this.connected(e.id));
+      const status = this.clock.observe(now, this.admittedByGm, regular);
+      if (status === 'end') this.finishPlay(now);
+      if (this.gmWarning !== (status === 'warn')) {
+        this.gmWarning = status === 'warn';
+        this.emit();
+      }
+      this.presence(now);
+    }
     this.askBoard();
-    // Also tries again when a share that should be there has not arrived.
     this.syncScreen();
   }
 
@@ -1584,6 +1969,12 @@ export class Session {
     // room has checked that the message came over the sender's own connection.
     if (msg.t === 'pget') return void this.pictures.serve(msg.from, msg.key, this.selfAvatar, uuid);
     if (msg.t === 'ppart') return this.pictures.take(msg.from, msg.key, msg.i, msg.n, msg.data);
+    if (msg.t === 'rules' || msg.t === 'challenge' || msg.t === 'proof') {
+      if (this.seatsOffline) void this.seatsOffline.receive(msg, uuid).catch(() => undefined);
+      return;
+    }
+    if (msg.t === 'presence') return this.hearPresence(msg, uuid);
+    if (msg.t === 'tableChat') return this.hearTableChat(msg, uuid);
     if (msg.t === 'copy') {
       if (this.copyConnection(msg.from) !== uuid) return;
       if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {
@@ -1595,7 +1986,10 @@ export class Session {
     }
     const gm = this.opts.gm;
     if (gm) {
-      if (msg.t === 'say') return void this.accept(msg);
+      if (msg.t === 'say') {
+        if (msg.period !== this.clock.period || this.admittedConnections.get(msg.from) !== uuid) return;
+        return void this.accept(msg);
+      }
       if (msg.t === 'part') return this.takePart(msg);
       if (msg.t === 'get') return void this.serveMedia(msg, uuid);
       if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
@@ -1610,7 +2004,18 @@ export class Session {
         this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: result.reason }), uuid);
         return;
       }
-      if (result.playerId) this.admittedConnections.set(msg.from, uuid);
+      if (this.checking) {
+        if (!result.playerId || msg.resume !== this.opts.startedAt) return;
+        this.checkResume(true);
+      }
+      if (!result.playerId && this.startedAt === null) {
+        // A temporary page may have missed End during a disconnect.
+        if (msg.resume !== undefined) this.room.send(make<EndMsg>(this.opts.id, {
+          t: 'end', startedAt: msg.resume, at: this.clock.closedAt || Date.now(),
+        }), uuid);
+        return;
+      }
+      this.admittedConnections.set(msg.from, uuid);
       const known = this.roster.get(msg.from);
       if (known && known.name === result.name && known.role === result.role) return this.sendRoster(uuid);
       if (known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
@@ -1622,14 +2027,14 @@ export class Session {
         this.emit();
         return;
       }
-      this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role, ...(result.rec ? { rec: true as const } : {}) });
+      this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role, ...(msg.guest ? { guest: true as const } : {}), ...(result.rec ? { rec: true as const } : {}) });
       this.keys.set(msg.from, msg.key);
       if (msg.guest) this.guests.set(msg.from, msg.guest);
       else this.guests.delete(msg.from);
       if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
       this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
-      void this.sendHistory(msg.from);
+      if (this.startedAt !== null) void this.sendHistory(msg.from);
       this.emit();
       return;
     }
@@ -1637,9 +2042,41 @@ export class Session {
     // A player's page listens to the GM only.
     if (!this.opts.gmId || msg.from !== this.opts.gmId) return;
     if (msg.t === 'roster') {
+      if (this.phase !== 'waiting' && this.phase !== 'in') return;
+      const admitted = msg.people.some(e => e.id === this.opts.id);
+      if (!admitted) {
+        if (this.phase === 'in' && this.rosterUuid === uuid) {
+          if (!this.personal && msg.startedAt === null) return void this.close();
+          this.phase = 'waiting';
+          this.emit();
+        }
+        return;
+      }
+      if (!this.personal && msg.startedAt === null) return;
       if (this.rosterUuid !== uuid) this.directory = [];
+      const wasIn = this.phase === 'in';
+      const wasChecking = this.checking;
+      const old = this.startedAt;
+      // A late roster on the same connection cannot undo a newer Start or End.
+      if (this.rosterUuid === uuid) {
+        const closed = msg.closed ?? 0;
+        if (closed < this.clock.closed || (msg.startedAt !== null && msg.startedAt <= this.clock.closed)) return;
+        if (old !== null && (msg.startedAt ?? closed) < old) return;
+      }
+      if (old !== null && old !== msg.startedAt) {
+        this.finishPlay(msg.closedAt || Date.now());
+        if (!this.personal) return;
+      }
+      // A live GM defines the idle chat period, including after a browser change.
+      this.clock.closed = msg.closed ?? 0;
+      if (msg.startedAt !== null && msg.startedAt !== old) {
+        if (wasIn && (!wasChecking || this.chat.length)) this.divider('start', msg.startedAt);
+        this.clock.begin(msg.startedAt, Date.now());
+      }
       this.rosterUuid = uuid;
-      this.startedAt = msg.startedAt;
+      this.checking = this.gmWarning = false;
+      this.clock.gmAt = Date.now();
+      this.clock.remember(Date.now());
       this.gmName = msg.gmName;
       this.screenOn = !!msg.screen;
       this.musicOn = !!msg.music;
@@ -1656,9 +2093,9 @@ export class Session {
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);
       this.applyCaps();
-      if (this.phase === 'waiting' || this.phase === 'in') {
-        this.phase = this.roster.has(this.opts.id) ? 'in' : 'waiting';
-      }
+      this.phase = 'in';
+      if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
+      if (this.personal && this.startedAt !== null) void this.shareHistory(msg.from, uuid);
       this.openFiles();
       this.syncScreen();
       this.askBoard();
@@ -1678,6 +2115,7 @@ export class Session {
       if (msg.t === 'board') this.boardClient.take(msg);
       else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
+      if (this.phase !== 'in' || uuid !== this.rosterUuid || msg.period !== this.clock.period) return;
       this.chat = upsert(this.chat, msg.items);
       this.tidyMedia();
       this.emit();
@@ -1695,15 +2133,9 @@ export class Session {
       } else if (!this.opts.watch) this.mutedByGm++;
       this.emit();
     } else if (msg.t === 'denied') {
-      this.phase = msg.reason === 'removed' ? 'removed' : 'denied';
-      this.copies?.stop();
-      void this.room.leave();
-      this.emit();
+      this.reject(msg.reason === 'removed' ? 'removed' : 'denied');
     } else if (msg.t === 'end') {
-      this.phase = 'ended';
-      this.copies?.stop();
-      void this.room.leave();
-      this.emit();
+      if (msg.startedAt === this.startedAt && this.room.peers.get(msg.from)?.uuid === uuid) this.finishPlay(msg.at);
     }
   }
 }

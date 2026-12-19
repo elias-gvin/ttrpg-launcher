@@ -80,6 +80,9 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
+      if (['rules', 'proof', 'challenge', 'presence', 'tableChat', 'end'].includes(copy.t)) {
+        expect(parse(copy).ok, copy.t).toBe(true);
+      }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
         if (other === this || (uuid && other.uuid !== uuid)) continue;
         other.onMessage(copy, this.uuid);
@@ -89,10 +92,13 @@ vi.mock('../rtc/room', () => {
   return { Room: FakeRoom, __reset: () => rooms.clear() };
 });
 
-import { PROTOCOL } from '../protocol/messages';
+import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
-import { newGame, newPlayer, type Game } from './game';
+import { prepareAccess } from './access';
+import { parseLink } from '../protocol/link';
+import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
+import { newGame, newPlayer, playerLink, type Game } from './game';
 import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
 import { memoryDisk, FilesHost } from './files';
 
@@ -102,7 +108,7 @@ const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as
 let game: Game;
 let log: LogEvent[];
 let seen: [string, string, boolean][];
-async function table(extra: Partial<Game> = {}) {
+async function table(extra: Partial<Game> = {}, start = true) {
   game = { ...newGame('Test'), showPrivate: undefined };
   const ann = newPlayer('Ann');
   const bob = newPlayer('Bob');
@@ -110,7 +116,7 @@ async function table(extra: Partial<Game> = {}) {
   log = [];
   seen = [];
   const base = { room: game.room, password: game.password };
-  const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: (p, n, l) => { seen.push([p, n, l]); }, log: (_t, e) => log.push(e) } });
+  const gm = new Session({ ...base, id: game.gmId, name: 'Greg', start, gm: { game: () => game, seen: (p, n, l) => { seen.push([p, n, l]); }, log: (_t, e) => log.push(e) } });
   const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
   const a = page(ann.id, ann.key, 'Ann');
   const b = page(bob.id, bob.key, 'Bob');
@@ -317,7 +323,7 @@ describe('chat through the GM', () => {
     await settle();
     const history = t.gm.chat;
     await (t.gm.room as unknown as { leave(): Promise<void> }).leave();
-    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, history, gm: { game: () => game, seen: () => undefined, log: (_t, e) => log.push(e) } });
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: t.gm.startedAt!, history, gm: { game: () => game, seen: () => undefined, log: (_t, e) => log.push(e) } });
     await (gm2.room as unknown as { join(): Promise<void> }).join();
     tick(gm2, t.a, t.b); tick(gm2, t.a, t.b); tick(gm2, t.a, t.b);
     await settle();
@@ -562,7 +568,7 @@ describe('room video quality and the recording page (N1, N2)', () => {
   it('a recording page is let in, not shown, not counted, and every sender knows it records', async () => {
     const t = await withRecorder();
     expect(t.rec.phase).toBe('in');
-    expect(t.gm.roster.get('g_rec_1')).toEqual({ id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true });
+    expect(t.gm.roster.get('g_rec_1')).toEqual({ id: 'g_rec_1', name: 'Recording', role: 'watch', guest: true, rec: true });
     for (const s of [t.gm, t.a, t.b]) {
       expect(s.watchers()).toBe(1); // the spectator, not the recorder
       expect(s.visible().map((p) => p.id)).not.toContain('g_rec_1');
@@ -643,6 +649,25 @@ describe('pictures in the chat', () => {
     expect(file).toMatch(/^[A-Za-z0-9_-]+\.png$/);
     const logged = log.find((e) => e.type === 'chat') as { item: ChatItem };
     expect(logged.item.image?.file).toBe(file);
+  });
+
+  it('people already present can open an idle attachment after Start, a late guest cannot', async () => {
+    const { gm, a, w } = await table({}, false);
+    const saved = folder(gm);
+    gm.sayImage(picture(), meta());
+    await long();
+    const id = a.chat[0].id;
+    expect(saved.size).toBe(0);
+    gm.start();
+    tick(w);
+    expect(w.phase).toBe('in');
+    expect(w.chatView()).toEqual([]);
+    const send = vi.spyOn(gm.room, 'send');
+    w.room.send({ app: 'table', v: PROTOCOL, t: 'get', from: 'w1', id });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ t: 'gone', id }), 'u-w1');
+    a.openMedia(id);
+    await long();
+    expect(await same(a.mediaOf(id)?.url)).toBe(true);
   });
 
   it('the full picture is fetched from the GM when someone opens it, and arrives whole', async () => {
@@ -759,7 +784,7 @@ describe('pictures in the chat', () => {
     expect(t.a.chatView()[0].image).toBeDefined();
     const history = t.gm.chat;
     await (t.gm.room as unknown as { leave(): Promise<void> }).leave();
-    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, history, gm: side });
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: t.gm.startedAt!, history, gm: side });
     await (gm2.room as unknown as { join(): Promise<void> }).join();
     tick(gm2, t.a, t.b); tick(gm2, t.a, t.b); tick(gm2, t.a, t.b);
     await settle();
@@ -987,7 +1012,7 @@ describe('"Save full game log" (N3)', () => {
     const id = t.b.chatView()[0].id;
     await (t.gm.room as unknown as { leave(): Promise<void> }).leave();
     const side = { game: () => game, seen: () => undefined, log: (_t: number, e: LogEvent) => { log.push(e); } };
-    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, saveLog: false, history: [], gm: side });
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: t.gm.startedAt!, saveLog: false, history: [], gm: side });
     await (gm2.room as unknown as { join(): Promise<void> }).join();
     tick(gm2, t.a, t.b); tick(gm2, t.a, t.b); tick(gm2, t.a, t.b);
     await settle();
@@ -1014,10 +1039,10 @@ describe('"Save full game log" (N3)', () => {
     expect(log).toEqual([]);
     // A GM page that comes back keeps the choice the session started with.
     const side = { game: () => game, seen: () => undefined, log: (_t: number, e: LogEvent) => { log.push(e); } };
-    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: 123, saveLog: false, gm: side });
+    const gm2 = new Session({ room: game.room, password: game.password, id: game.gmId, name: 'Greg', startedAt: t.gm.startedAt!, saveLog: false, gm: side });
     expect(gm2.saveLog).toBe(false);
     expect(log).toEqual([]);
-    const gm3 = new Session({ room: game.room + 'x', password: game.password, id: game.gmId, name: 'Greg', gm: side });
+    const gm3 = new Session({ room: game.room + 'x', password: game.password, id: game.gmId, name: 'Greg', start: true, gm: side });
     expect(gm3.saveLog).toBe(true);
     expect(log.map((e) => e.type)).toEqual(['start']);
   });
@@ -1341,7 +1366,7 @@ describe('files and notes (N11)', () => {
       }
     }
     const base = { room: game.room, password: game.password };
-    const gm = new Session({ ...base, id: game.gmId, name: 'Greg', gm: { game: () => game, seen: () => undefined, log: () => undefined, files: disk } });
+    const gm = new Session({ ...base, id: game.gmId, name: 'Greg', start: true, gm: { game: () => game, seen: () => undefined, log: () => undefined, files: disk } });
     const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
     const a = page(ann.id, ann.key, 'Ann');
     const b = page(bob.id, bob.key, 'Bob');
@@ -1581,5 +1606,266 @@ describe('files and notes (N11)', () => {
     const l = await t.a.fileListing();
     expect(l.files.length).toBe(1000);
     expect(l.more).toBe(5);
+  });
+});
+
+describe('one table across sessions', () => {
+  const join = async (...pages: Session[]) => {
+    for (const page of pages) await (page.room as unknown as { join(): Promise<void> }).join();
+    tick(...pages);
+    await settle();
+  };
+  const discover = async (...pages: Session[]) => {
+    // Proofs, then presence and any history requested by matching active sessions.
+    for (let i = 0; i < 3; i++) {
+      tick(...pages);
+      await settle();
+    }
+  };
+  const setup = async () => {
+    game = await prepareAccess({ ...newGame('Campaign'), players: ['Ann', 'Bob', 'Lee'].map(newPlayer) });
+    log = [];
+    const seat = (index: number) => {
+      const player = game.players[index];
+      const url = playerLink('https://table.example/', game, player);
+      const link = parseLink(new URL(url).hash)!;
+      return new Session({ ...link, gm: undefined, id: player.id, name: player.name, gmId: game.gmId });
+    };
+    const host = (startedAt?: number, lastSeen?: number) => new Session({
+      room: game.room, password: game.password, id: game.gmId, name: 'GM', startedAt, lastSeen,
+      gm: { game: () => game, seen() {}, log: (_at, event) => log.push(event) },
+    });
+    return { seat, host };
+  };
+
+  it('joins without starting, admits temporary links only during play, and stays after End', async () => {
+    const { gm, a, b, w } = await table({}, false);
+    const link = game.guestLinks.find(g => g.id === 'guest')!;
+    const guest = new Session({ room: game.room, gmId: game.gmId, id: 'guest1', name: 'Guest', key: link.key, guest: link.id });
+    await join(guest);
+    expect([a.phase, b.phase, guest.phase, w.phase]).toEqual(['in', 'in', 'waiting', 'waiting']);
+    expect(a.hasFiles).toBe(true);
+    expect(a.logSaved).toBe(false);
+    expect(a.say({ kind: 'text', text: 'setup' })).toBe(true);
+    expect(b.say({ kind: 'roll', expr: 'd6', blind: false })).toBe(true);
+    await settle();
+    expect(a.chat[1].roll?.total).toBeGreaterThan(0);
+    await gm.openBoard();
+    await gm.startShare();
+    expect(await gm.startMusic({} as MediaStream, 'device')).toBe(false);
+    expect(gm.boardOn || gm.screenOn || gm.musicOn).toBe(false);
+    expect(log).toEqual([]);
+    a.start();
+    expect(a.startedAt).toBeNull();
+    gm.start();
+    const first = gm.startedAt!;
+    tick(guest, w);
+    expect([guest.phase, w.phase]).toEqual(['in', 'in']);
+    expect(texts(guest)).toEqual([]);
+    expect(texts(w)).toEqual([]);
+    expect(a.chatView().at(-1)).toMatchObject({ boundary: 'start', at: first });
+    expect(a.startedAt).toBe(first);
+    expect(a.logSaved).toBe(true);
+    gm.say({ kind: 'text', text: 'plot' });
+    expect(texts(guest)).toEqual(['plot']);
+    await gm.openBoard();
+    expect(a.boardOn).toBe(true);
+    await gm.startShare();
+    expect(await gm.startMusic({} as MediaStream, 'device')).toBe(true);
+    await gm.end();
+    expect([gm.phase, a.phase, b.phase, guest.phase, w.phase]).toEqual(['in', 'in', 'in', 'ended', 'ended']);
+    expect(gm.room.localMusic).toBeNull();
+    expect(gm.room.localScreen).toBeNull();
+    expect(a.startedAt).toBeNull();
+    expect(a.chatView().at(-1)?.boundary).toBe('end');
+    expect(a.chatView().filter(it => it.text).map(it => it.text)).toEqual(['setup', 'plot']);
+    a.say({ kind: 'text', text: 'after' });
+    expect(b.chat.at(-1)?.text).toBe('after');
+    expect(log.at(-1)?.type).toBe('end');
+    expect(log.filter(e => e.type === 'chat')).toHaveLength(1);
+    // Delayed packets from a completed session cannot be replayed as idle chat.
+    a.room.send(make<SayMsg>(game.players[0].id, { t: 'say', id: 'late', period: first, text: 'late' }));
+    gm.room.send(make<ChatMsg>(game.gmId, { t: 'chat', period: first, items: [{ id: 'late', text: 'late', name: 'GM', at: first, from: game.gmId }] }));
+    expect(gm.chat).toHaveLength(1);
+    expect(a.chat).toHaveLength(1);
+    await b.close();
+    const fresh = new Session({ room: game.room, gmId: game.gmId, id: game.players[1].id, key: game.players[1].key, name: 'Bob' });
+    await join(fresh);
+    expect(fresh.chatView()).toEqual([]);
+    gm.start();
+    expect(gm.startedAt).toBeGreaterThan(first);
+    expect(fresh.chatView().map(i => i.boundary)).toEqual(['start']);
+    expect(a.chat).toEqual([]);
+  });
+
+  it('ignores a delayed idle roster after Start, and a delayed active roster after End', async () => {
+    const { gm, a } = await table({}, false);
+    const roster = (startedAt: number | null) => make<RosterMsg>(game.gmId, {
+      t: 'roster', startedAt, closed: 0, gmName: 'Greg', people: [...gm.roster.values()],
+    });
+    gm.start();
+    const active = roster(gm.startedAt);
+    gm.room.send(roster(null));
+    expect(a.startedAt).toBe(gm.startedAt);
+    await gm.end();
+    gm.room.send(active);
+    expect(a.startedAt).toBeNull();
+    expect(a.chatView().map(i => i.boundary)).toEqual(['start', 'end']);
+  });
+
+  it('two first visits without GM authenticate, chat, roll and address a copy directly', async () => {
+    const { seat } = await setup();
+    const a = seat(0), b = seat(1);
+    await join(a, b);
+    await discover(a, b);
+    expect(a.checking || b.checking).toBe(false);
+    expect(a.canAskGm).toBe(false);
+    expect(a.copyRecipients()).toContainEqual({ id: game.players[1].id, name: 'Bob', online: true });
+    expect(a.say({ kind: 'text', text: 'practice' })).toBe(true);
+    expect(b.say({ kind: 'roll', expr: 'd6', blind: true })).toBe(false);
+    expect(b.say({ kind: 'roll', expr: 'd6', blind: false })).toBe(true);
+    await settle();
+    expect(a.chat).toEqual(b.chat);
+    expect(a.chat[1].roll?.total).toBeGreaterThan(0);
+    const late = seat(2);
+    await join(late);
+    await discover(a, b, late);
+    expect(b.say({ kind: 'text', text: 'for Ann' }, game.players[0].id)).toBe(true);
+    expect(a.chat.at(-1)?.text).toBe('for Ann');
+    expect(late.chatView()).toEqual([]);
+  });
+
+  it('recovers current public events without the GM, skips idle and direct messages, then rejects stale presence', async () => {
+    const { seat, host } = await setup();
+    const gm = host(), a = seat(0), b = seat(1);
+    await join(gm, a, b);
+    await discover(a, b);
+    a.say({ kind: 'text', text: 'before' });
+    gm.start();
+    const startedAt = gm.startedAt!;
+    a.say({ kind: 'text', text: 'during' });
+    a.say({ kind: 'text', text: 'secret' }, game.players[1].id);
+    await gm.close();
+    expect(a.say({ kind: 'text', text: 'during outage' })).toBe(true);
+    const late = seat(2);
+    await join(late);
+    await discover(a, b, late);
+    expect(late.startedAt).toBe(startedAt);
+    expect(texts(late)).toEqual(['during', 'during outage']);
+    const back = host(startedAt, Date.now() - EMPTY_MS - 1);
+    await join(back);
+    expect(back.checking).toBe(true);
+    tick(a, b, late);
+    expect(back.startedAt).toBe(startedAt);
+    expect(texts(back)).toEqual(['during', 'during outage']);
+    await back.end();
+    await back.close();
+    a.room.send(make<PresenceMsg>(game.players[0].id, {
+      t: 'presence', startedAt, closed: 0, gmAt: Date.now(), name: 'Ann',
+    }));
+    expect(late.startedAt).toBeNull();
+    expect(b.startedAt).toBeNull();
+  });
+
+  it('a stale invitation is refused by a regular who received the replacement before GM departure', async () => {
+    const { host, seat } = await setup();
+    const gm = host(), a = seat(0), stale = seat(1);
+    await join(gm, a);
+    game = await prepareAccess({
+      ...game, players: game.players.map((p, i) => i === 1 ? { ...p, key: 'changed' } : p),
+    });
+    gm.recheck();
+    await settle();
+    await gm.close();
+    await join(stale);
+    await discover(a, stale);
+    expect(stale.phase).toBe('denied');
+    expect(a.chatPeople()).toEqual([]);
+    const current = seat(1);
+    await join(current);
+    await discover(a, current);
+    expect(a.chatPeople()).toEqual([{ id: game.players[1].id, name: 'Bob' }]);
+  });
+
+  it.each([false, true])('current history respects Reveal with archive off and GM absent (revealed=%s)', async revealed => {
+    const { host, seat } = await setup();
+    game.saveLog = false;
+    const gm = host(), a = seat(0), b = seat(1);
+    await join(gm, a);
+    gm.start();
+    a.say({ kind: 'roll', expr: 'd6', blind: true });
+    await settle();
+    const result = gm.chat[0];
+    if (revealed) gm.reveal(result.id);
+    await gm.close();
+    await join(b);
+    await discover(a, b);
+    expect(b.startedAt).toBe(a.startedAt);
+    expect(b.chat).toHaveLength(1);
+    expect(b.chat[0].roll?.blind).toBe(true);
+    if (revealed) {
+      expect(b.chat[0].roll).toMatchObject({ total: result.roll?.total, revealed: true });
+    } else {
+      expect(b.chat[0].roll).toEqual({ expr: 'd6', blind: true });
+    }
+    expect(log).toEqual([]);
+  });
+
+  it('a kick disconnects the current page but does not revoke the seat or end play', async () => {
+    const { host, seat } = await setup();
+    const gm = host(), a = seat(0);
+    await join(gm, a);
+    gm.start();
+    gm.remove(game.players[0].id);
+    expect(a.phase).toBe('removed');
+    expect(gm.roster.size).toBe(0);
+    const returning = seat(0);
+    await join(returning);
+    expect(returning.phase).toBe('in');
+    expect(returning.startedAt).toBe(gm.startedAt);
+  });
+
+  it('neither a guest nor a spectator keeps an otherwise empty session alive', async () => {
+    const { gm, a, b, w } = await table();
+    const link = game.guestLinks.find(g => g.id === 'guest')!;
+    const guest = new Session({ room: game.room, gmId: game.gmId, id: 'guest1', name: 'Guest', key: link.key, guest: link.id });
+    await join(guest);
+    await gm.close();
+    await a.close();
+    await b.close();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      tick(guest, w);
+      time.mockReturnValue(Date.now() + EMPTY_MS - 1);
+      tick(guest, w);
+      expect([guest.phase, w.phase]).toEqual(['in', 'in']);
+      time.mockReturnValue(Date.now() + 1);
+      tick(guest, w);
+      expect([guest.phase, w.phase]).toEqual(['ended', 'ended']);
+    } finally { time.mockRestore(); }
+  });
+
+  it('expires a stale GM marker without a regular witness and warns before automatic End', async () => {
+    const { host } = await setup();
+    const now = Date.now();
+    const stale = host(now - 300_000, now - EMPTY_MS - 1);
+    await join(stale);
+    const time = vi.spyOn(Date, 'now');
+    try {
+      time.mockReturnValue(now + CHECK_MS + 100);
+      tick(stale);
+      expect(stale.checking).toBe(false);
+      expect(stale.startedAt).toBeNull();
+      const { gm, a, b, w } = await table();
+      await gm.close();
+      time.mockReturnValue(Date.now() + GM_AWAY_MS - 300_000);
+      tick(a, b, w);
+      expect(a.gmWarning).toBe(true);
+      time.mockReturnValue(Date.now() + 300_000);
+      tick(a, b, w);
+      expect([a.startedAt, b.startedAt]).toEqual([null, null]);
+      expect(a.phase).toBe('in');
+      expect(w.phase).toBe('ended');
+    } finally { time.mockRestore(); }
   });
 });

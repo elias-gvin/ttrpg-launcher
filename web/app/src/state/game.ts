@@ -1,6 +1,7 @@
 // A game as it is saved in the GM's storage folder, and the rules for who may join it.
 // Pure data and functions; no browser APIs, so everything here is unit-tested.
 
+import type { GameAccess } from './access';
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
 import type { Quality } from '../rtc/quality';
 import { isHex } from '../ui/colors';
@@ -37,6 +38,8 @@ export interface GuestLink {
 }
 
 export interface Game {
+  /** Optional for existing games until the first writable open. Never send this object. */
+  access?: GameAccess;
   formatVersion: number;
   /** Folder name inside the storage folder. */
   id: string;
@@ -171,7 +174,12 @@ function common(game: Game): JoinLink {
 }
 
 export function playerLink(base: string, game: Game, p: Player): string {
-  return buildLink(base, { ...common(game), id: p.id, key: p.key, name: p.name });
+  const proof = game.access?.rules.find(r => r.id === p.id && r.keyHash !== null);
+  const seatSecret = game.access?.secrets[p.id];
+  return buildLink(base, {
+    ...common(game), id: p.id, key: p.key, name: p.name,
+    ...(proof && seatSecret ? { pin: game.access!.pin, proof, seatSecret } : {}),
+  });
 }
 
 export function guestLink(base: string, game: Game, g: GuestLink): string {
@@ -207,8 +215,7 @@ export type Admission =
 
 /**
  * The GM's page decides who is let in. A personal link must match a player's ID and
- * current key; a guest link must exist and match its key. Someone the GM removed stays
- * out until the table is opened again.
+ * current key. A guest link must exist and match its key. A kick only blocks the old connection.
  */
 export function admit(game: Game, removed: ReadonlySet<string>, hello: Hello): Admission {
   if (removed.has(hello.from)) return { ok: false, reason: 'removed' };

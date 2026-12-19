@@ -402,7 +402,8 @@ try {
     await until('the music plays', async () => (await music(ann)).playing, 30000);
     await click(gm, '[data-act=end]');
     await click(gm, '[data-act=end-yes]');
-    for (const p of [ann, bob, eye]) await until('the page says the session ended', async () => (await left(p)) === 'ended', 15000);
+    for (const p of [gm, ann, bob]) await until('idle table', () => has(p, '.table[data-session=idle]'), 15000);
+    await until('spectator sees End', async () => (await left(eye)) === 'ended', 15000);
     const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l).on);
     if (lines.at(-1) !== false) throw new Error('the log does not show the music ending: ' + JSON.stringify(lines));
   });

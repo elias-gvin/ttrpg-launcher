@@ -106,7 +106,7 @@ Show everyone a persistent “Session not started” indicator whenever the tabl
 
 **Agreed.** Explicit End takes effect immediately. Otherwise, end the session after two continuous minutes with no GM or permanent player connected. Guests, spectators and OBS outputs neither keep it alive nor reset the timer. A returning GM or permanent player cancels the empty-table countdown. The grace period lets the group recover from a brief collective outage.
 
-**Working proposal.** When permanent players remain, warn them and end play after 30 minutes without the GM. A player returning alone would cancel only the empty-table countdown. Timing of the warning and recovery after a network split remain open.
+**Working proposal.** When permanent players remain, warn them and end play after 30 minutes without the GM. A player returning alone would cancel only the empty-table countdown. The first implementation warns at 25 minutes. Codex chose five minutes of notice and an eight-second witness check on stale GM recovery. Both remain subject to playtesting. Network splits can produce different local observations.
 
 ### Joining without the GM · agreed
 

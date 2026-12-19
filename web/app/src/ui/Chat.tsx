@@ -86,7 +86,6 @@ export function Chat({ session, me, watch }: Props) {
   };
 
   const can = session.canSay;
-  // At the table: the GM's page went away (paused) or is letting this page in again; before that, as it always said.
   const atTable = session.phase === 'in';
   const notSent = () => (session.canSay ? 'Not sent. Check the recipient and connection and try again.' : !atTable ? 'Not sent: the GM is not connected right now.'
     : session.gmPresent ? 'Not sent: the GM\'s page is letting you in again, try in a moment.'
@@ -131,7 +130,7 @@ export function Chat({ session, me, watch }: Props) {
   // chip that people download.
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
-  const canAttach = can && !busy && !disconnected && !rolling;
+  const canAttach = can && session.canAskGm && !busy && !disconnected && !rolling;
   const sendPicture = async (file: Blob | null) => {
     if (!file || !canAttach) return;
     setBusy(true);
@@ -250,15 +249,19 @@ export function Chat({ session, me, watch }: Props) {
       {dropping && <div className="chat-drop" data-chat-drop>{canAttach ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
-        {session.logSaved
+        {session.startedAt === null ? <span className="dim small" data-chat-log="idle">Between sessions · no log</span>
+          : !session.canAskGm ? <span className="dim small" data-chat-log="away">GM offline · log paused</span> : session.logSaved
           ? <span className="dim small" data-chat-log="saved" title="The GM's page saves the chat and the rolls of a session in its log, including direct messages.">GM log on · includes direct messages</span>
           : <span className="dim small" data-chat-log="off" title="Nothing of this session is saved: a reload loses the chat.">not saved: the GM turned the log off</span>}
       </div>
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}
-      {session.showPrivate && (
+      {session.showPrivate && session.canAskGm && (
         <div className="chat-notice small" data-chat-gm-reads>
           👁 The GM sees direct messages in live chat{isGm ? ' (Game settings, “Show direct messages in my chat”)' : ''}.
         </div>
+      )}
+      {can && !session.canAskGm && (
+        <div className="chat-notice small">Text and public rolls work without the GM. Direct messages go only to the recipient. Blind rolls and chat attachments need the GM.</div>
       )}
       <div
         className="chat-list"
@@ -275,7 +278,11 @@ export function Chat({ session, me, watch }: Props) {
           }}>Show earlier messages ({history.length - items.length})</button>
         )}
         {items.length === 0 && <div className="empty-line chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
-        {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
+        {items.map((it) => it.boundary
+          ? <div key={it.id} className="chat-notice small" data-session-boundary={it.boundary}>
+              {it.boundary === 'start' ? 'Session started' : 'Session ended'} · {new Date(it.at).toLocaleTimeString()}
+            </div>
+          : <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm && it.roll?.blind && session.chat.some(row => row.id === it.id) ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
       {watch ? (
         <div className="chat-foot dim small">👁 Spectators can read the chat, not write in it.</div>
@@ -287,7 +294,7 @@ export function Chat({ session, me, watch }: Props) {
             <div className={'chat-to ' + (blind ? 'blind' : 'open')} {...(blind ? { 'data-chat-blind': '' } : { 'data-chat-open-roll': '' })}>
               <span className="dim small">To</span>
               <span className="chat-blind">
-                {!blind ? '🎲 Everyone sees this roll'
+                {blind && !session.canAskGm ? 'Blind rolls need the GM' : !blind ? '🎲 Everyone sees this roll'
                   : isGm ? 'Secret roll: the others see only that you rolled'
                     : 'Everyone sees that you rolled; only the GM sees the result'}
               </span>
@@ -326,13 +333,13 @@ export function Chat({ session, me, watch }: Props) {
               maxLength={MAX_TEXT}
               disabled={!can}
               // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
-              title={!can && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
-              placeholder={!can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message, or /r 2d6+1'}
+              title={!can && !session.checking && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
+              placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message, or /r 2d6+1'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"
             />
-            <button className="primary" data-act="chat-send" disabled={!can || !text.trim() || (disconnected && !rolling)}>Send</button>
+            <button className="primary" data-act="chat-send" disabled={!can || !text.trim() || (disconnected && !rolling) || (blind && !session.canAskGm)}>Send</button>
           </div>
           {pasted
             ? (
@@ -463,7 +470,7 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
       </div>
       {roll.blind && (
         <div className="small dim roll-blind">
-          {roll.revealed ? 'Was hidden; the GM revealed it.' : <>Hidden: only you see the result. <button type="button" className="quiet" data-act="reveal" onClick={onReveal}>Reveal to everyone</button></>}
+          {roll.revealed ? 'Was hidden; the GM revealed it.' : <>Hidden: only you see the result. {onReveal && <button type="button" className="quiet" data-act="reveal" onClick={onReveal}>Reveal to everyone</button>}</>}
         </div>
       )}
     </div>

@@ -33,6 +33,7 @@ interface Props {
   store: Store;
   games: Game[];
   current: Game | null;
+  issuing: boolean;
   /** The game whose table is open right now, if any. */
   liveGameId: string | null;
   session: Session | null;
@@ -42,9 +43,8 @@ interface Props {
   onSave: SaveGame;
   onRemove: (game: Game) => Promise<void>;
   onChangeFolder: () => Promise<void>;
-  onOpenTable: () => void;
-  /** Ends the running session for everyone. */
-  onEndSession: () => void;
+  onOpenTable: (start: boolean) => void;
+  onLeaveTable: () => void;
   onResetLinks: SaveGame;
 }
 
@@ -118,7 +118,7 @@ export function GameSettings(p: Props) {
 
   const sheet = !!game && !creating;
   return (
-    <div className="settings-page">
+    <div className="settings-page" inert={p.issuing} aria-busy={p.issuing}>
       <header className="topbar">
         {/* The folder is the workspace for all games, so it sits above any one game (GM, 2026-12-16 and 12-18):
             changing it changes the list of games below. */}
@@ -128,7 +128,7 @@ export function GameSettings(p: Props) {
           <span className="faint small ws-count">· {games.length} {games.length === 1 ? 'game' : 'games'} in this folder</span>
           <span className="grow" />
           <span className="faint small ws-hint">Another folder shows its own games</span>
-          <button className="ws-btn" disabled={p.liveGameId !== null} title={p.liveGameId ? 'End the session first' : `Storage format v${store.formatVersion}`} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change…</button>
+          <button className="ws-btn" disabled={p.liveGameId !== null} title={p.liveGameId ? 'Leave the table first' : `Storage format v${store.formatVersion}`} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change…</button>
         </span>
       </header>
       {/* One bar for the game (board version 12): its name is the drop-down, then who you are, the state of the session and its buttons. */}
@@ -142,7 +142,7 @@ export function GameSettings(p: Props) {
                 <span className="label pop-head">GAMES IN THIS WORKSPACE</span>
                 {games.map((g) => (
                   <button key={g.id} className={'item' + (g.id === game.id ? ' current' : '')} onClick={() => { p.onSelect(g.id); setPicker(false); }}>
-                    {g.name}{g.id === game.id ? ' ✓' : ''}{g.id === p.liveGameId ? ' · live' : ''}
+                    {g.name}{g.id === game.id ? ' ✓' : ''}{g.id === p.liveGameId ? ' · at table' : ''}
                   </button>
                 ))}
                 <hr />
@@ -152,7 +152,7 @@ export function GameSettings(p: Props) {
           </div>
           <span className="gs-tag">GM</span>
           <span className="grow" />
-          <SessionButtons liveHere={liveHere} otherLive={otherLive} onStart={p.onOpenTable} onEnd={p.onEndSession} />
+          <SessionButtons key={game.id} liveHere={liveHere} otherLive={otherLive} session={liveHere ? p.session : null} onOpen={p.onOpenTable} onLeave={p.onLeaveTable} />
         </div>
       )}
       <div className="gs">
@@ -314,32 +314,39 @@ function Card(p: { id: string; title: string; sub?: string; badge?: string; chil
   );
 }
 
-/** Start session, or while it runs: the way back to the table and the way to end it. */
-function SessionButtons(p: { liveHere: boolean; otherLive: boolean; onStart: () => void; onEnd: () => void }) {
+function SessionButtons(p: {
+  liveHere: boolean; otherLive: boolean; session: Session | null;
+  onOpen: (start: boolean) => void; onLeave: () => void;
+}) {
   const [asking, setAsking] = useState(false);
-  // While the session runs: both buttons (GM, 2026-12-17: "I have a button to end the game,
-  // but not the button to jump there. I'd prefer having 2").
-  if (!p.liveHere) {
-    return (
-      <span className="end-ask">
-        <span className="gs-state" title="Until you start, players, guests and spectators see “The game has not started yet”">Not started</span>
-        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={p.otherLive ? 'End the session of the other game first' : undefined} onClick={p.onStart}>
-          Start session
-        </button>
-      </span>
-    );
-  }
-  return !asking ? (
+  const checking = p.liveHere && (!p.session || p.session.checking);
+  const active = !checking && p.session?.startedAt != null;
+  const disabled = p.otherLive ? 'Leave the other table first' : undefined;
+  if (active && asking) return (
     <span className="end-ask">
-      <span className="gs-state live">● Session is on</span>
-      <button className="danger-btn start-btn" data-act="end-session" onClick={() => setAsking(true)}>End session</button>
-      <button className="primary start-btn" data-act="go-table" onClick={p.onStart}>Go to the table →</button>
-    </span>
-  ) : (
-    <span className="end-ask">
-      <span className="small">End the session for everyone?</span>
+      <span className="small">End the session? Regular players stay at the table.</span>
       <button onClick={() => setAsking(false)}>Cancel</button>
-      <button className="danger-btn solid" data-act="end-session-yes" onClick={() => { setAsking(false); p.onEnd(); }}>End session</button>
+      <button className="danger-btn solid" data-act="end-session-yes" onClick={() => { setAsking(false); void p.session?.end(); }}>End session</button>
+    </span>
+  );
+  return (
+    <span className="end-ask">
+      <span className={'gs-state' + (active ? ' live' : '')} role="status">
+        {checking ? 'Checking session…' : active ? '● Session is on' : 'Session not started'}
+      </span>
+      {active ? (
+        <button className="danger-btn start-btn" data-act="end-session" onClick={() => setAsking(true)}>End session</button>
+      ) : p.liveHere && (
+        <button data-act="leave-table" disabled={!!p.session?.checking} onClick={p.onLeave}>Leave table</button>
+      )}
+      {p.liveHere ? (
+        <button className={active ? 'primary start-btn' : ''} data-act="go-table" onClick={() => p.onOpen(false)}>Go to the table →</button>
+      ) : (
+        <button data-act="join-table" disabled={p.otherLive} title={disabled ?? 'Meet regular players without starting the session'} onClick={() => p.onOpen(false)}>Join table</button>
+      )}
+      {!checking && !active && (
+        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={disabled} onClick={() => p.onOpen(true)}>Start session</button>
+      )}
     </span>
   );
 }
@@ -378,7 +385,7 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
       >
         <h1>Remove “{p.game.name}”?</h1>
         <p className="dim">
-          Are you sure? The links of its {n} {n === 1 ? 'player' : 'players'} and all its guest links stop working, and the game disappears from this list.
+          This removes the game and its {n} {n === 1 ? 'player' : 'players'} from this list. People who still hold personal links may continue to meet in the old room.
         </p>
         <p className="dim">
           Its files are not erased: they are moved to the “removed” folder inside your storage folder, in case this was a mistake.
@@ -409,7 +416,7 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere:
         }}
         readOnly={p.readOnly}
         hooks="gm"
-        note={(p.liveHere ? 'The session is running: the players see a change when you press Save.' : 'Saved with Save. May differ from game to game.') + ' The same block is in Settings at the table.'}
+        note={(p.liveHere ? 'Players at the table see changes when you press Save.' : 'Saved with Save. May differ from game to game.') + ' The same block is in Settings at the table.'}
       />
     </section>
   );
@@ -449,7 +456,7 @@ function CopyButton({ text, path = false }: { text: string; path?: boolean }) {
 function status(p: Player, session: Session | null): { text: string; live: boolean } {
   // Only "in the session" is shown (GM, 2026-12-16: "never joined yet" and dates are
   // excessive). lastSeen is still saved with the player.
-  return session?.roster.has(p.id) ? { text: 'in the session', live: true } : { text: '', live: false };
+  return session?.roster.has(p.id) ? { text: session.startedAt === null ? 'at the table' : 'in the session', live: true } : { text: '', live: false };
 }
 
 // The same units as the limits (1 MB = 1,000,000 bytes), so a file of 3.1 MB is never shown against a limit of "3.0 MB".
@@ -621,11 +628,12 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                     {menu === pl.id && (
                       <div className="popover down right">
                         <button className="item" data-act="new-link" onClick={() => { void set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setMenu(null); }}>
-                          ↻ Replace link (the old one stops working)
+                          ↻ Replace personal link
                         </button>
                         <button className="item danger" data-act="remove-player" onClick={() => { void set(game.players.filter((x) => x.id !== pl.id)); setMenu(null); }}>
                           Remove {pl.name} from the game
                         </button>
+                        <div className="small dim">Offline players learn about either change when they reconnect.</div>
                       </div>
                     )}
                   </div>
@@ -842,7 +850,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
  */
 function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; onSave: SaveGame }) {
   const on = savesLog(p.game);
-  const running = p.session?.isGm ? p.session.saveLog : undefined;
+  const running = p.session?.isGm && p.session.startedAt !== null && !p.session.checking ? p.session.saveLog : undefined;
   return (
     <section className="gs-check" data-section="game-log" data-anchor="game-log">
       <label className="inline small grow">
@@ -1028,7 +1036,7 @@ function DevicesCard(p: { live: boolean }) {
         onSpeaker={(deviceId) => change({ speakerId: deviceId })}
         check={{ on: !!track, toggle: () => (track ? stop() : void open(prefs.micId, cleanup)), problem }}
         camNote="You see yourself on your own tile once the table is open."
-        soundNote="Used at the table from the next Start session."
+        soundNote="Used the next time you join the table."
       />
     </div>
   );
@@ -1265,9 +1273,9 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: Sa
   return (
     <>
       <div className="gs-actions">
-        <button data-act="rename-game" disabled={p.live} title={p.live ? 'End the session first' : undefined} onClick={() => { setName(p.game.name); setMode(mode === 'rename' ? null : 'rename'); }}>Rename game…</button>
+        <button data-act="rename-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={() => { setName(p.game.name); setMode(mode === 'rename' ? null : 'rename'); }}>Rename game…</button>
         <button className="danger-btn" data-act="reset-links" onClick={() => { setMode('reset'); setDone(false); }}>Reset all links…</button>
-        <button className="danger-btn" data-act="remove-game" disabled={p.live} title={p.live ? 'End the session first' : undefined} onClick={p.onRemove}>Remove game…</button>
+        <button className="danger-btn" data-act="remove-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={p.onRemove}>Remove game…</button>
       </div>
       {mode === 'rename' && (
         <form className="gs-ask" data-section="rename" onSubmit={(e) => { e.preventDefault(); const v = name.trim(); if (v && v !== p.game.name) void p.onSave({ ...p.game, name: v }); setMode(null); }}>
@@ -1280,8 +1288,8 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: Sa
       {mode === 'reset' && (
         <div className="gs-ask" data-section="reset">
           <span className="grow small">
-            Every player, guest, spectator and recording link stops working and gets replaced.
-            {p.live && <b> The table is open: this ends the session for everyone.</b>} You then send the new links.
+            All links change. People with old links may still meet in the previous room.
+            {p.live && <b> This closes your table and ends any active session.</b>} You then send the new links.
           </span>
           <button onClick={() => setMode(null)}>Cancel</button>
           <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(saved => { setMode(null); setDone(saved); })}>Reset all links</button>
