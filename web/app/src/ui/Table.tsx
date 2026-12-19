@@ -15,6 +15,7 @@ import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
 import { MusicBar, MusicMenu, useGmMusic } from './Music';
 import { Settings } from './Settings';
+import { CaptureControls } from './CaptureControls';
 import { Stage } from './Stage';
 import { useSpeaker } from './speaker';
 import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, type ThemePref } from './theme';
@@ -687,6 +688,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
           disabled={switchingData} onClick={() => void changeData()} title="Keep voices, chat and board. Pause cameras, music, screen and automatic file sync.">
           {session.saveData ? '✓ Save data' : 'Save data'}
         </button>}
+        {session.capture && <CaptureControls capture={session.capture} session={session} active={active} />}
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
         {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>}

@@ -8,7 +8,8 @@ import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
-import type { ChatAckMsg, SpectatorMsg, SyncMsg } from '../protocol/messages';
+import type { ChatAckMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
+import { Capture } from './capture';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
@@ -134,6 +135,7 @@ const picOf = (avatar: string | undefined) => (avatar && largeFor(avatar) ? pict
 
 export class Session {
   readonly room: Room;
+  readonly capture?: Capture;
   phase: Phase;
   private readonly clock: TableClock;
   private readonly seatsOffline?: SeatPeers;
@@ -211,6 +213,22 @@ export class Session {
           denied: () => this.reject('denied'),
         });
       }
+    }
+    if (opts.gm || regular) {
+      const gm = opts.gm ? opts.id : opts.gmId!;
+      this.capture = new Capture(JSON.stringify([opts.room, opts.id]), opts.id, gm, {
+        period: () => this.phase === 'in' && !this.checking ? this.startedAt : null,
+        peers: () => (opts.gm ? this.seats().map(s => s.id) : [gm])
+          .filter(id => this.connected(id) && this.seatConnection(id)),
+        streams: () => ({ personal: this.room.outgoing, screen: this.room.localScreen, music: this.room.localMusic }),
+        saveData: () => this.saveData,
+        send: (id, body) => {
+          const uuid = this.seatConnection(id);
+          return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 &&
+            this.room.trySend(make<CaptureMsg>(opts.id, { t: 'capture', ...body }), uuid);
+        },
+        changed: () => this.emit(),
+      });
     }
     if (this.filesHost || this.personal) {
       const mobile = !!this.personal && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -639,6 +657,7 @@ export class Session {
   async dataMode(on: boolean) {
     if (this.isGm) return;
     this.opts.saveData = on;
+    if (on) this.capture?.pauseUpload();
     this.sync?.reset();
     this.allowScreen = this.allowMusic = false;
     this.syncScreen();
@@ -710,7 +729,11 @@ export class Session {
   }
 
   private copyConnection(id: string): string | undefined {
-    if (this.phase !== 'in' || !this.hasFiles || id === this.opts.id) return;
+    return this.hasFiles ? this.seatConnection(id) : undefined;
+  }
+
+  private seatConnection(id: string): string | undefined {
+    if (this.phase !== 'in' || id === this.opts.id) return;
     const uuid = this.room.peers.get(id)?.uuid;
     if (!uuid) return;
     if (id === this.opts.gmId) return uuid === this.rosterUuid ? uuid : undefined;
@@ -1840,6 +1863,7 @@ export class Session {
   }
 
   private finishPlay(at: number): void {
+    this.capture?.end();
     this.speech(new Set());
     if (this.startedAt === null) return;
     if (this.screenOn) this.log({ type: 'share', on: false });
@@ -1893,6 +1917,7 @@ export class Session {
   }
 
   dispose(): void {
+    this.capture?.end();
     this.speech(new Set());
     this.delivery.reset();
     this.copies?.stop();
@@ -2132,6 +2157,7 @@ export class Session {
     this.openFiles();
     this.copies?.tick();
     this.sync?.tick();
+    this.capture?.tick();
     if (this.opts.gm) {
       if (this.ticks % 2 === 0) this.sendRoster();
       return;
@@ -2170,6 +2196,10 @@ export class Session {
       return;
     }
     if (msg.t === 'tableChat') return this.hearTableChat(msg, uuid);
+    if (msg.t === 'capture') {
+      if (this.seatConnection(msg.from) === uuid) this.capture?.receive(msg.from, msg);
+      return;
+    }
     if (msg.t === 'sync') {
       if (this.copyConnection(msg.from) === uuid) this.sync?.receive(msg.from, msg);
       return;

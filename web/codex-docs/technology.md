@@ -29,10 +29,10 @@ Starting point at `0aabb43`, updated through the table and session pass at `b67a
 | --- | --- | --- |
 | Lifecycle | Separate presence, admission, Start and End. Respect the two-minute grace period. | How peers reconcile partitions, elapsed time when all pages closed and conflicting GM state after restore. |
 | Access | GM-issued rules survive absence. Accept first-time invitations and respect known replacements. | Recovery after restoring an older workspace and second-device takeover protocol. |
-| Files | Local by default, ordinary folder or browser storage, transferable copies, optional separate replication. | External edit races, receipt durability across device changes, retention tuning and the replication engine. |
-| History | Reconcile eligible events with the archive off. [Chat delivery](../app/src/state/chatDelivery.ts) uses optional v9 receipts for filtered batches during play. Preserve original IDs and audiences on retry. | Cross-device ordering, archiving on permanent seats and recovery when the last transient copy disappears. |
+| Files | Local by default, ordinary folder or browser storage, transferable copies, optional separate [replicas](../app/src/state/replicas.ts). | External edit races, receipt durability across device changes, retention and conflict handling. |
+| History | Reconcile eligible events with the archive off. [Chat delivery](../app/src/state/chatDelivery.ts) uses optional v9 receipts. Permanent seats can export [local archives](../app/src/state/archive.ts). | Cross-device ordering and recovery when the last transient copy disappears. |
 | Phone participation | [Player layout](../app/src/ui/Table.tsx) and [stage](../app/src/ui/layout.ts) respond to the viewport. Keep [transfer settings](decentralization.md#phone-controls) independent of rotation. | Test real touch input, video subscriptions, received bytes, low space and interrupted transfers on iOS and Android. |
-| Recording | Keep OBS links and event timestamps. Later consider browser capture. [Automatic editing is out of scope](decisions.md#recording-scope). | Per-link quality vs live policy, music isolation, clock alignment and transfer of source recordings. |
+| Recording | OBS links, event timestamps and optional [local MediaRecorder capture](../app/src/state/capture.ts) with direct collection. [Automatic editing is out of scope](decisions.md#recording-scope). | Long sessions, quality per link, clock drift and transfer on slow networks. |
 | Compatibility | Version app, wire protocol and storage independently. Guard newer formats and explain incompatible peers. | Supported version ranges and migration tests. |
 
 ## Alternatives and engineering preferences

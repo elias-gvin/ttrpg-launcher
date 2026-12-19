@@ -44,7 +44,7 @@ The layout follows available space. Rotating a phone or resizing a desktop windo
 2. Collect the original tracks on the editor’s machine through an optional direct peer transfer. Reuse file transfer where practical. Keep large recordings out of general campaign replication.
 3. Keep timestamps and source IDs with the tracks. Preserve the board or shared screen and music as separate sources where requested.
 
-Before implementation, decide how participants approve and stop local capture, how to handle limited disk space and interrupted transfers, and how to align clocks and mark missing footage. The existing decision about OBS indicators covers external recording only.
+**First implementation to playtest.** The player can decline, record locally or record and send. Save data disables uploads. The GM can finish capture and allow time for delivery before ending the request. The browser keeps independent clips and exports a manifest with approximate offsets and gaps. See the [limits and test results](delivery.md#7-distributed-recording). The existing decision about OBS indicators covers external recording only.
 
 ## Prior GM decisions carried into this discussion
 

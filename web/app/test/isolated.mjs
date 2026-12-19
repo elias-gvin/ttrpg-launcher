@@ -298,8 +298,53 @@ try {
   const rolled = await page.evaluate(() => ann.chat.find(i => i.roll));
   await joinGM(started);
   await page.waitForFunction(() => gmPage.chat.some(i => i.roll));
+  await page.evaluate(() => gmPage.capture.ask());
+  await page.waitForFunction(() => ann.capture.invited && bob.capture.invited);
+  assert.equal(await page.evaluate(() => ann.capture.recording || bob.capture.recording), false);
+  await page.evaluate(async () => {
+    bob.capture.decline();
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    window.draw = setInterval(() => {
+      ctx.fillStyle = 'hsl(' + (Date.now() / 30 % 360) + ',75%,50%)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }, 75);
+    const audio = window.testAudio = new AudioContext();
+    const oscillator = audio.createOscillator(), out = audio.createMediaStreamDestination();
+    oscillator.connect(out);
+    oscillator.start();
+    await audio.resume();
+    ann.room.local = canvas.captureStream(10);
+    ann.room.local.addTrack(out.stream.getAudioTracks()[0]);
+    ann.capture.record(true);
+  });
+  await page.waitForFunction(() => gmPage.capture.clips.length && ann.capture.clips[0].sent || ann.capture.error || gmPage.capture.error);
+  assert.equal(await page.evaluate(() => ann.capture.error || gmPage.capture.error), '');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  await page.evaluate(() => gmPage.capture.finish());
+  await page.waitForFunction(() => gmPage.capture.clips.length === 2 && !ann.capture.pending);
+  await page.waitForFunction(() => !ann.capture.recording && [...gmPage.capture.responses.values()].includes('stopped'));
+  assert.ok(await page.evaluate(async () => {
+    clearInterval(window.draw);
+    if (!ann.room.local.active || bob.capture.clips.length || bob.capture.recording) return false;
+    ann.room.local.getTracks().forEach(t => t.stop());
+    await testAudio.close();
+    for (const clip of gmPage.capture.clips) {
+      if (!ann.capture.clips.some(c => c.hash === clip.hash && c.sent) || clip.tracks !== 'audio+video') return false;
+      const video = document.createElement('video');
+      video.src = URL.createObjectURL(clip.blob);
+      video.muted = true;
+      await video.play();
+      if (!video.videoWidth) return false;
+      video.pause();
+      URL.revokeObjectURL(video.src);
+    }
+    return true;
+  }));
+  console.log('Consent, independent playable clips, direct WebRTC delivery and receipt confirmed.');
   await page.evaluate(() => gmPage.end());
   await page.waitForFunction(() => ann.startedAt === null && bob.startedAt === null);
+  assert.equal(await page.evaluate(() => !!(ann.capture.request || bob.capture.request)), false);
   assert.deepEqual(await page.evaluate(() => events.filter(e => e.type === 'chat').map(e => e.item)), [rolled]);
   assert.ok(await page.evaluate(() => ann.say({ kind: 'text', text: 'See you next time' })));
   await page.waitForFunction(() => bob.chat[0]?.text === 'See you next time');

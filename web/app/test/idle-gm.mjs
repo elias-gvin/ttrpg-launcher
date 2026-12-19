@@ -97,6 +97,9 @@ try {
   assert.equal(await page.$('[data-act=show-menu], [data-act=music-menu], [data-act=end], .timer'), null);
   await wait('[data-act=chat-toggle]');
   await wait('[data-act=files-toggle]');
+  await act('recordings');
+  assert.equal(await page.$('[data-act=request-recording]'), null);
+  await page.keyboard.press('Escape');
   await page.reload();
   await wait(idle);
   await act('table-start');
@@ -111,6 +114,35 @@ try {
   await wait('[data-chat-recovery]');
   await page.click('[data-chat-recovery] button');
   assert.equal(await page.$('[data-chat-recovery]'), null);
+  await act('show-menu');
+  await act('board-open');
+  await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
+  await act('recordings');
+  await act('request-recording');
+  await page.click('.capture-dialog input[type=checkbox]');
+  await act('record-local');
+  await page.waitForFunction(() => document.querySelector('.capture-dialog [role=status]')?.innerText.includes('board'), { timeout: 5000 });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await act('stop-recording');
+  await wait('.capture-dialog summary');
+  await page.click('.capture-dialog summary');
+  assert.match(await page.$eval('.capture-dialog .clip', el => el.innerText), /board/);
+  await act('end-recording');
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    window.showDirectoryPicker = () => root.getDirectoryHandle('rehearsal', { create: true });
+  });
+  await act('export-clips');
+  await page.waitForFunction(() => document.querySelector('.capture-dialog [role=status]')?.innerText.includes('Exported'));
+  assert.ok(await page.evaluate(async () => {
+    const dir = (await (await showDirectoryPicker()).values().next()).value;
+    const read = async name => (await dir.getFileHandle(name)).getFile();
+    const { clips } = JSON.parse(await (await read('manifest.json')).text());
+    const board = clips.find(c => c.source === 'board');
+    return board.duration > 500 && board.bytes > 0 && (await read(board.file)).size === board.bytes;
+  }));
+  await page.keyboard.press('Escape');
+  console.log('The GM can record the board directly. Idle tables cannot request recording.');
   await act('end');
   await act('end-yes');
   await wait(idle);

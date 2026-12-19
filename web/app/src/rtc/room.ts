@@ -98,6 +98,7 @@ export class Room {
   private musicUuid: string | null = null;
   private musicTried = 0;
   private local: MediaStream | null = null;
+  get outgoing() { return this.local; }
   private media: { mic: boolean; cam: boolean; away?: boolean } = { mic: true, cam: true };
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly onPageHide = () => this.sayBye();
