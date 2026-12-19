@@ -301,7 +301,7 @@ try {
     for (const p of [ann, eye]) await until('gone again', async () => (await share(p)) === null, 15000);
   });
 
-  await check('"Speaker big": one other person big, the rest in a strip, never yourself; with a share as Auto (N6)', async () => {
+  await check('"Speaker big": one other person big, the rest in a strip, never yourself; with a share, screen and speaker the same size (N6)', async () => {
     const bigOf = (page) => page.evaluate(() => {
       const t = document.querySelector('[data-slot=big] .tile');
       return t ? { me: !!t.dataset.me, peer: t.dataset.peer, name: t.querySelector('.nameplate')?.textContent ?? '' } : null;
@@ -321,10 +321,13 @@ try {
     const annBig = await bigOf(ann);
     // The faces keep playing in their new places.
     await until('faces play in the speaker layout', async () => (await tiles(ann)).every((x) => x.playing), 15000);
-    // A share: as Auto, the screen big.
+    // A share: the screen and the speaker in two boxes of one size (GM, 2026-12-19).
     await toggleShare();
     await until('the share big on Ann\'s page', async () => (await share(ann))?.kind === 'big' && (await share(ann))?.playing, 30000);
-    if (await attr(ann, '[data-layout]', 'data-speaker')) throw new Error('still a speaker big during the share');
+    if (!(await attr(ann, '[data-layout]', 'data-pair')) || (await attr(ann, '[data-layout]', 'data-speaker')) !== '1') throw new Error('no screen-and-speaker pair during the share');
+    const pairBoxes = await ann.evaluate(() => ['[data-share-view]', '[data-slot=big]'].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; }));
+    if (Math.abs(pairBoxes[0][0] - pairBoxes[1][0]) > 2 || Math.abs(pairBoxes[0][1] - pairBoxes[1][1]) > 2) throw new Error('the two boxes differ: ' + JSON.stringify(pairBoxes));
+    if (!(await bigOf(ann)) || (await bigOf(ann)).me) throw new Error('big during the share: ' + JSON.stringify(await bigOf(ann)));
     if ((await allInside(ann)).outside) throw new Error('cut off during the share');
     await toggleShare();
     await until('the share gone', async () => (await share(ann)) === null, 15000);

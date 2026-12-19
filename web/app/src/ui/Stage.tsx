@@ -17,8 +17,8 @@ interface Props {
   layout: LayoutPref;
   tiles: ReactElement[];
   /**
-   * "Speaker big" (N6): the key of the tile to show big while nothing is shared. Absent or
-   * not among the tiles: the first tile.
+   * "Speaker big" (N6): the key of the tile to show big. While a screen or the board is
+   * shown it gets a place of the same size beside it. Absent or not among the tiles: the first tile.
    */
   big?: string;
   hint?: ReactNode;
@@ -92,12 +92,12 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
     return (
       <main className="stage-area">
-        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
+        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
           {shown && middle(rect(at.big))}
           {tiles.map((t) => {
             const i = strip.indexOf(t);
             const isBig = t === bigTile;
-            return <div key={t.key} className="slot" data-slot={isBig ? 'big' : 'strip'} style={rect(isBig ? at.big : at.tiles[i])}>{t}</div>;
+            return <div key={t.key} className="slot" data-slot={isBig ? 'big' : 'strip'} style={rect(isBig ? (p.pair ? at.second : at.big) : at.tiles[i])}>{t}</div>;
           })}
         </section>
         {hint}

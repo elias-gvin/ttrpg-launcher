@@ -40,7 +40,7 @@ export const LAYOUTS: { id: LayoutPref; label: string; short: string; what: stri
   { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it' },
   { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it' },
   { id: 'grid', label: 'Grid', short: 'Grid', what: 'The shared screen is one tile among the faces' },
-  { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen, as Auto' },
+  { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen or the board, the speaker gets a place of the same size beside it' },
 ];
 
 export interface Plan {
@@ -51,8 +51,14 @@ export interface Plan {
   tile: Fit;
   /** The picture of the shared screen, when it is shown big (or the speaker's tile, see below). */
   share?: { w: number; h: number };
-  /** "Speaker big" without a share: the big box holds one person's tile, not a screen (N6). */
+  /** "Speaker big": one person's tile is big. Without a share it takes the big box (N6). */
   speaker?: true;
+  /**
+   * "Speaker big" with a shared screen or the board (GM, 2026-12-19: "let's make board and
+   * talking person an equal size"): two boxes of the size "share", the shared thing and the
+   * speaker's tile, beside each other ("row") or one above the other ("col").
+   */
+  pair?: 'row' | 'col';
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -90,15 +96,44 @@ function withStrip(mode: 'side' | 'top', n: number, W: number, H: number, shareA
  * "auto" takes the strip place that leaves the share's picture larger.
  */
 export function plan(pref: LayoutPref, hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT): Plan {
-  // "Speaker big" (N6): with a share it is Auto; without one, one of the n tiles takes the
-  // share's place and the other n - 1 sit in the strip. One tile alone is just the grid.
+  // "Speaker big" (N6): without a share, one of the n tiles takes the share's place and the
+  // other n - 1 sit in the strip (one tile alone is just the grid). With a share, the
+  // speaker's tile and the shared thing get two places of the same size.
   if (pref === 'speaker' && !hasShare && n >= 2) return { ...bestStrip(n - 1, W, H, ASPECT), speaker: true };
+  if (pref === 'speaker' && hasShare && n >= 1) return pairPlan(n - 1, W, H, shareAspect);
   if (!hasShare || pref === 'grid') {
     const count = n + (hasShare ? 1 : 0);
     return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(count, W, H) };
   }
   if (pref === 'side' || pref === 'top') return withStrip(pref, n, W, H, shareAspect);
   return bestStrip(n, W, H, shareAspect);
+}
+
+/**
+ * The shared thing and the speaker's tile as two boxes of one size, the other k faces in a
+ * strip. Of the four ways (strip at the side or on top, the two boxes in a row or a column)
+ * the one that shows the speaker's 16:9 picture largest wins.
+ */
+function pairPlan(k: number, W: number, H: number, shareAspect: number): Plan {
+  let best: Plan | null = null;
+  let score = -1;
+  for (const mode of ['side', 'top'] as const) {
+    // The strip as withStrip makes it; the room it leaves is split in two.
+    const strip = withStrip(mode, k, W, H, FILL);
+    const room = strip.share!;
+    for (const pair of ['row', 'col'] as const) {
+      const halfW = pair === 'row' ? (room.w - GAP) / 2 : room.w;
+      const halfH = pair === 'col' ? (room.h - GAP) / 2 : room.h;
+      const box = contain(halfW, halfH, shareAspect);
+      const face = contain(box.w, box.h, ASPECT);
+      const s = face.w * face.h;
+      if (s > score) {
+        score = s;
+        best = { mode, faces: strip.faces, tile: strip.tile, share: box, speaker: true, pair };
+      }
+    }
+  }
+  return best!;
 }
 
 /** The strip at the side or on top, whichever leaves the big picture larger. */
@@ -120,7 +155,7 @@ export interface Rect { x: number; y: number; w: number; h: number }
  * Why boxes: "Speaker big" moves a tile between the strip and the big place, and a tile
  * that moved to another parent element would be built anew, its sound cut for a moment.
  */
-export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; tiles: Rect[] } {
+export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; second?: Rect; tiles: Rect[] } {
   const { w, h, cols } = p.tile;
   const grid = (fx: number, fy: number, fw: number, fh: number): Rect[] => {
     const out: Rect[] = [];
@@ -137,6 +172,19 @@ export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; t
   if (p.mode === 'grid' || !p.share) return { tiles: k ? grid(0, 0, W, H) : [] };
   const s = p.share;
   const strip = k > 0;
+  if (p.pair) {
+    // Two boxes of one size: the shared thing first, the speaker's tile after it.
+    const pw = p.pair === 'row' ? 2 * s.w + GAP : s.w;
+    const ph = p.pair === 'col' ? 2 * s.h + GAP : s.h;
+    const side = p.mode === 'side';
+    const x0 = side ? (W - ((strip ? p.faces.w + GAP : 0) + pw)) / 2 : 0;
+    const y0 = side ? 0 : (H - ((strip ? p.faces.h + GAP : 0) + ph)) / 2;
+    const px = side ? x0 + (strip ? p.faces.w + GAP : 0) : (W - pw) / 2;
+    const py = side ? (H - ph) / 2 : y0 + (strip ? p.faces.h + GAP : 0);
+    const big = { x: Math.round(px), y: Math.round(py), w: s.w, h: s.h };
+    const second = p.pair === 'row' ? { ...big, x: big.x + s.w + GAP } : { ...big, y: big.y + s.h + GAP };
+    return { big, second, tiles: strip ? (side ? grid(x0, 0, p.faces.w, H) : grid(0, y0, W, p.faces.h)) : [] };
+  }
   if (p.mode === 'side') {
     const total = (strip ? p.faces.w + GAP : 0) + s.w;
     const x0 = (W - total) / 2;

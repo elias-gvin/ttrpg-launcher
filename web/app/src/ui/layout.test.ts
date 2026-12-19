@@ -89,9 +89,30 @@ describe('"Speaker big" (N6)', () => {
     expect(wide.share!.w).toBeGreaterThan(wide.tile.w * 2);
   });
 
-  it('with a share it is Auto; alone it is the grid', () => {
-    expect(plan('speaker', true, 4, 1600, 700)).toEqual(plan('auto', true, 4, 1600, 700));
+  it('alone it is the grid; with a share and nobody else it is Auto', () => {
     expect(plan('speaker', false, 1, 1600, 700)).toEqual(plan('auto', false, 1, 1600, 700));
+    expect(plan('speaker', true, 0, 1600, 700)).toEqual(plan('auto', true, 0, 1600, 700));
+  });
+
+  it('with a share: the shared thing and the speaker get two boxes of one size, the rest a strip', () => {
+    for (const aspect of [16 / 9, 4 / 3, FILL]) {
+      for (const [W, H] of [[1600, 700], [700, 1000], [1000, 600], [500, 400], [1200, 1200]]) {
+        for (const n of [1, 2, 4, 7]) {
+          const p = plan('speaker', true, n, W, H, aspect);
+          expect(p.speaker).toBe(true);
+          expect(p.pair).toBeDefined();
+          const at = place(p, n - 1, W, H);
+          expect(at.tiles).toHaveLength(n - 1);
+          expect({ w: at.second!.w, h: at.second!.h }).toEqual({ w: at.big!.w, h: at.big!.h });
+          const all = [at.big!, at.second!, ...at.tiles];
+          for (const r of all) inside(r, W, H);
+          for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(apart(all[i], all[j])).toBe(true);
+        }
+      }
+    }
+    // A wide stage puts them side by side, a tall one above each other.
+    expect(plan('speaker', true, 4, 1600, 700).pair).toBe('row');
+    expect(plan('speaker', true, 4, 700, 1000).pair).toBe('col');
   });
 
   it('places the big box and every strip tile inside the stage, none overlapping', () => {
@@ -107,8 +128,8 @@ describe('"Speaker big" (N6)', () => {
     }
   });
 
-  it('places a share and its strip the same way, and a plain grid with no big box', () => {
-    const p = plan('speaker', true, 3, 1600, 700);
+  it('places a share and its strip like Auto does, and a plain grid with no big box', () => {
+    const p = plan('auto', true, 3, 1600, 700);
     const at = place(p, 3, 1600, 700);
     expect(at.big).toMatchObject(p.share!);
     expect(at.tiles).toHaveLength(3);

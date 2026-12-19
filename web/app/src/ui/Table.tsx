@@ -492,7 +492,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // own person: only the others count, and the GM is big before anyone speaks.
   // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
   const gmMusic = useGmMusic(session, away, link.fake);
-  const bigId = useSpeaker(layout === 'speaker' && !share, peers.map((p) => p.id), voices.speaking, session.gmId);
+  const bigId = useSpeaker(layout === 'speaker', peers.map((p) => p.id), voices.speaking, session.gmId);
 
   // The icon rail: beside the panels on a wide screen, in the bottom bar on a phone (N13).
   const rail = (

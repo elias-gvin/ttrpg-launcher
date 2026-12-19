@@ -788,6 +788,100 @@ Reason as read (Claude's): the same control should undo what it did, which is hi
 
 Notes for when it is built (Claude's, not decided): "Files" unfolds every person's files at once, so the second click folds all of them; a part opened by its own button counts as open, so a click on the shortcut then closes it; together with the "you are here" highlight the list can also show which folded parts are open.
 
+#### Item 1 measured: quality settings and layouts (2026-12-19 00:05 to 00:40)
+
+The GM (2026-12-19 00:03): "ok. Let's go 1 by 1. what's left." and "let's first work on functionality. Then - on code/architecture/performance". Item 1 was his two notes above: prove the quality settings, test the layouts. Measured only, no app code changed.
+
+How: the built app under vite preview on archlinux, the real signalling server, every person a headless Chromium page, numbers read with getStats (10 s window after 15 s of settling). Cameras were Chrome's fake camera fed from a 1280x720 file (a noisy picture and a plain one). All on ONE machine, so nothing here says how it behaves on a weak home upload. The scripts stay untracked in web/app/test (_measure, _devices, _layouts, _screen, _lib).
+
+Overall bitrate, per camera to each player:
+
+| Choice | Expected | Measured | Verdict |
+|---|---|---|---|
+| Low | 250 kbps, 15 fps | 250 to 251 kbps, 14 to 15 fps | works |
+| Balanced | 500 kbps, 30 fps | 502 kbps, 29 to 30 fps | works |
+| High | 1000 kbps, 30 fps | 1003 to 1008 kbps, 30 fps | works |
+| Auto, 2 players | 800 | 782 to 813 kbps | works |
+| Auto, 6 players | 417 | 408 to 410 kbps | works, follows the number of people |
+| Shared screen Low / Balanced / High | 1000 / 1500 / 2500 | 960 to 986 / 1499 to 1503 / 2500 to 2513 kbps | works (file camera standing in for a screen) |
+
+Every change took effect during the session without a reload. The choice sets bitrate and frame rate, NOT picture size: the browser picked 480x270 (noisy picture) or 640x360 (plain) from a 1280x720 camera even at High. So "High" is not a promise of 720p.
+
+Recording links, call quality Low:
+
+| Switch | Expected | Measured to the recorder | Verdict |
+|---|---|---|---|
+| Best | about 2500 whatever the call | 2510 kbps, 960x540, 30 fps; players kept 250 kbps | works |
+| Same as the call | the call's cap | 250 kbps, 480x270, 15 fps | works |
+| Back to Best during the session | full picture again | 2510 kbps but the size stayed 480x270 for 85 s | partly |
+
+Device settings: the noise suppression switch really re-opens the microphone with the three browser options flipped (works; whether it sounds better needs ears). Mic sensitivity "By hand" really gates what is sent (mark at 80: nothing arrives and the outline goes; mark at 1: back), proven with a test tone. Speaker choice calls setSinkId on people's tiles (works for voices; shared-screen sound, music and the bell were not tested).
+
+Layouts: 140 screenshots (2, 4, 7 people; nothing shown, a screen, the board; GM's and a player's page; 1440x900) all passed the box checks: everyone visible, nothing overlapping or cut, no scroll bars.
+
+Defects found (causes are guesses, nothing changed):
+
+1. "Speaker big" ignores a person who pauses. Someone talking without pauses gets the big place in about 1.8 s; with pauses over about 0.5 s the count restarts and a slow talker never gets big (src/ui/speaker.ts nextSpeaker, HOLD_MS in src/rtc/voices.ts).
+2. "Speaker big" does nothing while a screen or the board is shown: layout.ts plan() turns it into Auto. That was the design, but it is exactly the case the GM named, so it is his decision.
+3. In Grid a shared screen or the board is just one small tile (339x190 with 7 people); the board cannot be drawn on at that size.
+4. With the chat dragged wide the faces strip keeps its size limit and leaves empty space; "Faces at the side" shrinks the screen to 348 px.
+5. Recording picture size does not recover after Same as the call and back to Best. May be the browser; needs a check with a real camera.
+
+Still unproven, needs the GM's eyes and ears at a real table with two machines: sharpness on a real upload, noise suppression by ear, the right speaker playing, "Speaker big" with real voices.
+
+#### The GM's rules for files and for saving (2026-12-19 01:03)
+
+The GM, "offtop note on file usage", written before he looked at the newest drawing, about the version he tried. His words, in order:
+
+- "first I don't want for players to support all types of files. Mostly: .md, images, .pdf"
+- "second - I want to make obvious for everyone - which files are editable, which not. Everyone can edit (in the main view) only own files. GM just can see other's files, but can't edit. And this should be obvious from the view."
+- "Only GM can see other's files. Players can see only theirs files"
+- Rule of thumb (his capitals, part in Russian): "User SHOULDN'T ДОГАДЫВАТЬСЯ О ФНУКЦИОНАЛЕ, ЧТО МОЖНО И ЧТО НЕЛЬЗЯ - доложно быть очевидно". That is: a person must not have to GUESS what the app can do, what is allowed and what is not; it must be obvious. "И что происходит - тоже должно быть очевидно": what is happening must be obvious too.
+- "Saving changes to files should be periodical and automatic - to avoid data loosing."
+- "BUT: saving should be obvious. Some icon with progress bar should appear."
+- "AND FAULURES SHOULD BE EVEN MORE OBVIOUS. If file couldn't be saved or sync'ed due to error - this should be visible."
+
+**The principle, to reason from in every later design: nothing to guess.** What can be done, what cannot, and what is happening right now are all shown, not discovered by trying. It stands beside his consistency principle of 2026-12-17. Reason (his): guessing is the cost a user pays for an unclear interface; and with files a wrong guess ("I thought it was saved", "I thought I could edit that") loses work.
+
+Decided by these words:
+
+| Rule | Today in the app | What changes |
+|---|---|---|
+| Players' file kinds: .md, images, .pdf | .md and images | PDF is new: a player can add and read one. Nothing else is offered to players |
+| Everyone edits only their own files, in the main view | Already so | Stays; the look must SAY it |
+| The GM sees players' files and cannot edit them | Already so in the files panel (one small "Read only" line) | Must be obvious from the view, not a line of small print |
+| Only the GM sees other people's files; a player sees only their own | Already so | Stays |
+| Saving is automatic and periodic | Autosave 1 s after the last key, retries after a failure | Stays; to confirm that "periodic" is met by this |
+| Saving is obvious: an icon with a progress bar | A small grey word | New: a visible sign with progress |
+| Failures are MORE obvious than successes | Small red word in the editor, "Not saved" in the list | New: a failure must be impossible to miss |
+
+Open points these rules raise (Claude's, to ask):
+
+- Yesterday's "Add files" and the drop area in Game settings let the GM put files INTO a player's folder. That is adding, not editing, and it is on the settings page, not the main view; but it sits close to "GM can't edit others' files". To confirm that it stays.
+- The GM's own kinds (music, .excalidraw) are not named in the rule; read as unchanged.
+- PDF: shown inside the app (the browser's own viewer in the wide view) or opened in a new tab; size limit.
+- "Periodic": is saving a second after the last key enough, or does he want a fixed interval as well.
+
+How the canvas answers them (row "Files at the table", boards F1 and F2, Claude's proposal, nothing decided): files are one thing in two sizes (wide in the middle of the table, or in the side panel); a note is written in place with the formatting showing as you type; one saving sign with the same states everywhere; when the GM looks at a player's files the whole view carries a lock and the words "Ann's files, read only", the editing buttons are absent rather than greyed, and the text has no cursor; a failed save turns the sign, the file's row and a bar above the text to the warning colour and says where the text is kept meanwhile.
+
+#### Speaker big: decisions after the measuring (GM, 2026-12-19 01:05)
+
+The GM, on defects 1 and 2 of the measuring above: "p1 - ok. Do, let's try and test how it feels. But if noone is talking - on big picture stays the one who talked last. p2 - let's make board and taking person an equal size".
+
+| Decision | Why | As built (working tree, to be tried by him) |
+|---|---|---|
+| Pauses do not cost a speaker the big place | Measured: with normal pauses between phrases the big place often never changed, so the layout did not do its one job. He wants to feel it before judging | The talking time adds up to 1.5 s in all; a pause up to 2.5 s keeps the count; a longer pause, or someone else talking in it, starts it again. A cough alone still does nothing. Both numbers are Claude's first guess, to tune by feel (SWITCH_MS, PAUSE_MS in src/ui/speaker.ts) |
+| While nobody talks, the last speaker stays big | His words. No jumping back to the GM in a silence | Already so, now also covered by a unit test |
+| While a screen or the board is shown, the shared thing and the talking person have EQUAL size | His words. Before, "Speaker big" silently became Auto in exactly this case | Two boxes of one size (side by side on a wide stage, one above the other on a tall one), everyone else in the strip. The shared thing first, the speaker second. src/ui/layout.ts pairPlan, place |
+
+Consequence to watch when he tries it: equal size halves the room of the screen or the board compared with Auto. For the board the two halves are plain halves of the free room, so the speaker's picture is cropped to that shape.
+
+#### Files: the GM's answers to three questions (2026-12-19 01:08)
+
+1. The GM adding files into a player's folder stays: "ya - add: no problem. Just drug and it's visible for the user. However, if user adds -> user should see if the file is loading to the GM machine and if it's loaded/synhced". So: the GM may drop a file to a player and the player sees it appear; and when a PLAYER adds a file, they see it travelling to the GM's machine and then that it arrived. Reason: his "nothing to guess" rule, here for uploads: a file in the list that is not yet on the GM's machine must not look the same as one that is.
+2. Saving: "pick best practices. Dunno. Just reduce situations when changes are not saved. And ye. You have an ability to Ctrl+Z (mb a seprate button for roll back. This arrow back, you know)". So the saving rhythm is Claude's to choose with one aim, the fewest cases of unsaved changes; and undo must work with Ctrl+Z, perhaps also as a visible back-arrow button. Claude's choice (open to change): save a moment after typing stops, at least every few seconds while typing goes on, when the note or the panel is closed, and when the page is hidden or left; keep unsent text on the device and send it again; show undo and redo arrows beside the saving sign, since a shortcut alone would have to be guessed.
+3. A PDF is shown "inside the file view".
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
