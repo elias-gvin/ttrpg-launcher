@@ -174,7 +174,7 @@ function GmBoard({ session }: { session: Session }) {
       session.finishBoardLoad(p.seq);
       setProblem(undefined);
     } catch (e) {
-      if (!box.current || !session.finishBoardLoad(p.seq)) return;
+      if (!box.current || !session.finishBoardLoad(p.seq, false)) return;
       setProblem(`“${p.name}” could not be opened on the board: ${(e as Error)?.message || e}`);
     }
   };

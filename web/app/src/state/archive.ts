@@ -29,6 +29,9 @@ export function validRecord(value: unknown): value is RecordLine {
       !Number.isFinite(row.offsetMs) || !['direct', 'gm', 'table'].includes(row.audience)) return false;
   switch (row.type) {
     case 'chat': return validItem(row.item);
+    case 'scene': return typeof row.name === 'string' && row.name.length <= 255;
+    case 'speech': return typeof row.on === 'boolean' && row.actor === row.id;
+    case 'music-source': return row.source === 'device' || row.source === 'tab';
     case 'join': case 'leave': case 'remove': case 'rename': return typeof row.name === 'string' && typeof row.id === 'string';
     case 'share': case 'music': case 'board': return typeof row.on === 'boolean';
     case 'start': case 'end': case 'resume': return typeof row.game === 'string';

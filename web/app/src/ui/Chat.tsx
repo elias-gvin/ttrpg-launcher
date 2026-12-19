@@ -292,7 +292,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           : <span className="dim small" data-chat-log="off">Session log off</span>}
         {session.archive && <button className="quiet small" data-act="logs-export" title="All sessions saved for this seat in this browser" onClick={() => void exportLogs()}>Export logs</button>}
       </div>
-      {session.logSaved && <div className="chat-notice small">The GM and permanent players can save direct messages in session logs.{!session.canAskGm && ' GM offline. Logs may have gaps.'}</div>}
+      {session.logSaved && <div className="chat-notice small">The GM and permanent players can save direct messages and speech timing in session logs.{!session.canAskGm && ' GM offline. Logs may have gaps.'}</div>}
       {!!session.archive?.missing && <div className="warn small" role="alert">Local log incomplete. {session.archive.missing} unsaved events. <button onClick={() => session.archive?.retry()}>Retry</button></div>}
       {exportError && <div className="chat-notice small" role="status">{exportError}</div>}
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}

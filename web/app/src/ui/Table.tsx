@@ -430,6 +430,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
       if (t) tracks.set(p.id, t);
     }
     voices.sync(tracks);
+    session.speech(voices.speaking);
   });
   const currentMic = rawMic.current?.getSettings().deviceId;
   const currentCam = stream.getVideoTracks()[0]?.getSettings().deviceId;

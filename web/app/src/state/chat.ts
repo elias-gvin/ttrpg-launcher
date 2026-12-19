@@ -284,6 +284,9 @@ export type LogEvent =
   | { type: 'share'; on: boolean }
   /** The GM showed (on) or closed (off) the board (N10). */
   | { type: 'board'; on: boolean }
+  | { type: 'scene'; name: string }
+  | { type: 'speech'; id: string; on: boolean }
+  | { type: 'music-source'; source: 'device' | 'tab' }
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
   | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
   | { type: 'chat'; item: ChatItem; recovered?: true }

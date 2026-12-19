@@ -9,3 +9,9 @@ With logging enabled, each permanent seat stores received events in this browser
 A schema 1 line has a session start in milliseconds (`period`), `eventId`, `actor`, ISO `at`, `offsetMs` relative to the session start, `audience` and the event payload. Deduplicate by period and event ID. The GM keeps original blind totals. Seat archives get a placeholder and a later `reveal` with the result. Attachments are referenced, their bytes stay with the GM.
 
 The GM sends the current session’s feed to admitted seats and replays available records on a new connection. While disconnected, a seat with a known logging policy saves the chat it sees. Other participants may have gaps, especially for direct messages and near the end of a session. An exported archive is never fed back into a player’s live chat. Logging off and idle conversation create no log entries.
+
+## 2. Timing and visual changes
+
+Speech events are independent start/stop edges observed from the GM’s actual voice meters. They include the speaker ID and can overlap. A screen share, music or board has its own on/off events. Changing the music input records `music-source`. The app sees a device or tab, so it cannot identify individual songs played inside another app. A successful board load from Files adds a `scene` with its filename. No strokes, raw audio or scene contents are written to the log. Browser interruptions and microphone thresholds affect observed times.
+
+Steps 1–2 passed the unit suite (399 checks), production build and the archive export scenario with local WebRTC. Physical microphone thresholds still need a rehearsal.

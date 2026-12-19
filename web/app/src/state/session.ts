@@ -443,6 +443,7 @@ export class Session {
     this.musicOn = true;
     this.musicSource = source;
     if (!was) this.log({ type: 'music', on: true, source });
+    else this.log({ type: 'music-source', source });
     this.sendRoster();
     this.emit();
     return true;
@@ -901,8 +902,9 @@ export class Session {
   private boardLoads = 0;
 
   /** Only the current request can be completed. A remount must never replay it. */
-  finishBoardLoad(seq: number): boolean {
+  finishBoardLoad(seq: number, success = true): boolean {
     if (this.boardLoad?.seq !== seq) return false;
+    if (success) this.log({ type: 'scene', name: this.boardLoad.name });
     this.boardLoad = null;
     return true;
   }
@@ -1740,6 +1742,7 @@ export class Session {
   }
 
   private finishPlay(at: number): void {
+    this.speech(new Set());
     if (this.startedAt === null) return;
     if (this.screenOn) this.log({ type: 'share', on: false });
     if (this.musicOn) this.log({ type: 'music', on: false });
@@ -1792,6 +1795,7 @@ export class Session {
   }
 
   dispose(): void {
+    this.speech(new Set());
     this.delivery.reset();
     this.copies?.stop();
     this.seatsOffline?.stop();
@@ -1845,11 +1849,28 @@ export class Session {
     return this.room.trySend(make(this.opts.id, { t: 'archive', line }), uuid);
   });
 
+  private readonly talking = new Set<string>();
+
+  /** One observer for all tracks. The active-speaker tile can only show one of them. */
+  speech(active: ReadonlySet<string>): void {
+    if (!this.opts.gm || !this.logSaved) return;
+    for (const id of this.talking) {
+      if (active.has(id)) continue;
+      this.talking.delete(id);
+      this.log({ type: 'speech', id, on: false });
+    }
+    for (const id of active) {
+      if (this.talking.has(id) || (id !== this.opts.id && this.roster.get(id)?.role !== 'player')) continue;
+      this.talking.add(id);
+      this.log({ type: 'speech', id, on: true });
+    }
+  }
+
   private log(event: LogEvent): void {
     // With "Save full game log" off, nothing at all is written (N3): "off" must mean off,
     // or the folder would still hold private messages.
     if (this.startedAt === null || !this.logSaved) return;
-    const line = recordLine(this.startedAt, 'role' in event ? event.id : this.opts.id, event);
+    const line = recordLine(this.startedAt, 'role' in event || event.type === 'speech' ? event.id : this.opts.id, event);
     if (this.opts.gm) {
       this.opts.gm.log(this.startedAt, event, line);
       this.feed.append(forSeat(line, this.opts.id));

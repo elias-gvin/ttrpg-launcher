@@ -80,7 +80,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -142,6 +142,29 @@ const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
 
 describe('chat through the GM', () => {
+  it('records overlapping speech exactly once per boundary and closes it at End', async () => {
+    const { gm, ann, bob } = await table();
+    gm.speech(new Set([ann.id]));
+    gm.speech(new Set([ann.id, bob.id, 'w1']));
+    gm.speech(new Set([bob.id]));
+    gm.speech(new Set([bob.id]));
+    await gm.end();
+    gm.speech(new Set([ann.id]));
+    expect(log.filter(e => e.type === 'speech').map(e => [e.id, e.on])).toEqual([
+      [ann.id, true], [bob.id, true], [ann.id, false], [bob.id, false],
+    ]);
+  });
+
+  it('only logs a successful scene load, without its content', async () => {
+    const { gm } = await table();
+    gm.boardLoad = { name: 'failed.excalidraw', text: 'data', seq: 1 };
+    gm.finishBoardLoad(1, false);
+    gm.boardLoad = { name: 'map.excalidraw', text: 'data', seq: 2 };
+    gm.finishBoardLoad(2);
+    gm.finishBoardLoad(2);
+    expect(log.filter(e => e.type === 'scene')).toEqual([{ type: 'scene', name: 'map.excalidraw' }]);
+  });
+
   it('keeps archive copies separate from live audiences and hides blind totals until reveal', async () => {
     const { gm, a, b, w, ann } = await table();
     const save = vi.spyOn(b.archive!, 'save');
@@ -472,6 +495,7 @@ describe('music (N12)', () => {
     // Switching the source keeps the music on and is not a new start in the log.
     expect(await t.gm.startMusic(fakeStream, 'tab')).toBe(true);
     expect(t.gm.musicSource).toBe('tab');
+    expect(log).toContainEqual({ type: 'music-source', source: 'tab' });
     await t.gm.stopMusic();
     await settle();
     for (const s of [t.a, t.b, t.w]) {
