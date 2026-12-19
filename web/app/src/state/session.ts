@@ -1029,11 +1029,11 @@ export class Session {
   }
 
   /** GM: open one of the GM's .excalidraw files on the board (it replaces what is on the board; the file itself stays as it is). */
-  async openOnBoard(name: string): Promise<void> {
+  async openOnBoard(name: string, imported?: File): Promise<void> {
     if (!this.opts.gm || kindOf(name) !== 'board') return;
     if (this.startedAt === null) throw new Error('Start a session before showing the board.');
     const period = this.startedAt;
-    const { blob } = await this.fileRead(name);
+    const blob = imported ?? (await this.fileRead(name)).blob;
     const text = await blob.text();
     if (period !== this.startedAt) return;
     this.boardLoad = { name, text, seq: ++this.boardLoads };

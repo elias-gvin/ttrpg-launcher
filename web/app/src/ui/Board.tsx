@@ -13,6 +13,7 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { BoardFiles, type BoardAction } from './BoardFiles';
 import type { Session } from '../state/session';
 
 // Excalidraw's fonts come from this site (copied next to the build by vite.config.ts), not
@@ -71,6 +72,7 @@ function GmBoard({ session }: { session: Session }) {
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
   const seen = useRef('');
+  const [dialog, choose] = useState<BoardAction>();
   const saved = useRef('');
   /**
    * The saved board could not be read: this board is never saved, or the empty board would
@@ -228,7 +230,14 @@ function GmBoard({ session }: { session: Session }) {
   ].filter((n): n is string => !!n);
 
   return (
-    <div className="board-in" data-board="gm" ref={box}>
+    <div className="board-in" data-board="gm" ref={box} onKeyDownCapture={e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 's' && key !== 'o') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!dialog) choose(key === 's' ? 'save' : 'open');
+    }}>
       <Excalidraw
         excalidrawAPI={(a) => {
           if (api.current) return;
@@ -239,11 +248,11 @@ function GmBoard({ session }: { session: Session }) {
         onChange={report}
         theme={boardTheme}
         validateEmbeddable={false}
-        UIOptions={{ canvasActions: { toggleTheme: false, saveToActiveFile: false } }}
+        UIOptions={{ canvasActions: { toggleTheme: false, loadScene: false, saveToActiveFile: false } }}
       >
         <MainMenu>
-          <MainMenu.DefaultItems.LoadScene />
-          <MainMenu.DefaultItems.Export />
+          <MainMenu.Item onSelect={() => choose('open')}>Open…</MainMenu.Item>
+          <MainMenu.Item onSelect={() => choose('save')}>Save as…</MainMenu.Item>
           <MainMenu.DefaultItems.SaveAsImage />
           <MainMenu.DefaultItems.ClearCanvas />
           <MainMenu.Separator />
@@ -251,6 +260,11 @@ function GmBoard({ session }: { session: Session }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
+      {dialog && <BoardFiles session={session} mode={dialog} close={() => choose(undefined)} snapshot={() => {
+        const a = api.current;
+        if (!a || !ready.current) throw new Error('Wait for the board to load.');
+        return new Blob([serializeAsJSON(a.getSceneElements(), a.getAppState(), a.getFiles(), 'local')], {type:'application/json'});
+      }} />}
       {(notes.length > 0 || saveError) && (
         <div className="board-note bad" data-board-note>
           {saveError && <div role="alert">{saveError} <button className="quiet" onClick={save}>Retry save</button></div>}

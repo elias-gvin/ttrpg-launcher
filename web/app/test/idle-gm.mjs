@@ -149,6 +149,24 @@ try {
   await page.keyboard.press("'");
   await page.keyboard.up('Control');
   await wait('[data-board=gm][data-grid=true]');
+  const shortcut = async key => {
+    await page.click('[data-board=gm] canvas.interactive');
+    await page.keyboard.down('Control');
+    await page.keyboard.press(key);
+    await page.keyboard.up('Control');
+  };
+  await shortcut('s');
+  await wait('[data-board-name]');
+  await page.type('[data-board-name]', 'Castle');
+  await act('board-confirm');
+  await page.waitForSelector('dialog.board-files', {hidden: true});
+  await shortcut("'");
+  await wait('[data-board=gm][data-grid=false]');
+  await shortcut('o');
+  await page.waitForFunction(() => document.querySelector('dialog select')?.options.length === 2);
+  await page.select('dialog select', 'Castle.excalidraw');
+  await act('board-confirm');
+  await wait('[data-board=gm][data-grid=true]');
   await act('recordings');
   await act('request-recording');
   await page.click('.capture-dialog input[type=checkbox]');
