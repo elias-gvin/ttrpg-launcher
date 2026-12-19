@@ -676,6 +676,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           name={session.selfName}
           avatar={session.selfAvatar}
           onProfile={changeProfile}
+          profileKey={'profile:' + id}
           {...deviceSide}
           enforcedTheme={enforced}
           enforcedCustom={!!custom}

@@ -212,7 +212,7 @@ try {
   await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
     if ((await has(gm, '[data-act=go-table]')) || !(await has(gm, '[data-act=start-session]'))) throw new Error('a way to the table before Start session');
     await fill(gm, '[data-section=start] input', 'Master');
-    await gm.evaluate(() => document.querySelector('[data-section=start] input').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    await click(gm, '[data-section=start] [data-act=profile-save]');
     ann = await open('ann', test(annLink));
     await until('not-started screen', () => has(ann, '[data-waiting]'), 60000);
     if (!(await text(ann, '[data-waiting]')).includes('has not started yet')) throw new Error('wrong text');
@@ -303,7 +303,7 @@ try {
   await check('a new GM name in Game settings reaches the players at once, without a reload', async () => {
     const rename = async (v) => {
       await fill(gm, 'input.gm-name', v);
-      await gm.evaluate(() => document.querySelector('input.gm-name').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+      await click(gm, '[data-section=start] [data-act=profile-save]');
     };
     if (await sees(ann, 'Keeper', false)) throw new Error('Ann sees the new name before it was set');
     await rename('Keeper');
@@ -312,6 +312,40 @@ try {
     await rename('Master');
     await until('Ann sees the GM as Master again', () => sees(ann, 'Master'), 5000);
     return 'seen after ' + ms + ' ms';
+  });
+
+  await check('a name or picture typed but not saved reaches nobody; Cancel and Escape put it back, the draft is the same at the table', async () => {
+    const value = () => gm.evaluate(() => document.querySelector('input.gm-name').value);
+    const marked = () => has(gm, '[data-section=start] [data-profile-unsaved]');
+    if ((await marked()) || (await has(gm, '[data-section=start] [data-act=profile-save]'))) throw new Error('Save or the mark is shown with nothing changed');
+    await fill(gm, 'input.gm-name', 'Nobody');
+    await gm.evaluate(() => document.querySelector('input.gm-name').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    await until('the "not saved" mark and buttons', async () => (await marked()) && (await has(gm, '[data-section=start] [data-profile-draft]')), 3000);
+    const bar = await gm.evaluate(() => document.querySelector('[data-section=start] [data-profile-draft]')?.textContent ?? 'none'); if (!bar.includes('Others still see “Master”')) throw new Error('the bar does not say what the others see: ' + bar);
+    await sleep(1500);
+    if (await sees(ann, 'Nobody', false)) throw new Error('Ann sees a name that was not saved');
+    await click(gm, '[data-section=start] [data-act=profile-cancel]');
+    await until('Cancel puts the name back', async () => (await value()) === 'Master' && !(await marked()), 3000);
+    // Escape cancels too.
+    await fill(gm, 'input.gm-name', 'Nobody');
+    await until('a draft again', () => marked(), 3000);
+    await gm.evaluate(() => document.querySelector('input.gm-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await until('Escape puts the name back', async () => (await value()) === 'Master' && !(await marked()), 3000);
+    // A draft started here is the same draft in the Settings panel at the table, and Cancel there ends it here.
+    await fill(gm, 'input.gm-name', 'Drafty');
+    await until('a draft to carry', () => marked(), 3000);
+    await click(gm, '[data-act=go-table]');
+    await until('GM table', () => has(gm, '.table[data-status=connected]'), 10000);
+    if ((await attr(gm, '[data-act=settings-toggle]', 'aria-pressed')) !== 'true') await click(gm, '[data-act=settings-toggle]');
+    await until('the panel', () => has(gm, '[data-set-name]'), 5000);
+    await until('the panel at the table shows the same draft', async () => (await gm.evaluate(() => document.querySelector('[data-set-name]').value)) === 'Drafty' && (await has(gm, '[data-set=you] [data-profile-unsaved]')), 3000);
+    await click(gm, '[data-set=you] [data-act=profile-cancel]');
+    await until('Cancel in the panel puts the name back', async () => (await gm.evaluate(() => document.querySelector('[data-set-name]').value)) === 'Master', 3000);
+    await click(gm, '[data-act=settings-toggle]');
+    await showSettings();
+    await until('Game settings', () => has(gm, 'input.gm-name'), 5000);
+    if ((await value()) !== 'Master' || (await marked())) throw new Error('Game settings still shows the cancelled draft');
+    if (await sees(ann, 'Drafty', false)) throw new Error('Ann saw the draft');
   });
 
   await check('making a new link puts the old link out; the new link works', async () => {
@@ -475,6 +509,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 25;
+const TOTAL = 26;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

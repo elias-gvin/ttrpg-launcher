@@ -361,6 +361,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 .set-options button { padding: 6px 10px; font-size: 13px; background: var(--panel); }
 .set-options button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .set-enforced { color: var(--accent); }
+/* A name or picture changed but not saved (GM, 2026-12-18 14:43): the mark beside "Name", and a bar with Save and Cancel. */
+.draft-mark { margin-left: 8px; }
+.profile-draft { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); }
+.profile-draft button { flex: none; }
 
 /* Who is speaking (GM, 2026-12-17): a blue outline. */
 /* A layer of its own above the picture: an outline drawn on the tile itself is hidden by the video lying over it. */

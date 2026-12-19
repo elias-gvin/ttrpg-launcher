@@ -17,11 +17,11 @@ import { listDevices, openTrack, type Devices } from '../rtc/media';
 import { QUALITIES, type Quality } from '../rtc/quality';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
-import { pickAvatar } from './avatar';
 import { BASES } from './colors';
 import type { LayoutPref } from './layout';
 import { useLiveDevices } from './liveDevices';
 import { AccentPicker, accentOfTheme, DeviceSettings, LayoutPicker, ScaleRow, ThemePicker } from './Pickers';
+import { ProfileBlock } from './Profile';
 import { ReportProblem } from './Report';
 import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
 import { Avatar } from './Tile';
@@ -401,35 +401,14 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere:
   const name = p.game.gmName || p.fallbackName;
   return (
     <section className="set" data-section="start">
-      <div className="set-you">
-        <Avatar name={name} image={p.game.gmAvatar} />
-        <div className="set-col">
-          <label className="set-label" htmlFor="gm-name">Name</label>
-          <input
-            id="gm-name"
-            className="gm-name"
-            key={name}
-            defaultValue={name}
-            disabled={p.readOnly}
-            maxLength={40}
-            placeholder="Your name in this game"
-            onBlur={(e) => {
-              const v = e.target.value.trim();
-              if (v && v !== name) void p.onSave({ ...p.game, gmName: v });
-              else e.target.value = name;
-            }}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-          />
-        </div>
-      </div>
-      {!p.readOnly && (
-        <div className="set-row">
-          <span className="dim small grow">Picture others see when your camera is off</span>
-          <button type="button" className="quiet" data-act="gm-avatar" onClick={() => void pickAvatar().then((a) => { if (a) void p.onSave({ ...p.game, gmAvatar: a }); })}>{p.game.gmAvatar ? '⬆ Change image' : '⬆ Upload image'}</button>
-          {p.game.gmAvatar && <button type="button" className="quiet dimmed" onClick={() => void p.onSave({ ...p.game, gmAvatar: undefined })}>Remove</button>}
-        </div>
-      )}
-      <div className="faint small">{p.liveHere ? 'The session is running: everyone sees a change at once.' : 'May differ from game to game.'}</div>
+      <ProfileBlock
+        draftKey={'profile:' + p.game.gmId}
+        saved={{ name, avatar: p.game.gmAvatar }}
+        onSave={(x) => p.onSave({ ...p.game, gmName: x.name, gmAvatar: x.avatar })}
+        readOnly={p.readOnly}
+        hooks="gm"
+        note={(p.liveHere ? 'The session is running: the players see a change when you press Save.' : 'Saved with Save. May differ from game to game.') + ' The same block is in Settings at the table.'}
+      />
     </section>
   );
 }

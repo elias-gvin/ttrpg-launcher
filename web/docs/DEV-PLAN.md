@@ -961,6 +961,24 @@ Claude's choices, open to change:
 - A click scrolls to the part also when it folds it, so the change is seen.
 - On a screen narrower than 900 px the list is still hidden, as before.
 
+
+#### Name and picture are saved with Save, undone with Cancel (as built, 2026-12-19 night)
+
+From the GM's note above, "Name and picture need Save and Cancel" ("in name/image of a character -> you prob need some save/cancel button", 2026-12-18 14:43). Reason: a name and a face are how the others know a person, so a change should be a deliberate act and one that can be taken back; before this a half-typed name went to the whole table letter by letter.
+
+Built, one component (src/ui/Profile.tsx) in all three places: the player's Settings panel at the table, the GM's Settings panel at the table, the "You" card in Game settings.
+- Typing a name, or choosing or removing a picture, makes a draft. It is shown in place (the picture and initial preview it) with a "NOT SAVED" mark and the line "Others still see …", and two buttons, Save and Cancel. Nothing goes to the others until Save; Cancel puts back what the others see.
+- Enter in the name field saves, Escape cancels (and does not also close the panel on a phone).
+- No buttons while nothing is changed. A name cleared to nothing cannot be saved: Save is greyed out and the line says a name is needed.
+- The bottom line of the block says "Others see a change when you press Save" instead of "Everyone sees a change at once".
+- The guest's join screen keeps its own flow.
+
+Claude's choices, open to change:
+- Leaving the panel (or Game settings) with a draft KEEPS the draft, with its mark, for as long as the page is open; it is not applied and not dropped. It is not kept over a reload.
+- The GM's draft is one draft: started in the panel at the table, it shows the same in the You card of Game settings, and the other way round.
+- Only name and picture ask for Save. The other settings (devices, layout, theme, switches) stay instant, by the rule "what the others see of YOU needs Save, the rest is instant".
+- A draft that comes to equal what is saved (for example the same name typed back) stops being a draft.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

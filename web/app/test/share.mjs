@@ -357,10 +357,19 @@ try {
     if ((await has(ann, '[data-chat]')) || (await has(ann, '[data-settings]'))) throw new Error('the panel did not close');
   });
 
-  await check('a player changes their name in Settings: everyone sees it at once, and it is kept', async () => {
+  await check('a player changes their name in Settings: nobody sees it before Save, everyone after, and it is kept', async () => {
     await openSettings(ann);
     await fill(ann, '[data-set-name]', 'Annika');
     await ann.evaluate(() => document.querySelector('[data-set-name]').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    await until('the "not saved" mark on the typed name', () => has(ann, '[data-set=you] [data-profile-unsaved]'), 3000);
+    await sleep(1500);
+    if (await sees(gm, 'Annika', false)) throw new Error('the GM sees the name before Save');
+    // Leaving the panel keeps the draft with its mark.
+    await click(ann, '[data-act=settings-toggle]');
+    await openSettings(ann);
+    await until('the draft is kept when the panel closes', async () => (await ann.evaluate(() => document.querySelector('[data-set-name]')?.value)) === 'Annika' && (await has(ann, '[data-set=you] [data-profile-unsaved]')), 3000);
+    await click(ann, '[data-set=you] [data-act=profile-save]');
+    await until('Save and the mark go away after saving', async () => !(await has(ann, '[data-set=you] [data-act=profile-save]')), 5000);
     for (const p of [gm, bob, eye]) await until('the new name on the tile', () => sees(p, 'Annika', false), 10000);
     await showSettings();
     await until('the new name in the player list', () => has(gm, '[data-player="Annika"]'), 10000);
@@ -373,7 +382,8 @@ try {
   await check('the GM changes their name in Settings: players see it, and Game settings shows the same', async () => {
     await openSettings(gm);
     await fill(gm, '[data-set-name]', 'Morgana');
-    await gm.evaluate(() => document.querySelector('[data-set-name]').dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    // Enter in the name field saves.
+    await gm.evaluate(() => document.querySelector('[data-set-name]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
     for (const p of [ann, bob]) await until('the GM under the new name', () => sees(p, 'Morgana', false), 10000);
     await showSettings();
     await until('the name in Game settings', async () => (await gm.evaluate(() => document.querySelector('.gm-name')?.value)) === 'Morgana', 5000);

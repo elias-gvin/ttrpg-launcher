@@ -3,15 +3,13 @@
 // game" (name, picture) and "this device" (microphone, camera, sound, layout, theme).
 // The GM's two other groups, the game and the workspace, are on the Game settings page.
 
-import { useEffect, useState } from 'react';
 import type { Devices } from '../rtc/media';
-import { pickAvatar } from './avatar';
 import { ReportProblem } from './Report';
 import type { LayoutPref } from './layout';
 import { usePanelWidth } from './Panel';
 import { AccentPicker, accentOfTheme, DeviceSettings, LayoutPicker, ScaleRow, SoundSettings, ThemePicker } from './Pickers';
 import type { ThemePref } from './theme';
-import { Avatar } from './Tile';
+import { ProfileBlock } from './Profile';
 
 export interface SettingsProps {
   /** Spectators send nothing: they get sound, layout and theme only. */
@@ -20,6 +18,8 @@ export interface SettingsProps {
   name: string;
   avatar?: string;
   onProfile: (name: string, avatar: string | undefined) => void;
+  /** Whose draft of name and picture this is (state/profileDraft.ts); the GM's is shared with Game settings. */
+  profileKey: string;
   devices: Devices;
   micId?: string;
   camId?: string;
@@ -56,16 +56,6 @@ export interface SettingsProps {
 
 export function Settings(p: SettingsProps) {
   const { width, handle } = usePanelWidth('panel-resize');
-  const [name, setName] = useState(p.name);
-
-  // The name can also change from outside (the GM's, in Game settings).
-  useEffect(() => setName(p.name), [p.name]);
-
-  const commitName = () => {
-    const next = name.trim().slice(0, 40);
-    if (!next) return setName(p.name);
-    if (next !== p.name) p.onProfile(next, p.avatar);
-  };
 
   return (
     <aside className="chat settings-panel" data-settings style={{ width }}>
@@ -76,32 +66,13 @@ export function Settings(p: SettingsProps) {
           <>
             <div className="set-group">You in this game</div>
             <section className="set" data-set="you">
-              <div className="set-you">
-                <Avatar name={name || p.name} image={p.avatar} />
-                <div className="set-col">
-                  <label className="set-label" htmlFor="set-name">Name</label>
-                  <input
-                    id="set-name"
-                    data-set-name
-                    value={name}
-                    maxLength={40}
-                    onChange={(e) => setName(e.target.value)}
-                    onBlur={commitName}
-                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                  />
-                </div>
-              </div>
-              <div className="set-row">
-                <span className="dim small grow">Picture others see when your camera is off</span>
-                <button className="quiet" data-act="set-avatar" onClick={async () => {
-                  const next = await pickAvatar();
-                  if (next) p.onProfile(p.name, next);
-                }}>{p.avatar ? '⬆ Change image' : '⬆ Upload image'}</button>
-                {p.avatar && <button className="quiet dimmed" data-act="set-avatar-remove" onClick={() => p.onProfile(p.name, undefined)}>Remove</button>}
-              </div>
-              <div className="faint small">
-                Everyone sees a change at once.{p.isGm ? ' The same name and picture are in Game settings, under “You, the GM”.' : ''}
-              </div>
+              <ProfileBlock
+                draftKey={p.profileKey}
+                saved={{ name: p.name, avatar: p.avatar }}
+                onSave={(x) => p.onProfile(x.name, x.avatar)}
+                hooks="set"
+                note={'Others see a change when you press Save.' + (p.isGm ? ' The same name and picture are in Game settings, under “You”.' : '')}
+              />
             </section>
           </>
         )}
