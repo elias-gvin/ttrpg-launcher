@@ -267,7 +267,7 @@ export function Chat({ session, me, watch }: Props) {
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {items.length === 0 && <div className="chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
+        {items.length === 0 && <div className="empty-line chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
         {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
       {watch ? (

@@ -1141,6 +1141,35 @@ Claude's choices, open to change:
 - The double cell itself (two by two), at the top left.
 - Faces beside it first, then rows below; the partial last row centred.
 
+#### Hint lines that float out of place (2026-12-19 09:13)
+
+The GM, with screenshots of his table alone with the camera off: "first of all - this text that nobody there - looks off. Check. It's like not on it's place. Check are there other similar text in the project and figure out how to fix". In his picture "Nobody else is here yet." sits half over the bottom edge of his own tile and half in the gap above the button bar: it belongs to neither.
+
+Cause: the line (`.hint`, used for "Nobody else is here yet.", "Connecting…" and "Waiting for the GM to let you in…") was laid over the stage at a fixed 8 px from its bottom (`position: absolute; bottom: 8px`), while the stage planner (ui/layout.ts) gives the tiles the whole stage. Whenever a tile is as tall as the stage (one tile alone with the chat closed, a wide window like the GM's, or the files wide) the line lands on the tile's bottom edge. It was placed before the planner sized tiles to the full height and was never moved with it.
+
+Rule (Claude's, open to change): a hint or empty-state line lives inside the area it speaks about, centred in that area's free space, in one muted style (`.empty-line`), never straddling an edge and never over tiles or controls. At the table: while there is a line, the stage keeps a strip of its own at the bottom for it (the tiles are planned in the rest, so they shrink by that strip) and the line is centred in that strip, under the tiles; when the stage has no tile at all (a spectator alone) the line is centred in the middle of the stage. Without a line nothing changes, so the layouts and the recording page are as before.
+
+Places checked (headless at 1440×900, 1920×1080 and 390×800 where they show; see "Built" below for the outcome):
+- Table stage: "Nobody else is here yet.", "Connecting…", "Waiting for the GM to let you in…"; with the chat open, closed and wide, the files wide, camera on and off; GM, player (phone layout too) and spectator.
+- Table: "The game has not started yet" card, the away veil, the reconnecting / GM-not-connected / problem banners, the "recovering" veil on a tile.
+- Chat: "No messages yet."
+- Files: "Loading…", "No files yet.", "…and N more in the game's folder.", "Choose a file on the left to open it." (wide).
+- Music menu note, board "Loading the board…" / failed / the board note.
+- Game settings cards, the join screen, the recording page ("Recording link · waiting for the session", "This recording link does not work any more").
+
+Built (ui/Stage.tsx, ui/Table.tsx, styles.css, ui/Files.tsx, ui/GameSettings.tsx, Chat.tsx, Recorder.tsx):
+- The stage's line is drawn by the stage itself. While it is shown the stage plans its tiles 32 px shorter (28 px in the phone layout) and the line sits right under the lowest thing the stage shows (tile, shared screen, board or wide files), centred across the stage; a placed tile that is still moving counts at its end place. With no tile (a spectator alone) it is centred in the middle of the stage. Long text ends in "…" instead of running out of the stage.
+- One class, `.empty-line`, for the muted lines: the stage line, the chat's "No messages yet.", the files' empty and loading lines and "Your files open here.", and the recording page's notes. Each is centred in the free space of its own box.
+- Files: "…and N more in the game's folder." came before the file rows (it was centred by an auto margin that pushed it to the top of a full list); it now comes after the rows it speaks about.
+- Game settings, the workspace line at the top: on a narrow window "0 games in this folder" and "Another folder shows its own games" wrapped word by word into a column taller than the bar (390 px wide: four lines over the bar's edge). They now stay on one line; "Another folder…" is left out below 900 px and the count below 560 px, the folder name ends in "…" if it must.
+- Looked at and left as they were (inside their area and centred already): "The game has not started yet" card (in the stage's flow, above the tiles, as the GM asked on 2026-12-16), the away veil and its card (centred over the stage), the banners (in the flow above the stage), the "recovering" veil (over its own tile), the board's loading and failed lines (centred in the board), the board's note (a small label inside the board, over the drawing on purpose), the music menu's note (a line of the menu), the join screen and the recording page's notes.
+
+Measured (headless, test/_hints.mjs, line box against the stage, every tile and the bar): before, with the chat closed at 1440×900 the line was over the bottom 20 px of the own tile; the same with the files wide. After, in 27 states (GM with camera on and off, chat open, closed and 860 px wide, files wide, board, shared screen; a guest waiting to be let in; a player alone, also on the phone layout; a spectator alone; at 1440×900, 1920×1080 and 390×800 where they apply) the line is inside the stage, off every tile and off the bar, under the tiles, and centred to the pixel.
+
+Checked: test/gm.mjs gains "a GM alone at the table" (a second GM in a profile of its own: the line inside the stage, under the tile, off every tile and the bar, centred, at 1440×900 with the chat closed, 2560×1440 and 1280×720 with the chat open). tsc clean; unit tests 309 of 309; test/gm.mjs 27 of 27, call.mjs 7 of 7, share.mjs 23 of 23, files.mjs 14 of 14 (built site on its own port).
+
+Still off, not changed here: the GM's page has no phone layout, so in a window 390 px wide with the chat open the stage is 108 px wide (the line ends in "…" there).
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

@@ -226,6 +226,49 @@ try {
     await until('Ann sees the GM under the name set in Game settings', () => sees(ann, 'Master'), 60000);
   }, { needed: true });
 
+  await check('a GM alone at the table: "Nobody else is here yet." lies inside the stage, under the tile, off every tile and the bar, in three window sizes', async () => {
+    // A second GM in a profile of its own, with a game of its own, so nobody else comes (GM, 2026-12-19 09:13:
+    // the line sat half on the bottom edge of his tile, half in the gap above the bar).
+    const solo = await open('solo', `${BASE}#store=test&fake=1`);
+    try {
+      await until('new game form', () => has(solo, '[data-section=new-game] input'));
+      await fill(solo, '[data-section=new-game] input', GAME + ' solo');
+      await submit(solo, '[data-section=new-game] input');
+      await until('solo game', () => has(solo, '[data-act=start-session]'));
+      await click(solo, '[data-act=start-session]');
+      await until('solo table', () => has(solo, '.table[data-status=connected]'), 60000);
+      await until('the line', () => has(solo, '[data-stage-hint]'), 10000);
+      const notes = [];
+      // The chat closed makes the own tile as tall as the stage: the case that failed before.
+      for (const [w, h, chat] of [[1440, 900, false], [2560, 1440, true], [1280, 720, true]]) {
+        await solo.setViewport({ width: w, height: h });
+        if ((await attr(solo, '[data-act=chat-toggle]', 'aria-pressed')) !== String(chat)) await click(solo, '[data-act=chat-toggle]');
+        await sleep(600);
+        const m = await solo.evaluate(() => {
+          const box = (e) => e.getBoundingClientRect();
+          const line = box(document.querySelector('[data-stage-hint] > span'));
+          const stage = box(document.querySelector('.stage-area'));
+          const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          const tiles = [...document.querySelectorAll('.stage-area .tile')].map(box);
+          return {
+            text: document.querySelector('[data-stage-hint]').textContent,
+            inside: line.left >= stage.left && line.right <= stage.right && line.top >= stage.top && line.bottom <= stage.bottom,
+            overTile: tiles.some((t) => hit(line, t)),
+            overBar: hit(line, box(document.querySelector('.bottombar'))),
+            under: tiles.length > 0 && line.top >= Math.max(...tiles.map((t) => t.bottom)),
+            off: Math.round((line.left + line.right) / 2 - (stage.left + stage.right) / 2),
+          };
+        });
+        if (m.text !== 'Nobody else is here yet.') throw new Error(`${w}x${h}: the line says "${m.text}"`);
+        if (!m.inside || m.overTile || m.overBar || !m.under || Math.abs(m.off) > 2) throw new Error(`${w}x${h} chat ${chat}: ${JSON.stringify(m)}`);
+        notes.push(`${w}x${h}${chat ? ' chat' : ''} ok`);
+      }
+      return notes.join(', ');
+    } finally {
+      await solo.close();
+    }
+  });
+
   await check('the session timer runs on the GM and on the player', async () => {
     await until('timers', async () => /\d:\d\d:\d\d/.test(await text(gm, '.timer')) && /\d:\d\d:\d\d/.test(await text(ann, '.timer')), 10000);
   });
@@ -547,6 +590,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 26;
+const TOTAL = 27;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

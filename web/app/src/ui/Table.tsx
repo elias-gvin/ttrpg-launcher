@@ -646,7 +646,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         phone={phone}
         files={wideFiles ? holdFiles : undefined}
         big={bigId}
-        hint={hint && <div className="hint">{hint}</div>}
+        hint={hint}
         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
         tiles={[
           ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} avatarLarge={session.selfAvatarLarge} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),

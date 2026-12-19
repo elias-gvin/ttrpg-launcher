@@ -21,7 +21,12 @@ interface Props {
    * shown it gets a place of the same size beside it. Absent or not among the tiles: the first tile.
    */
   big?: string;
-  hint?: ReactNode;
+  /**
+   * One muted line about the stage ("Nobody else is here yet."). It gets a strip of its own
+   * at the bottom of the stage and the tiles are planned in the rest, so it never sits on a
+   * tile's edge; with no tile at all it is centred in the stage (GM, 2026-12-19 09:13).
+   */
+  hint?: string | null;
   /**
    * The board (N10), shown where a shared screen would be; never together with one. It
    * fills the space the faces leave, since it has no picture size of its own.
@@ -82,8 +87,32 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   }, [boardHome]);
   const boardHere = !share && board ? createPortal(board, boardHome) : null;
 
+  // The stage's line sits right under what the stage shows, not at the stage's foot far below
+  // a tile in the middle. The tiles are planned above a strip as tall as the line, so there is
+  // always room under them. Placed tiles move with an animation: their end place is in their style.
+  const hintBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const line = hintBox.current;
+    const inner = box.current;
+    if (!line) return;
+    if (!inner || line.classList.contains('alone')) { line.style.top = ''; return; }
+    const top0 = inner.getBoundingClientRect().top;
+    let bottom = 0;
+    for (const el of inner.querySelectorAll<HTMLElement>(':scope > .slot, :scope > .share, :scope > .board, :scope > .files-slot, :scope > .faces > *')) {
+      if (el.style.visibility === 'hidden' || el.style.display === 'none') continue;
+      const t = parseFloat(el.style.top);
+      const h = parseFloat(el.style.height);
+      const b = el.parentElement === inner && !isNaN(t) && !isNaN(h) ? t + h : el.getBoundingClientRect().bottom - top0;
+      if (b > bottom) bottom = b;
+    }
+    line.style.top = bottom > 0 ? `${Math.round(inner.offsetTop + Math.min(bottom, inner.clientHeight))}px` : '';
+  });
+
   const shown = !!share || !!board;
   const wide = !!files && !phone;
+  const alone = !shown && !wide && tiles.length === 0;
+  const hintLine = hint ? <div className={'empty-line stage-hint' + (alone ? ' alone' : '')} ref={hintBox} data-stage-hint role="status"><span>{hint}</span></div> : null;
+  const withHint = hint && !alone ? ' with-hint' : '';
   const shareAspect = share ? aspect : board ? FILL : 16 / 9;
   const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect)
     // The files take whatever room the strip of faces on top leaves.
@@ -111,7 +140,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
     return (
       <main className="stage-area">
-        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
+        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '') + withHint} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
           {shown && middle(wide ? hidden : rect(at.big))}
           {wide && <div className="files-slot" style={rect(at.big)} ref={files} />}
           {tiles.map((t) => {
@@ -120,7 +149,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
             return <div key={t.key} className="slot" data-slot={isBig ? 'big' : 'strip'} style={rect(isBig ? (p.pair ? at.second : at.big) : at.tiles[i])}>{t}</div>;
           })}
         </section>
-        {hint}
+        {hintLine}
         {boardHere}
       </main>
     );
@@ -151,7 +180,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
 
   return (
     <main className="stage-area">
-      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
+      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '') + withHint} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
         {shown && big && middle(wide ? hidden : { width: p.share!.w, height: p.share!.h })}
         {wide && big && <div className="files-slot" style={{ width: p.share!.w, height: p.share!.h }} ref={files} />}
         <div className={'faces' + (span ? ' grid-share' : '')} style={facesStyle} data-span={span || undefined}>
@@ -159,7 +188,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
           {flowing}
         </div>
       </section>
-      {hint}
+      {hintLine}
       {boardHere}
     </main>
   );

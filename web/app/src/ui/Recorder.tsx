@@ -58,7 +58,7 @@ export function Recorder({ link, id, rec }: { link: JoinLink; id: string; rec: R
   if (stopped) {
     return (
       <div className="recorder" data-rec-left={stopped}>
-        <p className="rec-note">This recording link does not work any more. Copy a new one from Game settings.</p>
+        <p className="empty-line rec-note">This recording link does not work any more. Copy a new one from Game settings.</p>
       </div>
     );
   }
@@ -195,7 +195,7 @@ function RecorderTable(p: {
       data-status={status}
       data-peers={shown.length}
     >
-      {phase === 'in' ? view : <p className="rec-note">Recording link · waiting for the session</p>}
+      {phase === 'in' ? view : <p className="empty-line rec-note">Recording link · waiting for the session</p>}
       {phase === 'in' && rec.sound && extra.map((s) => <Sound key={s.key} stream={s.stream} />)}
     </div>
   );

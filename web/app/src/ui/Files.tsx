@@ -445,10 +445,9 @@ export function Files({ session, size, onSize, onClose }: {
             ))}
           </>
         )}
-        {files === null && reachable && !note && <div className="chat-empty">Loading…</div>}
-        {more > 0 && <div className="chat-empty small" data-files-more>…and {more} more in the game's folder.</div>}
+        {files === null && reachable && !note && <div className="empty-line chat-empty">Loading…</div>}
         {files?.length === 0 && (
-          <div className="chat-empty">
+          <div className="empty-line chat-empty">
             {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture or a PDF.</> : 'No files in this list.'}
           </div>
         )}
@@ -462,6 +461,8 @@ export function Files({ session, size, onSize, onClose }: {
             </Fragment>
           );
         })}
+        {/* After the rows it speaks about, not before them (2026-12-19). */}
+        {more > 0 && <div className="empty-line files-more" data-files-more>…and {more} more in the game's folder.</div>}
       </div>
       {own && reachable && <div className="files-dropzone small" data-files-dropzone title={limitsTitle}>Drop files here · {limitsShown}</div>}
     </div>
@@ -484,7 +485,7 @@ export function Files({ session, size, onSize, onClose }: {
     />
   ) : wide ? (
     <div className={'files-open-view files-none' + (own ? '' : ' readonly')}>
-      <div className="chat-empty">{files?.length ? 'Choose a file on the left to open it.' : own ? 'Your files open here.' : `${ownerName}'s files open here, to read.`}</div>
+      <div className="empty-line chat-empty">{files?.length ? 'Choose a file on the left to open it.' : own ? 'Your files open here.' : `${ownerName}'s files open here, to read.`}</div>
     </div>
   ) : null;
 

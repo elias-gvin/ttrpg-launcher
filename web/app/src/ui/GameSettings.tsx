@@ -125,9 +125,9 @@ export function GameSettings(p: Props) {
         <span className="workspace" data-section="storage">
           <span className="label">📁 WORKSPACE</span>
           <span className="mono" title="The folder where all games and settings are saved. The browser only tells a page the folder's name, not its full path.">{store.folderName}/</span>
-          <span className="faint small">· {games.length} {games.length === 1 ? 'game' : 'games'} in this folder</span>
+          <span className="faint small ws-count">· {games.length} {games.length === 1 ? 'game' : 'games'} in this folder</span>
           <span className="grow" />
-          <span className="faint small">Another folder shows its own games</span>
+          <span className="faint small ws-hint">Another folder shows its own games</span>
           <button className="ws-btn" disabled={p.liveGameId !== null} title={p.liveGameId ? 'End the session first' : `Storage format v${store.formatVersion}`} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change…</button>
         </span>
       </header>
