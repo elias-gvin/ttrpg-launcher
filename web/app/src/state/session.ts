@@ -8,14 +8,14 @@ import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
-import type { ChatAckMsg } from '../protocol/messages';
+import type { ChatAckMsg, SpectatorMsg } from '../protocol/messages';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
-import { base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
+import { MAX_TEXT, base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
@@ -288,11 +288,60 @@ export class Session {
     return out;
   }
 
-  watchers(): number {
-    let n = 0;
-    // Recording pages are not spectators: nobody is told about them (N2).
-    for (const e of this.roster.values()) if (e.role === 'watch' && !e.rec && this.room.peers.has(e.id)) n++;
-    return n;
+  spectators() {
+    return [...this.roster.values()].filter(e => e.role === 'watch' && !e.rec);
+  }
+  watchers(): number { return this.spectators().length; }
+
+  private commentary: ChatItem[] = [];
+  private spectatorLog = false;
+  get logsSpectators() { return this.logSaved && !!(this.opts.gm ? this.opts.gm.game().logSpectators : this.spectatorLog); }
+  get canComment() {
+    return this.canAskGm && this.startedAt !== null && (this.isGm ? this.watchers() > 0
+      : !!this.opts.watch && this.spectators().some(p => p.id === this.opts.id));
+  }
+
+  comment(text: string, includeGm: boolean): boolean {
+    if (!this.canComment || !text.trim() || text.length > MAX_TEXT || this.startedAt === null) return false;
+    if (this.isGm) return this.relayComment(this.opts.id, this.gmName, text, true);
+    return !!this.rosterUuid && this.room.trySend(make<SpectatorMsg>(this.opts.id, {
+      t: 'spectators', period: this.startedAt, text, includeGm, logged: this.logsSpectators,
+    }), this.rosterUuid);
+  }
+
+  private relayComment(from: string, name: string, text: string, includeGm: boolean) {
+    const item: ChatItem = { from, name, text, at: Date.now(), id: 'watch:' + crypto.randomUUID(), spectators: includeGm ? 'gm' : 'only' };
+    const targets = this.spectators().filter(p => this.admittedConnections.get(p.id) === this.room.peers.get(p.id)?.uuid);
+    for (const p of targets) this.sendComment(item, p.id);
+    this.commentary.push(item);
+    if (this.logsSpectators) this.log({ type: 'spectators', item });
+    this.emit();
+    return true;
+  }
+
+  private sendComment(item: ChatItem, id: string) {
+    const uuid = this.admittedConnections.get(id);
+    if (!uuid || this.room.peers.get(id)?.uuid !== uuid || this.startedAt === null) return;
+    const { from, name, at } = item;
+    this.room.send(make<SpectatorMsg>(this.opts.id, {
+      t: 'spectators', period: this.startedAt, text: item.text!, includeGm: item.spectators === 'gm',
+      logged: this.logsSpectators, post: { id: item.id, from, name, at },
+    }), uuid);
+  }
+
+  private hearComment(msg: SpectatorMsg, uuid: string) {
+    if (this.phase !== 'in' || msg.period !== this.startedAt) return;
+    if (this.isGm) {
+      const author = this.roster.get(msg.from);
+      if (author?.role !== 'watch' || author.rec || this.admittedConnections.get(msg.from) !== uuid || msg.post) return;
+      if (!msg.logged && this.logsSpectators) return;
+      return this.relayComment(author.id, author.name, msg.text, msg.includeGm);
+    }
+    if (!this.opts.watch || msg.from !== this.gmId || this.rosterUuid !== uuid || !msg.post || this.roster.get(this.opts.id)?.rec) return;
+    const { id, from, name, at } = msg.post;
+    if (this.commentary.some(e => e.id === id)) return;
+    this.commentary.push({ id, from, name, at, text: msg.text, spectators: msg.includeGm ? 'gm' : 'only' });
+    this.emit();
   }
 
   /** Room video quality, as the GM set it for this game (N1). */
@@ -932,7 +981,9 @@ export class Session {
   chatView(): ChatItem[] {
     const me = this.opts.id;
     const current = this.opts.gm ? this.chat.flatMap(it => viewFor(it, me, me) ?? []) : this.chat;
-    return this.earlier.length ? this.earlier.concat(current) : current;
+    const comments = this.isGm ? this.commentary.filter(it => it.spectators === 'gm') : this.commentary;
+    const items = comments.length ? current.concat(comments).sort((a,b) => a.at - b.at) : current;
+    return this.earlier.length ? this.earlier.concat(items) : items;
   }
 
   private get admittedByGm(): boolean {
@@ -1411,7 +1462,7 @@ export class Session {
     const me = this.opts.id;
     const nameOf = (id: string) => (id === me ? this.gmName : this.roster.get(id)?.name);
     const mayTalk = (id: string) => id === me || this.roster.get(id)?.role === 'player';
-    // Spectators only read (see DEV-PLAN, M3), and a private message needs a real person.
+    // Spectator text has its own audience and never enters ordinary chat.
     if (!mayTalk(msg.from)) return;
     const id = `${msg.from}:${msg.id}`;
     if (this.rolling.has(id) || this.chat.some((it) => it.id === id)) return;
@@ -1697,6 +1748,7 @@ export class Session {
     this.feed.reset();
     this.archivePeriod = undefined;
     this.earlier = [...this.chatView(), { id: `boundary:${boundary}:${at}`, boundary, at, name: '', from: '' }];
+    this.commentary = [];
     this.chat = [];
     this.awaitingEcho.clear();
     this.unconfirmedChat = '';
@@ -1873,7 +1925,7 @@ export class Session {
     const line = recordLine(this.startedAt, 'role' in event || event.type === 'speech' ? event.id : this.opts.id, event);
     if (this.opts.gm) {
       this.opts.gm.log(this.startedAt, event, line);
-      this.feed.append(forSeat(line, this.opts.id));
+      if (event.type !== 'spectators') this.feed.append(forSeat(line, this.opts.id));
     } else if (this.archivePeriod === this.startedAt) this.archive?.save(line);
   }
 
@@ -1907,6 +1959,7 @@ export class Session {
       ...(this.recCall ? { recCall: true as const } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
       ...(this.saveLog ? {} : { noLog: true as const }),
+      ...(this.logsSpectators ? { logSpectators: true as const } : {}),
     });
     // Waiting links receive no information about the people at an idle table.
     for (const id of this.roster.keys()) {
@@ -2063,6 +2116,7 @@ export class Session {
       return;
     }
     if (msg.t === 'presence') return this.hearPresence(msg, uuid);
+    if (msg.t === 'spectators') { this.hearComment(msg, uuid); return; }
     if (msg.t === 'chatAck') {
       if (msg.period === this.startedAt && this.chatConnection(msg.from) === uuid) this.delivery.confirm(msg, uuid);
       return;
@@ -2130,6 +2184,7 @@ export class Session {
       this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
       if (this.startedAt !== null && !result.rec) {
+        if (result.role === 'watch') for (const item of this.commentary) this.sendComment(item, msg.from);
         this.delivery.history(msg.from, uuid, this.historyPackets(msg.from, this.startedAt, this.chat));
       }
       this.emit();
@@ -2188,6 +2243,7 @@ export class Session {
       this.recCall = msg.recCall === true;
       this.showPrivate = !!msg.showPrivate;
       this.noLog = !!msg.noLog;
+      this.spectatorLog = !!msg.logSpectators;
       this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
       this.roster.clear();
       for (const e of msg.people) this.roster.set(e.id, e);

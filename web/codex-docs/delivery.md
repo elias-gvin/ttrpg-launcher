@@ -15,3 +15,9 @@ The GM sends the current session’s feed to admitted seats and replays availabl
 Speech events are independent start/stop edges observed from the GM’s actual voice meters. They include the speaker ID and can overlap. A screen share, music or board has its own on/off events. Changing the music input records `music-source`. The app sees a device or tab, so it cannot identify individual songs played inside another app. A successful board load from Files adds a `scene` with its filename. No strokes, raw audio or scene contents are written to the log. Browser interruptions and microphone thresholds affect observed times.
 
 Steps 1–2 passed the unit suite (399 checks), production build and the archive export scenario with local WebRTC. Physical microphone thresholds still need a rehearsal.
+
+## 3. Spectators
+
+Leave the spectator name blank for a generated label. Open the eye count at the top to inspect names. Recording links stay out of this list. Spectators use a text-only composer with **Spectators only** and **Spectators and GM**. The GM can select **Spectators**. Players cannot address that group. The GM browser relays the messages and keeps this session’s commentary in memory for reconnecting spectators. A GM reload can lose this history.
+
+Spectator commentary is excluded from the permanent seat feeds. A separate setting under Game log allows the GM to retain all spectator commentary locally, including remarks hidden in the GM’s live chat. This defaults off and is disclosed at the composer. It requires session logging.

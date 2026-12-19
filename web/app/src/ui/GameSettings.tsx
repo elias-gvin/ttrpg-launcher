@@ -672,7 +672,7 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   }, [menu]);
   const rows = [
     { id: 'guest', title: 'Guest player', text: 'Types a name, talks and rolls. Shown as “Name (Guest)”.' },
-    { id: 'watch', title: 'Spectator', text: 'Watches and listens only. Everyone sees how many are watching.' },
+    { id: 'watch', title: 'Spectator', text: 'Watches, listens and can text spectators or spectators and the GM. Everyone can see the spectator list.' },
   ];
   return (
     <section data-section="guests" data-anchor="guests">
@@ -885,6 +885,11 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
             </>
           )}
         </span>
+      </label>
+      <label className="inline small">
+        <input type="checkbox" checked={!!p.game.logSpectators} disabled={p.readOnly || !on || running !== undefined}
+          onChange={e => void p.onSave({ ...p.game, logSpectators: e.target.checked ? true : undefined })} />
+        Save spectator conversations in the GM log
       </label>
     </section>
   );

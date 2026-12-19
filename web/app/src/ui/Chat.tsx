@@ -11,7 +11,7 @@ interface Props {
   session: Session;
   /** This page's stream ID. */
   me: string;
-  /** Spectators read the chat; they do not write. */
+  /** Spectators have their own two audiences in the same chat. */
   watch: boolean;
 }
 
@@ -48,7 +48,9 @@ function useChatDraft() {
   const [text, setText] = useState('');
   const [recipient, setRecipient] = useState<{ id: string; name: string }>();
   const [pasted, setPasted] = useState<File | null>(null);
-  return { text, setText, recipient, setRecipient, pasted, setPasted };
+  const [comment, setComment] = useState('');
+  const [includeGm, include] = useState(false);
+  return { text, setText, recipient, setRecipient, pasted, setPasted, comment, setComment, includeGm, include };
 }
 
 /** A phone's full-screen chat would cover a warning above the table. */
@@ -80,6 +82,8 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
   const items = history.slice(-windowSize);
   const previousHeight = useRef<number | null>(null);
   const people = session.chatPeople();
+  const audience = { id: '@spectators', name: 'Spectators' };
+  const commenting = watch || (session.isGm && draft.recipient?.id === audience.id);
   const { text, setText, recipient, setRecipient, pasted, setPasted } = draft;
   const to = recipient?.id ?? '';
   const disconnected = !!recipient && !people.some(p => p.id === to);
@@ -159,7 +163,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
   // chip that people download.
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
-  const canAttach = can && session.canAskGm && !busy && !disconnected && !rolling;
+  const canAttach = !commenting && can && session.canAskGm && !busy && !disconnected && !rolling;
   const sendPicture = async (file: Blob | null) => {
     if (!file || !canAttach) return;
     setBusy(true);
@@ -326,8 +330,31 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
             </div>
           : <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm && it.roll?.blind && session.chat.some(row => row.id === it.id) ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
-      {watch ? (
-        <div className="chat-foot dim small">👁 Spectators can read the chat, not write in it.</div>
+      {commenting ? (
+        <form className="chat-foot" onSubmit={e => {
+          e.preventDefault();
+          if (session.comment(draft.comment, draft.includeGm)) { draft.setComment(''); setNote(undefined); }
+          else setNote('Not sent. Check the connection and audience.');
+        }}>
+          <label className="chat-to">To
+            {watch ? <select data-chat-to value={draft.includeGm ? 'gm' : 'only'} onChange={e => draft.include(e.target.value === 'gm')}>
+              <option value="only">Spectators only</option>
+              <option value="gm">Spectators and GM</option>
+            </select> : <select data-chat-to value={audience.id} onChange={e => setRecipient(people.find(p => p.id === e.target.value))}>
+              <option value="">Everyone</option>
+              <option value={audience.id}>Spectators</option>
+              {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>}
+          </label>
+          <div className="chat-row">
+            <input data-chat-input aria-label="Spectator message" value={draft.comment} maxLength={MAX_TEXT}
+              placeholder="Message to spectators" onChange={e => draft.setComment(e.target.value)} />
+            <button className="primary" data-act="chat-send" disabled={!session.canComment || !draft.comment.trim()}>Send</button>
+          </div>
+          <span className="dim small">{!session.canComment ? 'Needs an active session, spectators and a connected GM.'
+            : session.logsSpectators ? 'The GM saves all spectator messages in the game log.' : 'Relayed by the GM’s browser. Spectator logging is off.'}</span>
+          {note && <div role="status">{note}</div>}
+        </form>
       ) : (
         <form className="chat-foot" onSubmit={(e) => { e.preventDefault(); send(); }}>
           {/* A roll never follows "To" (GM, 2026-12-17): say where it goes instead of
@@ -344,8 +371,9 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           )}
           <label className="chat-to" hidden={rolling}>
             <span className="dim small">To</span>
-            <select data-chat-to value={to} onChange={(e) => setRecipient(people.find(p => p.id === e.target.value))} className={to ? 'private' : ''}>
+            <select data-chat-to value={to} onChange={(e) => setRecipient(e.target.value === audience.id ? audience : people.find(p => p.id === e.target.value))} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
+              {isGm && session.watchers() > 0 && <option value={audience.id}>Spectators</option>}
               {disconnected && <option value={to} disabled>{recipient.name} · disconnected</option>}
               {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.away ? " · ☕ Away" : ""}</option>)}
             </select>
@@ -485,6 +513,7 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
     return (
       <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="text" data-from={it.name}>
         {head}
+        {it.spectators && <div className="chat-private">👁 {it.spectators === 'gm' ? 'Spectators and GM' : 'Spectators only'}</div>}
         <div className="chat-text">{withLinks(it.text ?? '')}</div>
       </div>
     );

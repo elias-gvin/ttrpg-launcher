@@ -80,7 +80,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -239,7 +239,31 @@ describe('chat through the GM', () => {
     expect(log.filter((e) => e.type === 'chat')).toHaveLength(1);
   });
 
-  it('a spectator cannot write, and nobody can write to a spectator', async () => {
+  it('keeps spectator comments out of ordinary chat, DMs and archives by default', async () => {
+    const { gm, a, b, w } = await table();
+    expect(w.comment('quiet', false)).toBe(true);
+    expect(w.comment('question', true)).toBe(true);
+    expect(gm.comment('answer', true)).toBe(true);
+    expect(a.comment('no', false)).toBe(false);
+    expect(texts(w)).toEqual(['quiet', 'question', 'answer']);
+    expect(texts(gm)).toEqual(['question', 'answer']);
+    expect(texts(a)).toEqual([]);
+    expect(texts(b)).toEqual([]);
+    expect(log.some(e => e.type === 'spectators')).toBe(false);
+    expect(gm.spectators().map(s => s.name)).toEqual(['Wendy']);
+  });
+
+  it('only archives spectator commentary when explicitly enabled, even then outside live GM chat', async () => {
+    const { gm, w, a } = await table({ logSpectators: true });
+    const save = vi.spyOn(a.archive!, 'save');
+    expect(w.logsSpectators).toBe(true);
+    w.comment('quiet', false);
+    expect(texts(gm)).toEqual([]);
+    expect(log.at(-1)?.type).toBe('spectators');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('a spectator cannot post publicly or receive ordinary DMs', async () => {
     const t = await table();
     expect(t.w.canSay).toBe(false);
     // Even a page that skips its own check is ignored by the GM.

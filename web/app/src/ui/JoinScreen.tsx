@@ -102,7 +102,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   const hasCam = !!stream?.getVideoTracks().length;
   const hasMic = !!stream?.getAudioTracks().length;
   const needsPassword = !link.password;
-  const ready = !!stream && name.trim().length > 0;
+  const ready = !!stream && (watch || name.trim().length > 0);
 
   const join = () => {
     if (!stream || !ready) return;
@@ -171,10 +171,10 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
             )}
           </div>}
           <div className="join-fields">
-            <label>Name
+            <label>{watch ? 'Name (optional)' : 'Name'}
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder="How others see you" />
               {link.guest && !watch && <span className="faint small">You join as a guest: others see “{name.trim() || 'Guest'} (Guest)”.</span>}
-              {watch && <span className="faint small">👁 You join as a spectator: you see and hear the table, nobody sees or hears you.</span>}
+              {watch && <span className="faint small">Everyone can see your name in the spectator list. Leave this blank for a generated label. Your microphone and camera stay off.</span>}
             </label>
             {needsPassword && (
               <label>Room password

@@ -33,7 +33,7 @@ export interface GuestLink {
   /** 'guest', 'watch' or 'rec'. */
   id: string;
   key: string;
-  /** player: talks and is seen, named "Name (Guest)". watch: a spectator, watches and listens only. */
+  /** player: talks and is seen, named "Name (Guest)". watch: a spectator, watches and can use spectator chat. */
   role: 'player' | 'watch';
 }
 
@@ -81,6 +81,7 @@ export interface Game {
    * a session starts; a change during a session counts from the next one.
    */
   saveLog?: false;
+  logSpectators?: true;
   /**
    * "Show me private messages" (N9, left open in M3): the GM's chat also shows messages
    * between players, those sent while this is on. Every page is told. Absent: off.
@@ -228,7 +229,7 @@ export function admit(game: Game, removed: ReadonlySet<string>, hello: Hello): A
     }
     // The GM's page knows a recording page by its key, not by anything the page claims.
     if (g.id === REC) return { ok: true, name: 'Recording', role: 'watch', rec: true };
-    return { ok: true, name: g.role === 'watch' ? name || 'Spectator' : guestName(name.replace(/\s*\(Guest\)$/i, '')), role: g.role };
+    return { ok: true, name: g.role === 'watch' ? name || 'Spectator ' + hello.from.slice(-4) : guestName(name.replace(/\s*\(Guest\)$/i, '')), role: g.role };
   }
   const p = game.players.find((x) => x.id === hello.from && x.key === hello.key);
   if (!p) return { ok: false, reason: 'link' };

@@ -139,6 +139,7 @@ export function base64ToBlob(b64: string, type: string): Blob {
 }
 
 export interface ChatItem {
+  spectators?: 'only' | 'gm';
   /** Created locally on Start and End. Never forwarded as a message. */
   boundary?: 'start' | 'end';
   id: string;
@@ -256,7 +257,7 @@ export function validItem(v: unknown): v is ChatItem {
   const it = v as Record<string, unknown>;
   const str = (x: unknown, max: number) => typeof x === 'string' && x.length <= max;
   const opt = (x: unknown, max: number) => x === undefined || str(x, max);
-  if (it.boundary !== undefined) return false;
+  if (it.boundary !== undefined || it.spectators !== undefined) return false;
   if (!str(it.id, 120) || typeof it.at !== 'number' || !str(it.from, 120) || !str(it.name, 120)) return false;
   if (!opt(it.to, 120) || !opt(it.toName, 120) || !opt(it.text, MAX_TEXT + 200)) return false;
   if (it.error !== undefined && typeof it.error !== 'boolean') return false;
@@ -285,6 +286,7 @@ export type LogEvent =
   /** The GM showed (on) or closed (off) the board (N10). */
   | { type: 'board'; on: boolean }
   | { type: 'scene'; name: string }
+  | { type: 'spectators'; item: ChatItem }
   | { type: 'speech'; id: string; on: boolean }
   | { type: 'music-source'; source: 'device' | 'tab' }
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */

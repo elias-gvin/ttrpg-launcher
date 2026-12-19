@@ -74,7 +74,7 @@ describe('who is let in', () => {
   it('a spectator is let in as watch-only, whatever the page claims', () => {
     const { g, watch } = game();
     expect(admit(g, none, { from: 'g_x2', key: watch.key, name: '', guest: watch.id }))
-      .toEqual({ ok: true, name: 'Spectator', role: 'watch' });
+      .toEqual({ ok: true, name: 'Spectator g_x2', role: 'watch' });
   });
   it('not a guest after the GM made a new guest link', () => {
     const { g, guest } = game();

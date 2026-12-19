@@ -8,16 +8,16 @@ export type RecordLine = LogEvent & {
   actor: string;
   at: string;
   offsetMs: number;
-  audience: 'table' | 'direct' | 'gm';
+  audience: 'table' | 'direct' | 'gm' | 'spectators';
 };
 
 export function recordLine(period: number, actor: string, event: LogEvent, now = Date.now()): RecordLine {
-  const item = event.type === 'chat' ? event.item : undefined;
+  const item = event.type === 'chat' || event.type === 'spectators' ? event.item : undefined;
   const time = item && Math.abs(item.at) <= 8.64e15 ? item.at : now;
   return { ...event, schema: 1, period, actor: item?.from ?? actor,
     eventId: item ? 'chat:' + item.id : crypto.randomUUID(),
     at: new Date(time).toISOString(), offsetMs: time - period,
-    audience: item?.to ? 'direct' : item?.roll?.blind && !item.roll.revealed ? 'gm' : 'table' };
+    audience: item?.spectators ? 'spectators' : item?.to ? 'direct' : item?.roll?.blind && !item.roll.revealed ? 'gm' : 'table' };
 }
 
 export function validRecord(value: unknown): value is RecordLine {

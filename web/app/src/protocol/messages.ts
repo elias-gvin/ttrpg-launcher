@@ -59,6 +59,7 @@ export interface RosterEntry {
 }
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base {
+  logSpectators?: true;
   /** Optional v9 extension. Only request receipts from pages that advertise them. */
   chatReceipts?: true;
   t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
@@ -104,6 +105,10 @@ export interface TableChatMsg extends Base { t: 'tableChat'; period: number; ite
 export interface ChatAckMsg extends Base { t: 'chatAck'; period: number; receipt: number }
 import { validRecord, type RecordLine } from '../state/archive';
 export interface ArchiveMsg extends Base { t: 'archive'; line: RecordLine }
+export interface SpectatorMsg extends Base {
+  t: 'spectators'; period: number; text: string; includeGm: boolean; logged: boolean;
+  post?: { id: string; from: string; name: string; at: number };
+}
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
  * over the connection of the GM page that let them in. An older page ignores it as unknown.
@@ -193,7 +198,7 @@ export type CopyBody =
   | { op: 'ack' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type Msg = ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -218,6 +223,13 @@ export function parse(data: unknown): Parsed {
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'spectators': {
+      if (!positive(d.period) || typeof d.text !== 'string' || !d.text.trim() || d.text.length > MAX_TEXT ||
+          typeof d.includeGm !== 'boolean' || typeof d.logged !== 'boolean') return bad;
+      const p = d.post as SpectatorMsg['post'];
+      if (p !== undefined && (!p || !positive(p.at) || ![p.id, p.from, p.name].every(v => typeof v === 'string' && v.length <= 120))) return bad;
+      return { ok: true, msg: d as unknown as SpectatorMsg };
+    }
     case 'archive':
       if (!validRecord(d.line) || JSON.stringify(d.line).length > 32_000) return bad;
       return { ok: true, msg: d as unknown as ArchiveMsg };
@@ -289,6 +301,7 @@ export function parse(data: unknown): Parsed {
       if (d.big !== true) delete d.big;
       if (d.showPrivate !== true) delete d.showPrivate;
       if (d.noLog !== true) delete d.noLog;
+      if (d.logSpectators !== true) delete d.logSpectators;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
       if (d.recCall !== true) delete d.recCall;
       if (d.board !== true || d.screen) delete d.board;
