@@ -23,8 +23,8 @@ export interface LiveRecord {
   board?: boolean;
   /** When the holding tab last wrote this; absent in records from before 2026-12-19. */
   aliveAt?: number;
-  /** Music was playing from this input (its device id), so it can be started again by itself. */
-  music?: string;
+  /** Music was playing: from an input (started again by itself, the input is in prefs.musicId) or from a tab. */
+  music?: 'device' | 'tab';
   /** The GM was sharing the screen: a share cannot come back by itself, so the GM is told. */
   sharing?: boolean;
 }

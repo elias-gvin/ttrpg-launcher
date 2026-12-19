@@ -42,6 +42,12 @@ interface Props {
   saveLog?: boolean;
   /** GM only: the board was shown before a reload of this page (N10). */
   board?: boolean;
+  /**
+   * GM only: what was playing or shown when this page was last closed or reloaded. Music
+   * from an input starts again by itself; a screen share and music from a tab need the
+   * browser to ask again, so the GM is told and offered the button (2026-12-19).
+   */
+  stopped?: { music?: 'device' | 'tab'; sharing?: boolean };
   /** GM only: the name or picture was changed in the settings panel; it is saved with the game. */
   onProfile?: (name: string, avatar: string | undefined) => void;
 }
@@ -87,7 +93,7 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, board, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
@@ -547,6 +553,20 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // own person: only the others count, and the GM is big before anyone speaks.
   // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
   const gmMusic = useGmMusic(session, away, link.fake);
+  // Back after the page closed (2026-12-19): music from an input again by itself; a share or tab music, one line with the button.
+  const [lostShare, setLostShare] = useState(!!stopped?.sharing);
+  const [lostTabMusic, setLostTabMusic] = useState(stopped?.music === 'tab');
+  const musicTried = useRef(false);
+  useEffect(() => {
+    if (!session.isGm || musicTried.current || stopped?.music !== 'device' || room.status !== 'connected') return;
+    musicTried.current = true;
+    const deviceId = loadPrefs().musicId;
+    if (deviceId) void gmMusic.start({ kind: 'device', deviceId });
+    else setLostTabMusic(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.status]);
+  useEffect(() => { if (session.screenOn) setLostShare(false); }, [session.screenOn]);
+  useEffect(() => { if (session.musicOn) setLostTabMusic(false); }, [session.musicOn]);
   const bigId = useSpeaker(layout === 'speaker', peers.map((p) => p.id), voices.speaking, session.gmId);
 
   // The icon rail: beside the panels on a wide screen, in the bottom bar on a phone (N13).
@@ -594,8 +614,27 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
-      {connected && phase === 'in' && !session.gmPresent && <div className="banner">The GM is not connected right now. The call goes on; new people can join when the GM is back.</div>}
+      {connected && phase === 'in' && !session.gmPresent && (
+        // Says what goes on and what waits (the GM, 2026-12-19: what is happening must be obvious).
+        <div className="banner" data-gm-away>
+          <b>⏸ The GM is not connected right now.</b> You still see and hear each other. Paused until the GM is back: chat, dice, files, music and the shared screen. It all comes back by itself when the GM returns, no reload needed; new people can join then too.
+        </div>
+      )}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
+      {session.isGm && lostShare && !session.screenOn && (
+        <div className="banner" data-share-lost>
+          Your share stopped when the page closed.{' '}
+          <button className="quiet" data-act="share-again" onClick={() => { setLostShare(false); void session.startShare(); }}>Share again</button>{' '}
+          <button className="quiet" onClick={() => setLostShare(false)}>Dismiss</button>
+        </div>
+      )}
+      {session.isGm && lostTabMusic && !session.musicOn && (
+        <div className="banner" data-music-lost>
+          Your music stopped when the page closed.{' '}
+          <button className="quiet" data-act="music-again" onClick={(e) => { e.stopPropagation(); setLostTabMusic(false); setOpen('music'); }}>Choose the music again</button>{' '}
+          <button className="quiet" onClick={() => setLostTabMusic(false)}>Dismiss</button>
+        </div>
+      )}
       {session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
       {session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
       {gmMuted && !micOn && (

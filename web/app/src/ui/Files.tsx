@@ -63,6 +63,23 @@ export function unsavedOf(session: Session): UnsavedNotes {
  */
 const seenFiles = new WeakMap<Session, Set<string>>();
 
+/**
+ * What the panel showed, per session, so that closing it (switching to the chat and back,
+ * or the other size) does not close the open file (2026-12-19: switching from files to chat
+ * and back closed the open note), and so that while the GM's page is away the list and an
+ * open note can still be shown as last read. In memory only.
+ */
+interface Shown { person: string; opened: FileEntry | null; lists: Map<string, { files: FileEntry[]; more: number }>; texts: Map<string, string> }
+const shownOf = new WeakMap<Session, Shown>();
+function shownFiles(session: Session): Shown {
+  let s = shownOf.get(session);
+  if (!s) {
+    s = { person: GM_FILES, opened: null, lists: new Map(), texts: new Map() };
+    shownOf.set(session, s);
+  }
+  return s;
+}
+
 /** Opens the browser's file dialog for files of these extensions; [] when the person closes it. */
 function chooseFiles(exts: string[]): Promise<File[]> {
   return new Promise((resolve) => {
@@ -133,16 +150,17 @@ export function Files({ session, size, onSize, onClose }: {
   const wide = size === 'wide';
   const isGm = session.isGm;
   /** Whose files are shown: on the GM's page "gm" (Mine) or a player's ID; elsewhere always this page's own. */
-  const [person, setPerson] = useState(GM_FILES);
+  const memory = shownFiles(session);
+  const [person, setPerson] = useState(() => memory.person);
   const own = !isGm || person === GM_FILES;
   const who = isGm && person !== GM_FILES ? person : undefined;
   const ownerName = who ? session.filePeople().find((p) => p.id === who)?.name ?? 'This player' : '';
-  const [files, setFiles] = useState<FileEntry[] | null>(null);
+  const [files, setFiles] = useState<FileEntry[] | null>(() => memory.lists.get(memory.person)?.files ?? null);
   /** Files in the folder past the most a list carries (review of N11). */
-  const [more, setMore] = useState(0);
+  const [more, setMore] = useState(() => memory.lists.get(memory.person)?.more ?? 0);
   const [note, setNote] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [opened, setOpened] = useState<FileEntry | null>(null);
+  const [opened, setOpened] = useState<FileEntry | null>(() => memory.opened);
   const [naming, setNaming] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -171,6 +189,7 @@ export function Files({ session, size, onSize, onClose }: {
         setFiles(list);
         setMore(past);
         setNote(undefined);
+        memory.lists.set(who ?? GM_FILES, { files: list, more: past });
       }
     } catch (e) {
       if (n === asked.current) setNote(words(e));
@@ -178,10 +197,19 @@ export function Files({ session, size, onSize, onClose }: {
   }, [session, who, isGm]);
 
   // The list when the panel opens, when another person's list is chosen, and when the GM's page comes back.
+  const shownPerson = useRef(person);
   useEffect(() => {
-    setFiles(null);
+    // Not when the panel opens again: then the list and the open file are as they were.
+    if (shownPerson.current === person) return;
+    shownPerson.current = person;
+    setFiles(memory.lists.get(person)?.files ?? null);
+    setMore(memory.lists.get(person)?.more ?? 0);
     setOpened(null);
-  }, [person]);
+  }, [person, memory]);
+  useEffect(() => {
+    memory.person = person;
+    memory.opened = opened;
+  }, [memory, person, opened]);
   useEffect(() => {
     if (reachable) void refresh();
   }, [refresh, reachable]);
@@ -423,7 +451,7 @@ export function Files({ session, size, onSize, onClose }: {
           <button className="primary" data-act="file-create" disabled={busy}>Create</button>
         </form>
       )}
-      <div className="files-list" data-files-list={files?.length ?? 'loading'}>
+      <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
         {own && adding.length > 0 && (
           <>
             <div className="files-group">Being added</div>
@@ -446,6 +474,7 @@ export function Files({ session, size, onSize, onClose }: {
           </>
         )}
         {files === null && reachable && !note && <div className="empty-line chat-empty">Loading…</div>}
+        {files === null && !reachable && <div className="empty-line chat-empty" data-files-paused>Paused until the GM is back.<br />The list comes back by itself.</div>}
         {files?.length === 0 && (
           <div className="empty-line chat-empty">
             {own ? <>No files yet.<br />Make a note (a character sheet is a note too) or add a picture or a PDF.</> : 'No files in this list.'}
@@ -522,8 +551,8 @@ export function Files({ session, size, onSize, onClose }: {
       )}
       {!reachable && (
         <div className="files-alarm" role="alert" data-files-away>
-          <b>⚠ The GM is not reachable.</b>
-          <span>Your files are kept on the GM's computer, so they cannot be read or changed until the GM's page is back. A note you were writing stays on this page and is sent by itself.</span>
+          <b>⏸ Files are paused until the GM is back.</b>
+          <span>Your files are kept on the GM's computer, so until the GM's page is back they cannot be opened, added or changed{files ? '; the list shows them as last read' : ''}. A note you were writing stays on this page and is sent by itself. Everything comes back by itself, no reload needed.</span>
         </div>
       )}
       {note && <div className="chat-note files-note" data-files-note>{note}</div>}
@@ -557,19 +586,34 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
   const [big, setBig] = useState(false);
   const [n, reload] = useState(0);
   const unsaved = unsavedOf(session);
+  // Bump when the GM's page is back after the note was shown paused: read again, as on first opening.
+  const [again, readAgain] = useState(0);
+  /** The note could not be read because the GM's page is away: shown as last seen here, read only. */
+  const [paused, setPaused] = useState<string | null>(null);
+  const textKey = `${who ?? ''}/${entry.name}`;
+  const reachable = session.filesReachable;
+  useEffect(() => {
+    if (paused !== null && reachable) readAgain((x) => x + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reachable]);
 
   useEffect(() => {
     if (kind === 'music' || kind === 'board') return;
     let alive = true;
     let url: string | undefined;
     setProblem(undefined);
+    setPaused(null);
     // Read again ("Load theirs", ↻): nothing is shown until the new copy is here, so an editor never starts from the old text.
     setState(null);
     const own = !readOnly && kind === 'note';
     // Text kept from when this note was last closed unsaved: wait for a save of it under way, then take it over.
     void (own ? unsaved.settle() : Promise.resolve()).then(() => session.fileRead(entry.name, who)).then(async ({ blob, entry: e }) => {
       if (!alive) return;
-      if (kind === 'note') setState({ text: await blob.text(), at: e.at, ...(own && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
+      if (kind === 'note') {
+        const text = await blob.text();
+        shownFiles(session).texts.set(textKey, text);
+        setState({ text, at: e.at, ...(own && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
+      }
       else {
         // Shown only as a picture or a PDF of a type the app allows (never SVG, never HTML), from its own bytes.
         url = URL.createObjectURL(new Blob([blob], { type: typeOf(entry.name) }));
@@ -580,13 +624,18 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
       // The file went from the folder while text for it was kept here: the editor starts from that text and asks.
       const kept = own && n === 0 && codeOf(e) === 'missing' ? unsaved.take(entry.name) : undefined;
       if (kept) setState({ text: '', at: 0, kept: { ...kept, stuck: 'missing' } });
-      else setProblem(words(e, entry.name));
+      else if (kind === 'note' && codeOf(e) === 'away') {
+        // The GM's page is away (2026-12-19): the note stays in view as last seen here, read only, until it is back.
+        const last = (own ? unsaved.notes.get(entry.name)?.text : undefined) ?? shownFiles(session).texts.get(textKey);
+        if (last !== undefined) setPaused(last);
+        else setProblem(words(e, entry.name));
+      } else setProblem(words(e, entry.name));
     });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [session, entry.name, who, kind, n, readOnly, unsaved]);
+  }, [session, entry.name, who, kind, n, readOnly, unsaved, again]);
 
   const what = readOnly
     ? `shows what ${ownerName} last saved · ↻ reads it again`
@@ -610,6 +659,12 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
         {wide && back}
       </div>
       {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
+      {paused !== null && (
+        <>
+          <div className="chat-note files-note" data-file-paused>⏸ Paused until the GM is back: shown as you last saw it, read only. It opens for writing again by itself.</div>
+          <ReadNote text={paused} />
+        </>
+      )}
       {kind === 'music' && (
         <div className="files-music small" data-files-music>
           🎵 Playing music from the table needs the helper app, which comes later. Until then, play it in your own player: the file is in the game's folder, in files/{who ?? GM_FILES}/.
@@ -753,8 +808,10 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
     if (l.timer) clearTimeout(l.timer);
     l.timer = null;
     unsaved.failing(name, false);
+    // What the note says now, to show if the panel opens again while the GM's page is away.
+    shownFiles(session).texts.set(`/${name}`, l.text);
     if (l.text !== l.saved) unsaved.keep(name, { text: l.text, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.conflict ? { stuck: l.conflict } : {}), ...(l.failed ? { failed: true as const } : {}) });
-  }, [unsaved, name]);
+  }, [unsaved, name, session]);
 
   /** A save failed: red everywhere (the sign, the list, the 📁 icon) until one goes through. */
   const failed = useCallback((yes: boolean) => {

@@ -16,7 +16,7 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean; board?: boolean };
+type Live = { gameId: string; joined: JoinResult | null; startedAt?: number; history?: ChatItem[]; saveLog?: boolean; board?: boolean; music?: 'device' | 'tab'; sharing?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17), and since 2026-12-19
 // neither does closing it: the running session is remembered in the browser (gmLive.ts),
@@ -64,7 +64,8 @@ export function GmApp() {
     const saveLog = was.saveLog !== false;
     const history = saveLog ? chatFromLog(await s.readLog(was.gameId, logName(was.startedAt))) : [];
     // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
-    setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog, board: was.board === true });
+    // Music from an input starts again by itself; a share and music from a tab cannot, the GM is told (2026-12-19).
+    setLive({ gameId: was.gameId, joined: null, startedAt: was.startedAt, history, saveLog, board: was.board === true, music: was.music, sharing: was.sharing === true });
     setCurrentId(was.gameId);
     setView(view);
   };
@@ -151,17 +152,21 @@ export function GmApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 
-  // Whether the board is shown, so a reload of this page shows it again (N10).
-  const boardOn = useBoardOn(session);
+  // What is shown and played, so opening this page again can bring it back or say it stopped (N10, 2026-12-19).
+  const showing = useShowing(session);
 
   useEffect(() => {
     if (!live || !session || session.startedAt === null || !hold.current) return;
-    const record: LiveRecord = { gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn };
+    const record: LiveRecord = {
+      gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn,
+      ...(session.musicOn && session.musicSource ? { music: session.musicSource } : {}),
+      ...(session.screenOn ? { sharing: true } : {}),
+    };
     writeLive(record);
     // A sign of life now and then, so a session left long ago is not picked up again (gmLive.STALE_MS).
     const t = setInterval(() => { if (hold.current) writeLive(record); }, ALIVE_EVERY_MS);
     return () => clearInterval(t);
-  }, [live, session, view, boardOn]);
+  }, [live, session, view, showing]);
 
   // Game settings changed while the table is open: let the session re-check everyone.
   useEffect(() => {
@@ -290,6 +295,7 @@ export function GmApp() {
               history={live.history}
               saveLog={live.saveLog}
               board={live.board}
+              stopped={{ music: live.music, sharing: live.sharing }}
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={sessionOver}
             />
@@ -377,8 +383,8 @@ function Gate(p: {
   );
 }
 
-/** Whether the session shows the board; re-renders only when that changes. */
-function useBoardOn(session: Session | null): boolean {
+/** Board, screen and music as one short string; re-renders only when one of them changes. */
+function useShowing(session: Session | null): string {
   const subscribe = useCallback((fn: () => void) => session?.subscribe(fn) ?? (() => undefined), [session]);
-  return useSyncExternalStore(subscribe, () => !!session?.boardOn);
+  return useSyncExternalStore(subscribe, () => (session ? `${session.boardOn ? 'b' : ''}${session.screenOn ? 's' : ''}${session.musicOn ? session.musicSource ?? '' : ''}` : ''));
 }

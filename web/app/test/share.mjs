@@ -850,6 +850,25 @@ try {
     }
   });
 
+  await check('the GM page closes during a share: opened again, the GM is told the share stopped, and Share again shares (2026-12-19)', async () => {
+    await toggleShare();
+    await until('the share arrives', async () => (await share(bob))?.playing, 30000);
+    await gm.close();
+    gm = await open('gm (opened again)', `${BASE}#store=test&fake=1&auto=1`, false);
+    await view(gm);
+    await until('the GM at the table again by itself', async () => (await phase(gm)) === 'in', 60000);
+    await until('the GM is told the share stopped', () => has(gm, '[data-share-lost]'), 15000);
+    const said = (await text(gm, '[data-share-lost]')).trim();
+    if (!said.includes('Your share stopped when the page closed')) throw new Error('the line says: ' + said);
+    if (await has(ann, '[data-share-lost]')) throw new Error('a player sees the GM\'s line');
+    await until('Bob is in again', async () => (await phase(bob)) === 'in', 60000);
+    await click(gm, '[data-act=share-again]');
+    await until('the share arrives again', async () => (await share(bob))?.playing, 30000);
+    if (await has(gm, '[data-share-lost]')) throw new Error('the line stayed after sharing again');
+    await toggleShare();
+    await until('the share is gone', async () => !(await share(bob))?.playing, 15000);
+  });
+
   await check('ending the session during a share ends it cleanly', async () => {
     await toggleShare();
     await until('the share arrives', async () => (await share(bob))?.playing, 30000);
@@ -869,6 +888,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 23;
+const TOTAL = 24;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

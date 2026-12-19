@@ -89,7 +89,7 @@ export function Chat({ session, me, watch }: Props) {
     const draft = parseInput(text);
     if (draft.kind === 'empty') return;
     if (draft.kind === 'help') return setNote(draft.text);
-    if (!session.say(draft, to || undefined)) return setNote('Not sent: the GM is not connected right now.');
+    if (!session.say(draft, to || undefined)) return setNote((session.gmPresent ? 'Not sent: the GM\'s page is letting you in again, try in a moment.' : 'Not sent: the chat is paused until the GM is back.'));
     setNote(undefined);
     setText('');
     atEnd.current = true;
@@ -151,7 +151,7 @@ export function Chat({ session, me, watch }: Props) {
         if (file.size > MAX_FILE_BYTES) throw new Error(`“${name}” is ${sizeText(file.size)}; the limit is ${MAX_MB}.`);
         sent = session.sayFile(file, name, to || undefined);
       }
-      if (!sent) setNote('Not sent: the GM is not connected right now.');
+      if (!sent) setNote((session.gmPresent ? 'Not sent: the GM\'s page is letting you in again, try in a moment.' : 'Not sent: the chat is paused until the GM is back.'));
       else atEnd.current = true;
     } catch (e) {
       setNote((e as Error).message);
@@ -316,7 +316,9 @@ export function Chat({ session, me, watch }: Props) {
               value={text}
               maxLength={MAX_TEXT}
               disabled={!can}
-              placeholder={!can ? 'The chat works when the GM is connected' : toName && !rolling ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
+              // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
+              title={!can ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
+              placeholder={!can ? (session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"

@@ -503,6 +503,45 @@ try {
     if (!kept?.includes('while the GM was away')) throw new Error('not in the GM\'s folder: ' + kept);
     return 'phases ' + st.phases.join(' → ');
   });
+
+  await check('switching from files to the chat and back keeps the open note open (2026-12-19)', async () => {
+    await until('saved', async () => (await saveState(ann)) === 'saved', 30000);
+    await click(ann, '[data-act=chat-toggle]');
+    await until('the chat', () => has(ann, '[data-chat-input]'), 5000);
+    if (await has(ann, '[data-file-text]')) throw new Error('the files did not give way to the chat');
+    await click(ann, '[data-act=files-toggle]');
+    await until('the note again, without opening it', () => has(ann, '[data-file-text]'), 10000);
+    const t = await ann.evaluate(() => document.querySelector('[data-file-text]').value);
+    if (!t.includes('while the GM was away')) throw new Error('another text: ' + t);
+  });
+
+  await check('the GM away: the table says what is paused; the chat says why; the note stays in view read only and is for writing again when the GM is back', async () => {
+    await gm.close();
+    await until('the notice', () => has(ann, '[data-gm-away]'), 15000);
+    const notice = await text(ann, '[data-gm-away]');
+    for (const part of ['still see and hear each other', 'Paused until the GM is back', 'chat, dice, files, music and the shared screen', 'by itself']) if (!notice.includes(part)) throw new Error('the notice lacks "' + part + '": ' + notice);
+    await click(ann, '[data-act=chat-toggle]');
+    await until('the chat', () => has(ann, '[data-chat-input]'), 5000);
+    const ph = await attr(ann, '[data-chat-input]', 'placeholder');
+    if (!ph?.includes('Paused: GM is away')) throw new Error('placeholder: ' + ph);
+    if (!(await attr(ann, '[data-chat-input]', 'title'))?.includes('Paused until the GM is back')) throw new Error('no reason in the tooltip');
+    await click(ann, '[data-act=files-toggle]');
+    await until('the note shown paused', () => has(ann, '[data-file-paused]'), 10000);
+    const shownText = await text(ann, '[data-file-open]');
+    if (!shownText.includes('while the GM was away')) throw new Error('the paused note lacks its text: ' + shownText.slice(0, 200));
+    if (await has(ann, 'textarea[data-file-text]')) throw new Error('an editing box while the GM is away after reopening');
+    const listState = await attr(ann, '[data-files-list]', 'data-files-list');
+    if (listState === 'loading') throw new Error('the list says it is loading');
+    if (!(await text(ann, '[data-files-away]')).includes('paused until the GM is back')) throw new Error('the files sign: ' + (await text(ann, '[data-files-away]')));
+    gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
+    await view(gm);
+    await until('the GM at the table again by itself', async () => (await phase(gm)) === 'in', 60000);
+    await until('the note is for writing again', () => has(ann, 'textarea[data-file-text]'), 60000);
+    if (await has(ann, '[data-file-paused]')) throw new Error('still marked paused');
+    const t = await ann.evaluate(() => document.querySelector('[data-file-text]').value);
+    if (!t.includes('while the GM was away')) throw new Error('another text: ' + t);
+    return 'list: ' + listState;
+  });
 } catch (e) {
   console.log('STOPPED: ' + e.message);
 } finally {
@@ -510,6 +549,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 14;
+const TOTAL = 16;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

@@ -378,6 +378,17 @@ try {
     for (const p of [ann, bob]) await until('the music plays', async () => (await music(p)).playing, 30000);
   });
 
+  await check('the GM page closes while music plays from an input: opened again, the music plays again by itself (2026-12-19)', async () => {
+    await gm.close();
+    gm = await open('gm (opened again)', `${BASE}#store=test&fake=1&auto=1`, false, trackPcs);
+    await until('the GM at the table again by itself', async () => (await phase(gm)) === 'in', 60000);
+    const t0 = Date.now();
+    await until('the GM sends the input again', async () => (await musicState()) === 'device', 30000);
+    for (const p of [ann, bob]) await until('the music plays again', async () => (await music(p)).playing, 60000);
+    if (await has(gm, '[data-music-lost]')) throw new Error('the GM was told the music stopped although it came back');
+    return `playing for the players ${Date.now() - t0} ms after the GM was at the table`;
+  });
+
   await check('Stop: the bar goes away everywhere; the log has the music on and off', async () => {
     await click(gm, '[data-act=music-stop-bar]');
     await until('off', async () => (await musicState()) === 'off', 5000);
@@ -402,6 +413,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 11;
+const TOTAL = 12;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
