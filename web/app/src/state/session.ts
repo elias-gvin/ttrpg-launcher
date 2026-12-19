@@ -22,6 +22,7 @@ import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { Copies } from './copies';
+import { features } from '../config';
 import { Replicas } from './replicas';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
@@ -214,7 +215,7 @@ export class Session {
         });
       }
     }
-    if (opts.gm || regular) {
+    if (features.distributedRecording && (opts.gm || regular)) {
       const gm = opts.gm ? opts.id : opts.gmId!;
       this.capture = new Capture(JSON.stringify([opts.room, opts.id]), opts.id, gm, {
         period: () => this.phase === 'in' && !this.checking ? this.startedAt : null,
@@ -232,7 +233,7 @@ export class Session {
     }
     if (this.filesHost || this.personal) {
       const mobile = !!this.personal && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-      this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), mobile, {
+      if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), mobile, {
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
         peers: () => this.copyRecipients().filter(p => p.online).map(p => p.id),

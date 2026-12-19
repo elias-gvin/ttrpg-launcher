@@ -5,6 +5,15 @@ See the [current handoff](../codex-docs/README.md) for recent decisions and
 The [original requirements](../docs/PRD.md), [v1 scope](../docs/V1-SCOPE.md) and
 [development diary](../docs/DEV-PLAN.md) preserve earlier milestones.
 
+## Deployment configuration
+
+Edit [public/config.js](public/config.js) before building or the deployed `config.js` after building.
+Serve this small same-origin script with revalidation. It is public. Never put secrets in it.
+Reload between games to apply changes. See [flag scope](../codex-docs/technology.md#feature-flags).
+Disabling peer sync or distributed recording prevents new work and hides the controls.
+Re-enable on the same origin to recover retained data. Finish and export clips before disabling.
+Manual file copies and OBS work independently. New experiments default off.
+
 ## Run it
 
 See [dependency installation and verification](DEPENDENCIES.md) for the clean install defaults.

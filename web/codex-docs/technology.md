@@ -39,9 +39,9 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 
 ## Feature flags
 
-**GM request E06.** Gate SFU, limited board editing and other risky functionality separately. The following is the proposed rollout policy for TTRPG.Ninja. These names are design references. There is no new configuration to set in `e015665`.
+**GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. Existing sync and device capture honor these flags. Each new feature must enforce its own gate when implemented.
 
-| Proposed flag | Initial availability | Risk and boundary when disabled |
+| Deployment flag | Initial availability | Risk and boundary when disabled |
 | --- | --- | --- |
 | `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
 | `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
@@ -50,7 +50,7 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 | `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Save data. |
 | `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. Existing Best / Same as the call behavior remains until explicitly migrated. |
 
-**Codex proposal.** Centralize availability in one deployment configuration without a flag service. Keep configuration free of secrets. Decide build-time versus runtime loading during implementation. Preserve the behavior of deployed features when the new configuration is absent. New risky capabilities start unavailable. This avoids silently removing working backup or recording paths.
+**Deployment policy.** Keep configuration free of secrets. Reload between games, after saving and exporting work. Preserve the behavior of deployed features when the new configuration is absent. New risky capabilities start unavailable. This avoids silently removing working backup or recording paths.
 
 1. **Availability** controls entry points, loading, background work and protocol handlers. Hide unavailable controls, avoid starting workers, timers, storage writes and network requests for that feature, and load optional code on demand where practical.
 2. **Policy and consent** still apply when available. The GM may allow annotations or select a route. Each participant retains their local limits, replica choices and recording consent. A URL parameter or a peer message cannot enable a disabled feature or grant privileges.
