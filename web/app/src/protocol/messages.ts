@@ -160,10 +160,16 @@ export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n
 export interface PicGetMsg extends Base { t: 'pget'; key: string }
 /** The answer to "pget": one piece of the large picture (a data URL cut into pieces). */
 export interface PicPartMsg extends Base { t: 'ppart'; key: string; i: number; n: number; data: string }
+/**
+ * To one person's page (2026-12-19): "I draw your camera big" (on) or "small again" (off),
+ * so that page keeps its full picture size in the copy for this page only. An older page
+ * drops it, and its camera comes as before.
+ */
+export interface BigMsg extends Base { t: 'big'; on: boolean }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -336,6 +342,9 @@ export function parse(data: unknown): Parsed {
       if (!good) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'fpart', id: d.id as string, i, n, data: d.data as string } as FilePartMsg };
     }
+    case 'big':
+      if (typeof d.on !== 'boolean') return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'big', on: d.on } as BigMsg };
     case 'pget':
       if (!validKey(d.key)) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'pget', key: d.key } as PicGetMsg };

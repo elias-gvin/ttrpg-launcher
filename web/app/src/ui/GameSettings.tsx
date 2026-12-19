@@ -14,7 +14,7 @@ import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
-import { QUALITIES, type Quality } from '../rtc/quality';
+import { BIG_TILE_PX, bigTileFull, QUALITIES, type Quality } from '../rtc/quality';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
 import { BASES } from './colors';
@@ -892,6 +892,24 @@ const QUALITY_WHAT: Record<Quality, string> = {
   high: 'High: sharp cameras; needs a good upload at every seat.',
 };
 
+/** The most people at the table with which Auto still sends a big tile at full size (from the rule itself, never typed). */
+const autoFullUpTo = () => {
+  let n = 1;
+  while (n < 50 && bigTileFull('auto', n)) n++;
+  return n; // n - 1 viewers + the sender
+};
+
+/**
+ * What a camera shown big gets with each choice (GM, 2026-12-18: "I still get low qual image
+ * in the big screen"; measured 2026-12-19, DEV-PLAN). Said plainly, so nobody has to guess.
+ */
+function bigWhat(q: Quality): string {
+  const big = `A camera shown big (Speaker big, the only other person, or any tile wider than ${BIG_TILE_PX} px)`;
+  if (q === 'high') return `${big} comes at full size, 1280×720, at no extra upload.`;
+  if (q === 'auto') return `${big} comes at full size, 1280×720, while the table has up to ${autoFullUpTo()} people; with more it is as sharp as a small tile.`;
+  return `${big} is no sharper than a small tile: too little for 1280×720 to stay smooth. Choose High, or Auto with up to ${autoFullUpTo()} people, for that.`;
+}
+
 /**
  * Room video quality (N1): how much each camera sends to each viewer. Only the GM sets
  * it (decided 2026-12-16 and 12-17); every page applies it to what it sends. Its own
@@ -912,6 +930,7 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: (g: Game) => P
         </div>
       </div>
       <div className="faint small">{QUALITY_WHAT[q]} The shared screen always stays sharper than a camera.</div>
+      <div className="faint small" data-quality-big>{bigWhat(q)}</div>
     </section>
   );
 }

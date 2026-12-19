@@ -1306,6 +1306,11 @@ export class Session {
     return this.pictures.of(peerId, this.room.peers.get(peerId)?.pic);
   }
 
+  /** A tile of this person's camera is drawn big, or no longer: their page is told (rtc/room.ts). */
+  drawnBig(peerId: string, big: boolean): void {
+    this.room.drawnBig(peerId, big);
+  }
+
   /** A tile of this person is drawn bigger than the small picture: fetch the large one (once). */
   wantBigPicture(peerId: string): void {
     this.pictures.want(peerId, this.room.peers.get(peerId)?.pic);

@@ -644,6 +644,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
               avatar={p.avatar}
               avatarLarge={session.bigPictureOf(p.id)}
               onWantLarge={() => session.wantBigPicture(p.id)}
+              featured={(layout === 'speaker' && p.id === bigId) || (peers.length === 1 && !share && !session.boardOn)}
+              onBig={(big) => session.drawnBig(p.id, big)}
               stream={p.stream}
               mic={p.mic}
               away={p.away}

@@ -194,6 +194,8 @@ describe('on the wire', () => {
     expect(badKey.ok && badKey.msg.t === 'media' && badKey.msg.pic).toBeUndefined();
 
     expect(parse(make<PicGetMsg>('a', { t: 'pget', key: 'abc' })).ok).toBe(true);
+    expect(parse({ app: 'table', v: 7, from: 'a', t: 'big', on: true })).toEqual({ ok: true, msg: { app: 'table', v: 7, from: 'a', t: 'big', on: true } });
+    expect(parse({ app: 'table', v: 7, from: 'a', t: 'big', on: 'yes' }).ok).toBe(false);
     expect(parse({ ...make<PicGetMsg>('a', { t: 'pget', key: 'abc' }), extra: 1 })).toEqual({ ok: true, msg: make<PicGetMsg>('a', { t: 'pget', key: 'abc' }) });
     expect(parse(make<PicGetMsg>('a', { t: 'pget', key: '../x' })).ok).toBe(false);
     expect(parse(make<PicPartMsg>('a', { t: 'ppart', key: 'abc', i: 0, n: 2, data: 'xx' })).ok).toBe(true);

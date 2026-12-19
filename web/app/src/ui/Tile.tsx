@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers } from '../rtc/media';
+import { drawnBig } from '../rtc/quality';
 import { wantsLarge } from './avatar';
 
 /** A steady colour per name, so a person keeps theirs between sessions. */
@@ -52,6 +53,13 @@ export interface TileProps {
   avatarLarge?: string;
   /** The picture is drawn bigger than the small one: fetch the large one. Called again while it is not here. */
   onWantLarge?: () => void;
+  /**
+   * The camera is shown big (at least BIG_TILE_PX wide, or `featured`) or not, on every change:
+   * the person's page then keeps its full picture size for this page (2026-12-19).
+   */
+  onBig?: (big: boolean) => void;
+  /** The person shown big whatever the width: "Speaker big" (also beside a shared screen), or the only other person. */
+  featured?: boolean;
 }
 
 export function Tile(p: TileProps) {
@@ -95,6 +103,25 @@ export function Tile(p: TileProps) {
     return () => { live = false; };
   }, [want, p.avatarLarge, ready]);
   const large = want && !!p.avatarLarge && ready === p.avatarLarge;
+
+  // How wide the camera is drawn: big tiles get the camera's full picture size.
+  const onBig = useRef(p.onBig);
+  onBig.current = p.onBig;
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !p.onBig) return;
+    const check = () => setWide(drawnBig(el.getBoundingClientRect().width));
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [!!p.onBig]);
+  const bigVideo = (wide || !!p.featured) && showVideo;
+  useEffect(() => {
+    onBig.current?.(bigVideo);
+  }, [bigVideo]);
+  useEffect(() => () => onBig.current?.(false), []);
   const picture = large ? p.avatarLarge : p.avatar;
 
   useEffect(() => {

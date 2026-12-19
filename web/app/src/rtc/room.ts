@@ -7,9 +7,9 @@
 
 import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
-import { make, parse, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
+import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
-import { capFor, type Quality } from './quality';
+import { capFor, shouldTell, type Quality } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -102,6 +102,12 @@ export class Room {
   private quality: Quality = 'auto';
   /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
   private recorders: ReadonlySet<string> = new Set();
+  /** Sender side (2026-12-19): people whose page draws this page's camera big. */
+  private bigFor = new Set<string>();
+  /** Viewer side: how this page draws each person's camera, and since when (see drawnBig). */
+  private drawn = new Map<string, { big: boolean; since: number }>();
+  /** Viewer side: what each person's page was last told, on which connection. */
+  private told = new Map<string, { big: boolean; uuid: string; at: number }>();
 
   constructor(private readonly opts: RoomOptions) {}
 
@@ -174,11 +180,44 @@ export class Room {
       const uuid = this.peers.get(id)?.uuid;
       if (uuid) recUuids.add(uuid);
     }
+    const bigUuids = new Set<string>();
+    for (const id of this.bigFor) {
+      const uuid = this.peers.get(id)?.uuid;
+      if (uuid) bigUuids.add(uuid);
+    }
     try {
-      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids);
-      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids);
+      if (this.sdk && !this.opts.watch) capSenders(this.sdk, 'camera', this.quality, recUuids, bigUuids);
+      if (this.screenSdk) capSenders(this.screenSdk, 'screen', this.quality, recUuids, new Set());
     } catch {
       // The SDK's insides changed shape: the call goes on uncapped rather than stopping the pings.
+    }
+  }
+
+  /**
+   * This page draws a person's camera big (a tile at least BIG_TILE_PX wide) or not. Their
+   * page is told once it has stayed so for BIG_HOLD_MS (see tellBig), and keeps its full
+   * picture size for this page only.
+   */
+  drawnBig(id: string, big: boolean): void {
+    const d = this.drawn.get(id);
+    if (d?.big === big) return;
+    this.drawn.set(id, { big, since: Date.now() });
+  }
+
+  /** Every tick: tell the people whose tile changed for long enough, and again now and then. */
+  private tellBig(): void {
+    const now = Date.now();
+    for (const p of this.peers.values()) {
+      if (!p.uuid) continue;
+      const d = this.drawn.get(p.id) ?? { big: false, since: 0 };
+      const t = this.told.get(p.id);
+      // A new connection (they reloaded) has heard nothing yet.
+      const heard = t && t.uuid === p.uuid ? t.big : false;
+      // "big" is said again every half minute, in case a page missed it.
+      const again = heard && d.big && now - (t?.at ?? 0) > 30_000;
+      if (!shouldTell(heard, d.big, d.since, now) && !again) continue;
+      this.send(make<BigMsg>(this.opts.id, { t: 'big', on: d.big }), p.uuid);
+      this.told.set(p.id, { big: d.big, uuid: p.uuid, at: now });
     }
   }
 
@@ -414,6 +453,7 @@ export class Room {
       }
     }
     if (changed) this.onChange();
+    this.tellBig();
     this.applyCaps();
     this.onTick();
   }
@@ -431,6 +471,8 @@ export class Room {
     const p = this.peers.get(id);
     if (!p) return;
     this.peers.delete(id);
+    this.bigFor.delete(id);
+    this.told.delete(id);
     try {
       this.sdk?.stopViewing(id);
     } catch {
@@ -459,6 +501,8 @@ export class Room {
       }
       known.stream = new MediaStream();
       known.uuid = uuid;
+      // Their new page has not said how it draws this page's camera.
+      this.bigFor.delete(id);
     } else {
       this.peer(id).uuid = uuid ?? null;
     }
@@ -571,6 +615,11 @@ export class Room {
         p.mic = msg.mic;
         p.cam = msg.cam;
         p.name = msg.name;
+      } else if (msg.t === 'big') {
+        const had = this.bigFor.has(p.id);
+        if (msg.on) this.bigFor.add(p.id);
+        else this.bigFor.delete(p.id);
+        if (had !== msg.on) this.applyCaps();
       } else if (msg.t !== 'ping') {
         this.onMessage(msg, d.uuid);
       }
@@ -659,7 +708,7 @@ function stereoMusicViews(sdk: SDK): void {
 interface Publisher { pc?: RTCPeerConnection }
 
 /** Put the cap on every video sender of one SDK object; only where it differs, so it is cheap to repeat. */
-function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>): void {
+function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUuids: ReadonlySet<string>, bigUuids: ReadonlySet<string>): void {
   const out: { uuid: string; pc: RTCPeerConnection }[] = [];
   for (const [uuid, conn] of sdk.connections ?? []) {
     const pc = (conn.publisher as Publisher | undefined)?.pc;
@@ -668,17 +717,21 @@ function capSenders(sdk: SDK, kind: 'camera' | 'screen', quality: Quality, recUu
   // Recording pages are not counted: their copy is extra and fixed (N2).
   const viewers = out.filter((c) => !recUuids.has(c.uuid)).length;
   for (const { uuid, pc } of out) {
-    const cap = capFor(kind, quality, viewers, recUuids.has(uuid));
+    const cap = capFor(kind, quality, viewers, recUuids.has(uuid), bigUuids.has(uuid));
+    // For a camera only: the screen's sharpness comes from its content hint ("detail").
+    const pref: RTCDegradationPreference | undefined = kind === 'camera' ? (cap.keepSize ? 'maintain-resolution' : 'balanced') : undefined;
     for (const sender of pc.getSenders()) {
       if (sender.track?.kind !== 'video') continue;
-      const params = sender.getParameters();
+      const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: RTCDegradationPreference };
       const enc = params.encodings?.[0];
       // No encodings yet: the connection is still being set up; the next tick gets it.
       if (!enc) continue;
       const bps = cap.kbps * 1000;
-      if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps) continue;
+      const prefOk = !pref || (params.degradationPreference ?? 'balanced') === pref;
+      if (enc.maxBitrate === bps && enc.maxFramerate === cap.fps && prefOk) continue;
       enc.maxBitrate = bps;
       enc.maxFramerate = cap.fps;
+      if (!prefOk) params.degradationPreference = pref;
       // Fails while the SDK changes the same sender; the next tick tries again.
       void sender.setParameters(params).catch(() => undefined);
     }

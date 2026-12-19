@@ -21,6 +21,13 @@ export interface Cap {
    * value of its own, and the cap would be set again and again.
    */
   fps: number;
+  /**
+   * Keep the camera's full picture size (1280×720) for this viewer, who draws the tile big:
+   * the browser then gives up frames rather than size when the bitrate runs short
+   * (degradationPreference "maintain-resolution"). Absent: the browser's own balance, which
+   * at these caps sends 480×270 to 960×540 (measured 2026-12-19, DEV-PLAN).
+   */
+  keepSize?: true;
 }
 
 /** Cameras and screens rarely send more; a cap here costs nothing and keeps the check exact. */
@@ -53,8 +60,34 @@ export function screenCap(q: Quality): Cap {
 /** A recording page gets this for every source, whatever the room quality (decided 2026-12-17). */
 export const RECORDING_CAP: Cap = { kbps: 2500, fps: FPS };
 
-/** What one connection gets. */
-export function capFor(kind: 'camera' | 'screen', q: Quality, viewers: number, recorder: boolean): Cap {
-  if (recorder) return RECORDING_CAP;
-  return kind === 'camera' ? cameraCap(q, viewers) : screenCap(q);
+/**
+ * Below this cap a camera is not kept at full size even for a big tile: too few bits for
+ * 1280×720 at a smooth frame rate (measured 2026-12-19: at 500 kbps about 13 frames a
+ * second, at 800 about 22, at 1000 30). So: High always, Auto up to 3 viewers (a table of
+ * up to 4 people), Balanced and Low never, a recording page always.
+ */
+export const KEEP_SIZE_FROM_KBPS = 800;
+
+/** Does this quality, with this many viewers, give a big tile the camera's full size? For the words in Game settings. */
+export const bigTileFull = (q: Quality, viewers: number) => !!capFor('camera', q, viewers, false, true).keepSize;
+
+/** What one connection gets. `big`: that viewer draws this camera big (see drawnBig). */
+export function capFor(kind: 'camera' | 'screen', q: Quality, viewers: number, recorder: boolean, big = false): Cap {
+  const cap = recorder ? RECORDING_CAP : kind === 'camera' ? cameraCap(q, viewers) : screenCap(q);
+  // The screen keeps its size anyway ("detail"); only a camera needs telling.
+  return kind === 'camera' && big && cap.kbps >= KEEP_SIZE_FROM_KBPS ? { ...cap, keepSize: true } : cap;
+}
+
+/** A tile drawn at least this wide (CSS pixels) asks for the full camera picture. */
+export const BIG_TILE_PX = 640;
+export const drawnBig = (widthCss: number) => widthCss >= BIG_TILE_PX;
+/**
+ * A viewer tells a sender "big" or "small" only once its tile has stayed so this long, so a
+ * tile that grows and shrinks (a layout animation, a window being resized) does not flap.
+ */
+export const BIG_HOLD_MS = 3000;
+
+/** Should a viewer tell the sender now? `told`: what the sender last heard; `want`/`since`: what the tile has been, since when. */
+export function shouldTell(told: boolean, want: boolean, since: number, now: number): boolean {
+  return told !== want && now - since >= BIG_HOLD_MS;
 }

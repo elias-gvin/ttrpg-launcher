@@ -1003,7 +1003,7 @@ The GM, 2026-12-18 08:45: "when mod - where players show full pictures: I see lo
 
 How it works today (read in the code before changing it):
 - The chosen picture (shown when the camera is off) is cropped to the middle square and saved as one 256 px JPEG data URL of at most 60,000 characters (ui/avatar.ts). It is kept as text: in the game file for the GM (`gmAvatar`), in this browser for a player (prefs, or the tab for a guest link). It travels inside every "media" message (sent on every microphone or camera change and to every new connection), peer to peer, to every page. "Big pictures" shows that 256 px square at 78 % of the tile height, so on a 1280×720 tile it is stretched about 2.2 times: soft.
-- The live camera: the camera is opened at 1280×720 (rtc/media.ts) and each page sends one copy per viewer (a mesh); rtc/quality.ts caps each copy (Low 250 kbps, Balanced 500, High 1000, Auto 2500 shared by the viewers, 250 to 800 each). The VDO.Ninja SDK 1.6.2 sets no picture size and no scale of its own (it only applies `scaleResolutionDownBy` when asked, vdoninja-sdk.js around line 4823). The measuring of 2026-12-19 found that the 720p camera arrives at about 480×270 to 640×360. The browser's encoder picks the picture size from the bitrate it may use: WebRTC keeps 1280×720 only from about 1.5 Mbps up, 960×540 from about 0.8, 640×360 from about 0.5 (its default resolution-for-bitrate table), so every cap we set today rules 720p out.
+- The live camera: the camera is opened at 1280×720 (rtc/media.ts) and each page sends one copy per viewer (a mesh); rtc/quality.ts caps each copy (Low 250 kbps, Balanced 500, High 1000, Auto 2500 shared by the viewers, 250 to 800 each). The VDO.Ninja SDK 1.6.2 sets no picture size and no scale of its own (it only applies `scaleResolutionDownBy` when asked, vdoninja-sdk.js around line 4823). The measuring of 2026-12-19 found that the 720p camera arrives at about 480×270 to 640×360. Why, measured below in Part B: the browser's encoder chooses the picture size itself, by its default balance (degradationPreference "balanced"): when bits run short it makes the picture smaller rather than dropping frames, and at our caps they always run short for 1280×720.
 
 Part A, the chosen picture:
 - At the moment a picture is chosen two versions are made from the same middle square: the small one as today (256 px, everything that uses it is unchanged: small tiles, chat, lists, the join screen) and a large one (up to 1280 px on a side, never enlarged; none when the source is not larger than the small one), JPEG, quality lowered until it is at most 400,000 characters (about 300 kB, far under the 3.2 MB that a file may be in the data channel).
@@ -1021,7 +1021,41 @@ Claude's choices, open to change:
 - Once a tile has taken the large picture it keeps it, also when it gets smaller again (it is already here; switching back would only flicker).
 - Any page may ask any other for its large picture, as every page already gets the small one; each page sends the same picture to the same page at most once in 20 s.
 
-Part B, the live camera in a big tile: to be measured first; the numbers and the choice follow below.
+Part B, the live camera in a big tile (as built, rtc/quality.ts, rtc/room.ts, ui/Tile.tsx; new message "big"):
+
+What was tried first, on one sender with the app's caps left in place (2 players, 12 s after each change; throwaway scripts test/_bigexp.mjs and test/_bigtile.mjs, not kept in git). Raising the bitrate alone does NOT bring the size back: at 1500 and 2500 kbps the picture stayed at 960×540 (a clean test picture) or 640×360 (a very noisy one). `scaleResolutionDownBy: 1` changed nothing either. What works is telling the browser to keep the size and give up frames instead (degradationPreference "maintain-resolution"): at the same 1000 kbps, 1280×720 at 30 frames a second for the clean picture, 1280×720 at 10 for the very noisy one.
+
+So, built:
+- Each page measures how big it draws each other person's camera. A camera counts as shown big when its tile is at least 640 px wide, or when it is the person shown big anyway ("Speaker big", also beside a shared screen or the board), or the only other person at the table (without a share or the board).
+- That page tells that person's page "big", or later "small", once the tile has stayed so for 3 s (no flapping while a window is resized or a layout moves), and says "big" again every 30 s in case it was missed. It is said peer to peer, to that one page.
+- The sending page keeps the full picture size in the copy for that viewer only, where rtc/quality.ts sets the cap (capFor): with "maintain-resolution" instead of the browser's balance. The bitrate of that copy stays what the quality gives: a big tile costs no extra upload, it trades smoothness for size within the same bits. Small tiles are not touched.
+- Which settings allow it, from the frame rates measured (below): High always; Auto while each camera has at most 3 viewers (a table of up to 4 people), because Auto then gives 800 kbps per viewer; Balanced (500 kbps) and Low (250) never: at 500 kbps 1280×720 came at only 11 to 13 frames a second, which looks choppier than the smaller smooth picture. A recording page (2500 kbps) always.
+- The Call quality card says so in a second line under the choice, made from the rule itself: High "A camera shown big (Speaker big, the only other person, or any tile wider than 640 px) comes at full size, 1280×720, at no extra upload."; Auto the same "while the table has up to 4 people; with more it is as sharp as a small tile."; Balanced and Low "is no sharper than a small tile: too little for 1280×720 to stay smooth. Choose High, or Auto with up to 4 people, for that."
+
+Measured before and after (test/_bigtile.mjs: Bob shows "Speaker big" with the GM big; Ann keeps the grid; all in one 1280×760 window each; 15 s after each change, then 8 s of getStats; received width×height@frames a second, kbps). Camera: a 1280×720 test picture with mild sensor noise, like an ordinary webcam. "2 players" is 3 people (2 viewers per camera), "6 players" is 7 people.
+
+| Quality, players | Big tile (Bob gets GM, 957 / 1022 px wide), before | after | Small tile (Bob gets Ann, 241 / 176 px), before | after |
+|---|---|---|---|---|
+| Low, 2 | 480×270@15, 253 | 480×270@15, 252 | 480×270@15, 253 | 480×270@15, 252 |
+| Balanced, 2 | 480×270@30, 501 | 480×270@30, 503 | 480×270@30, 502 | 480×270@30, 503 |
+| High, 2 | 960×540@30, 978 | **1280×720@30**, 1002 | 960×540@30, 977 | 960×540@30, 974 |
+| Auto, 2 | 960×540@30, 805 | **1280×720@21**, 796 | 960×540@30, 805 | 960×540@30, 805 |
+| Low, 6 | 480×270@15, 252 | 480×270@15, 254 | 480×270@15, 252 | 480×270@15, 254 |
+| Balanced, 6 | 480×270@30, 501 | 480×270@30, 500 | 480×270@30, 501 | 480×270@30, 501 |
+| High, 6 | 960×540@25, 926 | **1280×720@20**, 961 | 960×540@22, 912 | 960×540@22, 928 |
+| Auto, 6 | 640×360@30, 418 | 640×360@30, 420 | 640×360@30, 418 | 640×360@30, 420 |
+
+Ann's grid tiles (434 px at 2 players, 286 px at 6) got the same as Bob's small tile in every row, before and after. With 6 players all seven pages run on one computer, so every copy loses frames to its processor (20 to 26 frames a second at High, small tiles too); on separate computers that limit is each person's own.
+
+The same with other test pictures, after the change, 2 players: a clean picture (flat colours, moving bars) got 1280×720@30 at High and @19 at Auto in the big tile; with Balanced still allowed it got 1280×720@12 (this is why Balanced is not). A very noisy picture (heavy noise in every pixel, the worst case for an encoder) got 1280×720 at only 9 frames a second at High and 7 at Auto, against 480×270@30 before; a real webcam in a dark room is somewhere between.
+
+Also checked: the lone other person's tile (563 px wide at 1280×760, 848 at 1920×1080) and the big tile beside a shared screen (599 / 919 px) both get the full size; quick resizes back and forth every 0.7 s did not make the sender switch. test/call.mjs 7 of 7, test/gm.mjs 26 of 26, test/pictures.mjs 6 of 6, unit tests 302.
+
+Claude's choices, open to change:
+- The bitrate of a big copy is not raised, so upload stays what each quality promised. The other way (more bits for the person shown big) would make Balanced and the noisy cases smoother, but in Speaker big every viewer draws the same person big, so that person would upload several times more.
+- The line between "smooth" and "sharp" is 800 kbps (KEEP_SIZE_FROM_KBPS). Balanced could get 1280×720 too, at about 12 frames a second, by lowering it to 500.
+- A camera on a very noisy picture (dark room) at High comes sharp but at under 10 frames a second in a big tile. If that shows up in real games, the fix is the line above or more bits for the big copy.
+- "Big" is 640 CSS px or more, or the person shown big; the screen's pixel ratio is not counted here (unlike the pictures in Part A), so a sharp laptop screen does not by itself turn every tile into a big one, which would lower their frame rate.
 
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 

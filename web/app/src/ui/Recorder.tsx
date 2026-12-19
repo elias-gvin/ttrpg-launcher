@@ -152,6 +152,7 @@ function RecorderTable(p: {
       avatar={x.avatar}
       avatarLarge={session.bigPictureOf(x.id)}
       onWantLarge={() => session.wantBigPicture(x.id)}
+      onBig={(big) => session.drawnBig(x.id, big)}
       stream={x.stream}
       mic={x.mic}
       cam={x.cam}
