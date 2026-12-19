@@ -49,7 +49,7 @@ Room.prototype.join = async function () {
     send({ t: 'roster', startedAt, gmName: 'GM', music: true, screen: mode === 'screen', board: mode === 'board',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }, { id: 'ann', role: 'player', name: 'Ann' }] });
     if (mode === 'board') {
-      send({ t: 'board', id: 'map', i: 0, n: 1, data: JSON.stringify({ k: 'els', full: true, bg: '#fff3bf',
+      send({ t: 'board', id: 'map', i: 0, n: 1, data: JSON.stringify({ k: 'els', full: true, bg: '#fff3bf', grid: { gridModeEnabled: true, gridSize: 24, gridStep: 4 },
         els: [{ type: 'diamond', id: 'map', x: 100, y: 80, width: 400, height: 240, version: 1,
           strokeColor: '#343a40', backgroundColor: '#f08c00', fillStyle: 'solid' }] }) });
       send({ t: 'bview', x: 300, y: 200, w: 600, h: 400 });

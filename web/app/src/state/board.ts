@@ -77,8 +77,18 @@ export interface BoardView { x: number; y: number; w: number; h: number }
  * IDs of elements that are gone from the GM's scene altogether (a scene loaded from a
  * file replaces everything), and the background colour. "file": one picture.
  */
+export interface BoardGrid { gridModeEnabled: boolean; gridSize: number; gridStep: number }
+
+export function boardGrid(value: unknown): BoardGrid | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { gridModeEnabled, gridSize, gridStep } = value as BoardGrid;
+  const valid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 100;
+  if (typeof gridModeEnabled === 'boolean' && valid(gridSize) && valid(gridStep))
+    return { gridModeEnabled, gridSize, gridStep };
+}
+
 export type BoardPayload =
-  | { k: 'els'; els: BoardEl[]; full?: true; gone?: string[]; bg?: string }
+  | { k: 'els'; els: BoardEl[]; full?: true; gone?: string[]; bg?: string; grid?: BoardGrid }
   | { k: 'file'; file: BoardFile };
 
 /** One piece of a payload, as it goes into a "board" message. */
@@ -144,6 +154,7 @@ export function parsePayload(text: string): BoardPayload | null {
     els: d.els.filter(validEl),
     ...(d.full === true ? { full: true as const } : {}),
     ...(gone.length ? { gone } : {}),
+    grid: boardGrid(d.grid),
     ...(validBg(d.bg) ? { bg: d.bg } : {}),
   };
 }
@@ -311,6 +322,7 @@ export class BoardHost {
   els: BoardEl[] = [];
   files = new Map<string, BoardFile>();
   bg: string | undefined;
+  grid?: BoardGrid;
   view: BoardView | null = null;
   /** The board, or one change of it, was too large to send: the GM's board says so. */
   tooLarge = false;
@@ -320,6 +332,7 @@ export class BoardHost {
   private readonly big = { change: false, board: false };
   /** Element versions as last sent to everyone. */
   private readonly sent = new Map<string, number>();
+  private sentGrid?: BoardGrid;
   private sentBg: string | undefined;
   private sentView: BoardView | null = null;
   /** Pages that asked for the board, by stream ID: their connection and the pictures they have. */
@@ -344,7 +357,8 @@ export class BoardHost {
    * do not take (web embeds) and a background they do not take are not sent; the GM's
    * board says so (Board.tsx).
    */
-  setScene(els: readonly BoardEl[], files: Record<string, BoardFile>, bg?: string): void {
+  setScene(els: readonly BoardEl[], files: Record<string, BoardFile>, bg?: string, grid?: BoardGrid): void {
+    this.grid = boardGrid(grid);
     this.els = els.filter(validEl);
     for (const f of Object.values(files)) if (!this.files.has(f.id)) this.files.set(f.id, f);
     if (bg === undefined || validBg(bg)) this.bg = bg;
@@ -372,7 +386,7 @@ export class BoardHost {
     const sub = { uuid, files: new Set<string>() };
     this.subs.set(id, sub);
     const live = this.els.filter((e) => !e.isDeleted);
-    const payload: BoardPayload = { k: 'els', els: live, full: true, ...(this.bg ? { bg: this.bg } : {}) };
+    const payload: BoardPayload = { k: 'els', els: live, full: true, grid: this.grid, bg: this.bg };
     this.fullWaiting.add(uuid);
     this.enqueue(uuid, () => JSON.stringify(payload), {
       still: () => this.subs.get(id) === sub,
@@ -401,6 +415,7 @@ export class BoardHost {
     this.els = [];
     this.files.clear();
     this.bg = this.sentBg = undefined;
+    this.grid = this.sentGrid = undefined;
     this.view = this.sentView = null;
     this.setTooLarge('change', false);
     this.setTooLarge('board', false);
@@ -415,13 +430,13 @@ export class BoardHost {
     this.sendTimer = null;
     this.prune();
     const { changed, gone } = diff(this.sent, this.els);
-    const bgChanged = this.bg !== this.sentBg;
+    const bgChanged = this.bg !== this.sentBg || JSON.stringify(this.grid) !== JSON.stringify(this.sentGrid);
     if (changed.length || gone.length || bgChanged) {
       // Made into text once for every page, now, so that it can be checked before it is
       // counted as sent: a change too large to send is tried again with the next one.
       let ok = true;
       if (this.subs.size) {
-        const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), ...(this.bg ? { bg: this.bg } : {}) };
+        const payload: BoardPayload = { k: 'els', els: changed, ...(gone.length ? { gone } : {}), grid: this.grid, bg: this.bg };
         const text = JSON.stringify(payload);
         ok = !tooLarge(text);
         if (ok) for (const [id, sub] of this.subs) this.enqueue(sub.uuid, text, { still: () => this.subs.get(id) === sub });
@@ -431,6 +446,7 @@ export class BoardHost {
         for (const e of this.els) this.sent.set(e.id, e.version);
         for (const id of gone) this.sent.delete(id);
         this.sentBg = this.bg;
+        this.sentGrid = this.grid;
       }
     }
     const live = this.els.filter((e) => !e.isDeleted);
@@ -538,6 +554,7 @@ export class BoardClient {
   els: BoardEl[] = [];
   readonly files = new Map<string, BoardFile>();
   bg: string | undefined;
+  grid?: BoardGrid;
   view: BoardView | null = null;
   /** The whole scene has arrived at least once since the board was opened. */
   whole = false;
@@ -556,6 +573,7 @@ export class BoardClient {
       if (!payload.full && !this.whole) return;
       this.els = merge(this.els, payload);
       if (payload.full) this.whole = true;
+      if (payload.grid || payload.full) this.grid = payload.grid;
       if (payload.bg !== undefined || payload.full) this.bg = payload.bg;
     }
     this.rev++;
@@ -572,6 +590,7 @@ export class BoardClient {
     this.els = [];
     this.files.clear();
     this.bg = undefined;
+    this.grid = undefined;
     this.view = null;
     this.whole = false;
     this.pieces.clear();

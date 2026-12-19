@@ -12,7 +12,7 @@ import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMen
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
-import { differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
 import type { Session } from '../state/session';
 
 // Excalidraw's fonts come from this site (copied next to the build by vite.config.ts), not
@@ -35,8 +35,16 @@ function usePageTheme(): 'dark' | 'light' {
 
 const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
 
-/** What decides whether the board needs saving: the elements, the pictures, and the background. */
-const saveKey = (els: readonly OrderedExcalidrawElement[], files: BinaryFiles, bg: string) => `${getSceneVersion(els)}:${Object.keys(files).length}:${bg}`;
+/** Only shared scene content affects autosave. Local tools and navigation do not. */
+function sharedState(viewBackgroundColor = '#ffffff', grid?: ReturnType<typeof boardGrid>) {
+  return {
+    viewBackgroundColor, gridModeEnabled: grid?.gridModeEnabled ?? false,
+    gridSize: (grid?.gridSize ?? 20) as AppState['gridSize'], gridStep: grid?.gridStep ?? 5,
+  };
+}
+
+const saveKey = (els: readonly OrderedExcalidrawElement[], files: BinaryFiles, app: AppState) =>
+  `${getSceneVersion(els)}:${Object.keys(files).length}:${app.viewBackgroundColor}:${JSON.stringify(boardGrid(app))}`;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
@@ -44,6 +52,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} 
 function mark(box: HTMLElement | null, els: readonly { isDeleted?: boolean }[] | null, app: AppState | null) {
   if (!box) return;
   if (els) box.dataset.els = String(els.filter((e) => !e.isDeleted).length);
+  if (app) box.dataset.grid = String(app.gridModeEnabled);
   if (app) box.dataset.zoom = app.zoom.value.toFixed(3);
 }
 
@@ -70,7 +79,7 @@ function GmBoard({ session }: { session: Session }) {
   const [gate] = useState(sceneGate);
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
-  const seen = useRef({ version: -1, files: 0, bg: '' });
+  const seen = useRef('');
   const saved = useRef('');
   /**
    * The saved board could not be read: this board is never saved, or the empty board would
@@ -94,7 +103,7 @@ function GmBoard({ session }: { session: Session }) {
     saveTimer.current = null;
     const l = last.current;
     if (!l || !ready.current || noSave.current) return;
-    const version = saveKey(l.els, l.files, l.app.viewBackgroundColor);
+    const version = saveKey(l.els, l.files, l.app);
     if (version === (saving.current?.version ?? saved.current)) return;
     const write = { version };
     saving.current = write;
@@ -126,13 +135,13 @@ function GmBoard({ session }: { session: Session }) {
         const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
         if (!box.current) return;
         if (data.files) a.addFiles(Object.values(data.files));
-        a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
+        a.updateScene({ elements: data.elements, appState: sharedState(data.appState.viewBackgroundColor, boardGrid(data.appState)), captureUpdate: CaptureUpdateAction.NEVER });
         a.history.clear();
         a.scrollToContent();
-        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState.viewBackgroundColor);
+        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState as AppState);
       } else {
         // No board yet: an untouched empty one is not written.
-        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState().viewBackgroundColor);
+        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState());
       }
     } catch (e) {
       // Never saved over: first a copy of the file that could not be read, then the GM is told.
@@ -169,7 +178,7 @@ function GmBoard({ session }: { session: Session }) {
       const data = await loadFromBlob(new Blob([p.text], { type: 'application/json' }), null, null);
       if (!box.current || session.boardLoad !== p) return;
       if (data.files) a.addFiles(Object.values(data.files));
-      a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      a.updateScene({ elements: data.elements, appState: sharedState(data.appState.viewBackgroundColor, boardGrid(data.appState)), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       a.scrollToContent();
       session.finishBoardLoad(p.seq);
       setProblem(undefined);
@@ -187,13 +196,10 @@ function GmBoard({ session }: { session: Session }) {
     mark(box.current, els, app);
     const v = viewOf(scrollOf(app), app.width, app.height);
     if (v) session.boardHost.setView(v);
-    const version = getSceneVersion(els);
-    const fileCount = Object.keys(files).length;
-    const s = seen.current;
-    // Excalidraw reports every pointer move too; only real changes are sent and saved.
-    if (version === s.version && fileCount === s.files && app.viewBackgroundColor === s.bg) return;
-    seen.current = { version, files: fileCount, bg: app.viewBackgroundColor };
-    session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor);
+    const key = saveKey(els, files, app);
+    if (key === seen.current) return;
+    seen.current = key;
+    session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor, boardGrid(app));
     const used = fileIdsOf(els as unknown as BoardEl[]);
     let big = 0;
     let kind = 0;
@@ -318,7 +324,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
       newFiles.push(f as unknown as BinaryFileData);
     }
     if (newFiles.length) a.addFiles(newFiles);
-    a.updateScene({ elements: next, ...(client.bg ? { appState: { viewBackgroundColor: client.bg } } : {}), captureUpdate: CaptureUpdateAction.NEVER });
+    a.updateScene({ elements: next, appState: sharedState(client.bg, client.grid), captureUpdate: CaptureUpdateAction.NEVER });
     if (followRef.current && client.view) applyView(a);
     else if (!firstFit.current && client.whole && next.length) {
       // No view from the GM yet: show everything once.

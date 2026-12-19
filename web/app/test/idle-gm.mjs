@@ -117,6 +117,12 @@ try {
   await act('show-menu');
   await act('board-open');
   await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
+  await page.waitForSelector('[data-board=gm][data-grid=false]');
+  await page.click('[data-board=gm] canvas.interactive');
+  await page.keyboard.down('Control');
+  await page.keyboard.press("'");
+  await page.keyboard.up('Control');
+  await wait('[data-board=gm][data-grid=true]');
   await act('recordings');
   await act('request-recording');
   await page.click('.capture-dialog input[type=checkbox]');

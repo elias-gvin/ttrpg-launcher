@@ -163,6 +163,26 @@ describe('BoardHost and BoardClient', () => {
   }
   const drain = async () => { for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(20); };
 
+  it('shares grid-only edits and restores the current grid for new subscribers', async () => {
+    const { host, join } = wire();
+    const grid = { gridModeEnabled: true, gridSize: 24, gridStep: 4 };
+    const player = join('player', 'p');
+    await drain();
+    host.setScene([], {}, '#fff', grid);
+    await drain();
+    const obs = join('rec', 'r');
+    await drain();
+    expect(obs.grid).toEqual(grid);
+    expect(player.grid).toEqual(grid);
+    host.setScene([], {}, '#fff', { ...grid, gridModeEnabled: false });
+    await drain();
+    expect(player.grid?.gridModeEnabled).toBe(false);
+    expect(obs.grid?.gridModeEnabled).toBe(false);
+    obs.reset();
+    expect(obs.grid).toBeUndefined();
+    expect(parsePayload(JSON.stringify({ k: 'els', els: [], grid: { ...grid, gridStep: 0 } }))).toMatchObject({ grid: undefined });
+  });
+
   it('a page that asks gets the whole board, then only the changes, after a short pause', async () => {
     const { host, join, sent } = wire();
     host.setScene([el('a'), el('b')], {}, '#ffffff');

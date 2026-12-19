@@ -233,8 +233,8 @@ Excalidraw; one over 3.2 MB, or not PNG/JPEG/WebP/GIF, is not sent, nor are web 
 and a board too large to send is not counted as sent (the GM's board says each of these).
 Elements are checked one by one: one that is not taken is dropped alone. The log gets `board` lines for on and off.
 
-**Known difference in `e015665`.** The GM's grid settings do not travel with the
-scene. Check the map on a player page and the OBS output before relying on grid lines.
+Grid visibility, spacing and major lines travel with the shared scene, including
+grid-only changes and late joins. Older viewers may ignore the grid fields.
 
 `src/ui/layout.ts` works out the layout from the free space: a grid of faces that always
 fits, and with a share the share in the middle and the faces in a strip at the side or
