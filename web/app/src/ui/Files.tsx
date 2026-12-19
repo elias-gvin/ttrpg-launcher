@@ -12,7 +12,7 @@
 // is shown with a sign and a bar, and a failure is louder than a success.
 
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, limitFor, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+import { cleanName, errorText, extsFor, freeName, GM_FILES, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
 import { sizeText } from '../state/chat';
 import { caretAfter, TextHistory } from '../state/history';
 import { FileProblem, type Session } from '../state/session';
@@ -83,7 +83,7 @@ function chooseFiles(exts: string[]): Promise<File[]> {
  */
 async function fitPicture(file: Blob): Promise<Blob> {
   if (file.size <= MAX_PICTURE_BYTES) return file;
-  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to 3.2 MB.`);
+  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to ${sizeText(MAX_PICTURE_BYTES)}.`);
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new Error('This picture could not be read.');
   try {
@@ -95,7 +95,7 @@ async function fitPicture(file: Blob): Promise<Blob> {
     const make = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
     const webp = await make('image/webp');
     const out = webp?.type === 'image/webp' ? webp : await make('image/jpeg');
-    if (!out || out.size > MAX_PICTURE_BYTES) throw new Error('This picture is too large, even made smaller (up to 3.2 MB).');
+    if (!out || out.size > MAX_PICTURE_BYTES) throw new Error(`This picture is too large, even made smaller (up to ${sizeText(MAX_PICTURE_BYTES)}).`);
     return out;
   } finally {
     bitmap.close();
@@ -308,7 +308,11 @@ export function Files({ session, size, onSize, onClose }: {
     void add([...e.dataTransfer.files]);
   };
 
-  const kindsWords = isGm ? 'notes, pictures, PDF, boards, music' : 'notes (.md), pictures, PDF';
+  /** What may be added and how large, made from the real limits (the GM, 2026-12-19: the cap must be obvious before picking a file). */
+  const limits = limitsLine(isGm);
+  /** The same words, each part kept on one line ("200 kB" never split from its number). */
+  const limitsShown = limits.split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="nowrap">{part}</span></Fragment>);
+  const limitsTitle = `${limits}. A bigger picture is made smaller to fit; a GIF cannot be.`;
   const going = (a: Adding) => (a.failed
     ? <span className="files-sub bad-text">⚠ Not added: {a.failed}</span>
     : isGm
@@ -348,12 +352,12 @@ export function Files({ session, size, onSize, onClose }: {
             <span className="files-icon">{ICON[kind]}</span>
             <span className="files-what">
               <span className="files-fname">{f.name}</span>
-              <span className="files-sub">{sub}</span>
+              {/* The arrived mark under the name, so the name keeps its room (it was cut to "Map of t…"). */}
+              <span className="files-sub">{sub}{arrived.has(f.name) && <span className="files-arrived" data-file-arrived> · ✓ {isGm ? "in the game's folder" : "on the GM's computer"}</span>}</span>
             </span>
             {bad
               ? <span className="files-mark bad" data-file-unsaved="failed" title="Saving this note failed. Your text is kept on this page and is sent by itself.">⚠ Not saved</span>
               : kept && <span className="files-mark" data-file-unsaved="sending" title="Your last changes are kept on this page and are being saved">Saving…</span>}
-            {arrived.has(f.name) && <span className="files-mark good" data-file-arrived>✓ {isGm ? "in the game's folder" : "on the GM's computer"}</span>}
             {own && isNew(f.name) && <span className="files-mark new" data-file-new title="The GM put this file here. It stops being new when you open it.">From the GM · new</span>}
           </button>
           {own && reachable && (
@@ -400,11 +404,12 @@ export function Files({ session, size, onSize, onClose }: {
       {own && (
         <div className="files-tools">
           <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} title="Make a new note (a character sheet is a note too)" onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
-          <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={isGm ? 'Add notes, pictures, PDFs, boards or music from this computer' : 'Add pictures, PDFs or .md notes from this computer'} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
+          <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={(isGm ? 'Add notes, pictures, PDFs, boards or music from this computer. ' : 'Add pictures, PDFs or .md notes from this computer. ') + limitsTitle} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
           <span className="grow" />
           <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
         </div>
       )}
+      {own && <div className="files-limits small dim" data-files-limits title={limitsTitle}>{limitsShown}</div>}
       {!own && (
         <div className="files-tools">
           <span className="grow" />
@@ -458,7 +463,7 @@ export function Files({ session, size, onSize, onClose }: {
           );
         })}
       </div>
-      {own && reachable && <div className="files-dropzone small">Drop files here · {kindsWords}</div>}
+      {own && reachable && <div className="files-dropzone small" data-files-dropzone title={limitsTitle}>Drop files here · {limitsShown}</div>}
     </div>
   );
 
@@ -495,7 +500,7 @@ export function Files({ session, size, onSize, onClose }: {
       onDrop={onDrop}
     >
       {!wide && handle}
-      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small">{isGm ? 'Notes, pictures, PDF, boards, music' : 'Notes (.md), pictures, PDF'}</span></div>}
+      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limitsShown}</span></div>}
       <div className="chat-head files-head">
         <b>📁 Files</b>
         <span className="faint small files-where">{isGm ? "in this game's folder" : "kept on the GM's computer"}</span>
@@ -771,7 +776,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
       if (!l.gone) {
         setSave('error');
         setRetryAt(undefined);
-        setProblem(`This note is ${sizeText(blob.size)}; notes can be up to 200 kB. It is not saved until it is shorter.`);
+        setProblem(`This note is ${sizeText(blob.size)}; notes can be up to ${sizeText(MAX_NOTE_BYTES)}. It is not saved until it is shorter.`);
         failed(true);
       }
       return;

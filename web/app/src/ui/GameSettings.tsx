@@ -7,9 +7,10 @@
 // picture, microphone, camera, sound, layout and theme use the same components as the
 // settings panel at the table (ui/Pickers.tsx), so the two look and behave alike.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
-import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, limitFor, MAX_FILES, type FileEntry } from '../state/files';
+import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, limitFor, limitsLine, MAX_FILES, type FileEntry } from '../state/files';
+import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
@@ -378,7 +379,8 @@ function status(p: Player, session: Session | null): { text: string; live: boole
   return session?.roster.has(p.id) ? { text: 'in the session', live: true } : { text: '', live: false };
 }
 
-const kb = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+// The same units as the limits (1 MB = 1,000,000 bytes), so a file of 3.1 MB is never shown against a limit of "3.0 MB".
+const kb = sizeText;
 
 /** How many files a person's unfolded list shows before "… N more". */
 const FILES_SHOWN = 6;
@@ -423,7 +425,7 @@ function FileFold(p: { person: string; gameId: string; files: FileEntry[] | unde
           )}
       {!p.readOnly && (
         <div className="gs-drop">
-          <span className="faint small grow">Drop files here{p.mine ? '' : ' to give them to this player'} · {extsFor(p.mine).join(', ')}</span>
+          <span className="faint small grow" data-files-limits title={`Kinds: ${extsFor(p.mine).map((x) => '.' + x).join(', ')}`}>Drop files here{p.mine ? '' : ' to give them to this player'} · {limitsLine(p.mine).split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="nowrap">{part}</span></Fragment>)}</span>
           <input ref={input} type="file" multiple hidden data-files-input accept={extsFor(p.mine).map((x) => '.' + x).join(',')} onChange={(e) => { p.onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
           <button type="button" className="set-step" data-act="add-files" onClick={() => input.current?.click()}>Add files…</button>
           <button type="button" className="set-step" data-act="open-folder" title="Opens the system's file dialog at this folder. Files you pick there from another place are added here." onClick={p.onOpen}>Open folder</button>
@@ -495,7 +497,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
         said.push(`“${file.name}” could not be saved: ${(e as Error)?.message || String(e)}`);
       }
     }
-    setNotes((n) => ({ ...n, [person]: [added ? `Added ${added} ${added === 1 ? 'file' : 'files'}.` : '', ...said].filter(Boolean).join(' ') }));
+    setNotes((n) => ({ ...n, [person]: [added ? `Added ${added} ${added === 1 ? 'file' : 'files'}.` : '', ...said.map((x) => x + '.')].filter(Boolean).join(' ') }));
     setRefresh((n) => n + 1);
   };
 

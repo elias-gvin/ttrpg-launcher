@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowed, cleanName, FilesHost, freeName, kindOf, MAX_FILES, MAX_LISTED, MAX_NOTE_BYTES, memoryDisk, sameName, validName, validPerson } from './files';
+import { allowed, cleanName, errorText, extsFor, limitsLine, FilesHost, freeName, kindOf, MAX_FILES, MAX_LISTED, MAX_NOTE_BYTES, memoryDisk, sameName, validName, validPerson } from './files';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const png = () => new Blob([PNG], { type: 'image/png' });
@@ -169,5 +169,21 @@ describe('PDFs (the GM, 2026-12-19: "Mostly: .md, images, .pdf")', () => {
     expect(await host.serve('p_ann', false, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toEqual({ ok: false, error: 'big' });
     // The GM's own may be larger: it never travels.
     expect(await host.serve('gm', true, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toMatchObject({ ok: true });
+  });
+});
+
+describe('limits told up front (the GM, 2026-12-19: "it should be obvious for all users that cap is there")', () => {
+  it('a player is told one line made from the real limits', () => {
+    expect(limitsLine(false)).toBe('Pictures and PDF up to 3.2 MB · notes (.md) up to 200 kB');
+  });
+  it('the GM is told every kind the GM keeps', () => {
+    expect(limitsLine(true)).toBe('Pictures up to 3.2 MB · PDF up to 20 MB · notes (.md) up to 200 kB · boards up to 50 MB · music up to 500 MB');
+  });
+  it('the "too large" words use the same limits', () => {
+    expect(errorText('big', 'a.pdf')).toBe('“a.pdf” is too large (pictures and PDF up to 3.2 MB, notes (.md) up to 200 kB).');
+  });
+  it('a player\'s file dialog offers PDF', () => {
+    expect(extsFor(false)).toContain('pdf');
+    expect(extsFor(true)).toContain('pdf');
   });
 });

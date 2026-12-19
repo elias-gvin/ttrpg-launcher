@@ -7,7 +7,7 @@
 // opened it"); FilesHost applies them to a FileDisk, which is the game folder on the GM's
 // page and a map in memory in the tests. No browser-only APIs, so it is unit-tested.
 
-import { MAX_IMAGE_BYTES } from './chat';
+import { MAX_IMAGE_BYTES, sizeText } from './chat';
 
 /** A note (Markdown) may be this large; a character sheet is a note like any other. */
 export const MAX_NOTE_BYTES = 200_000;
@@ -92,6 +92,38 @@ export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KIN
 /** The extensions a person may give their files, for a file dialog. */
 export const extsFor = (gm: boolean): string[] => kindsFor(gm).flatMap((k) => EXTS[k]);
 
+const KIND_WORD: Record<FileKind, string> = { picture: 'pictures', pdf: 'PDF', note: 'notes (.md)', board: 'boards', music: 'music' };
+/** The order the limits are told in: what people add most often first. */
+const TOLD: FileKind[] = ['picture', 'pdf', 'note', 'board', 'music'];
+
+/**
+ * What a person may add and how large, in words made from the limits above (never typed by
+ * hand): kinds with the same limit share one part. For a player: "pictures and PDF up to
+ * 3.2 MB", "notes up to 200 kB". Shown wherever files are added, so nobody has to guess
+ * (the GM, 2026-12-19: "it should be obvious for all users that cap is there").
+ */
+export function limitsParts(gm: boolean): string[] {
+  const kinds = TOLD.filter((k) => kindsFor(gm).includes(k));
+  const groups: { max: number; kinds: FileKind[] }[] = [];
+  for (const k of kinds) {
+    const max = limitFor(k, gm);
+    const g = groups.find((x) => x.max === max);
+    if (g) g.kinds.push(k);
+    else groups.push({ max, kinds: [k] });
+  }
+  return groups.map((g) => {
+    const words = g.kinds.map((k) => KIND_WORD[k]);
+    const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+    return `${list} up to ${sizeText(g.max)}`;
+  });
+}
+
+/** limitsParts() as one line: "Pictures and PDF up to 3.2 MB · notes up to 200 kB". */
+export function limitsLine(gm: boolean): string {
+  const line = limitsParts(gm).join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 // Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved);
 // Windows also ignores spaces before the dot ("con .md") and counts the superscript digits
 // ¹ ² ³ as digits here ("COM¹"); CONIN$ and CONOUT$ are reserved too (review of N11).
@@ -171,7 +203,7 @@ export function errorText(e: FileError, name?: string): string {
   switch (e) {
     case 'name': return 'That name cannot be used for a file.';
     case 'kind': return 'This kind of file cannot be kept here.';
-    case 'big': return `${it} is too large (notes up to 200 kB, pictures and PDFs up to 3.2 MB).`;
+    case 'big': return `${it} is too large (${limitsParts(false).join(', ')}).`;
     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
     case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
     case 'missing': return `${it} is not there any more.`;

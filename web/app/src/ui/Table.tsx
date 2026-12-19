@@ -473,7 +473,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     if (showing && !wasShowing.current) setFilesWide(false);
     wasShowing.current = showing;
   }, [showing]);
-  const filesOpen = panel === 'files' && session.hasFiles;
+  // A GM page that comes back first sends a list of people without this player, then lets
+  // them in again: for that moment the page is "waiting". The files stay as they are through
+  // it (the open note, its text and caret), showing "the GM is not reachable" meanwhile,
+  // rather than closing and opening again (the GM, 2026-12-19).
+  const hadFiles = useRef(false);
+  if (session.hasFiles) hadFiles.current = true;
+  const keepFiles = session.hasFiles || (hadFiles.current && phase === 'waiting');
+  const filesOpen = panel === 'files' && keepFiles;
   const wideFiles = filesOpen && filesWide && !phone;
   // One element holds the files, moved between the middle and the side panel, so a size
   // switch keeps the open note, its undo steps and its saving as they are (as the board does in Stage).
@@ -502,7 +509,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   };
   // On a phone an open panel covers the table (N13). The table behind it is then inert, so
   // a screen reader or Tab cannot wander into what is hidden, and Esc goes back to it.
-  const phonePanel = phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || session.hasFiles) ? panel : null;
+  const phonePanel = phone && panel && (panel !== 'chat' || chatOpen) && (panel !== 'files' || keepFiles) ? panel : null;
   useEffect(() => {
     if (!phonePanel) return;
     const onKey = (e: KeyboardEvent) => {
@@ -536,7 +543,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           <ChatIcon />{unread > 0 && <span className="badge" data-unread={unread}>{unread > 99 ? '99+' : unread}</span>}
         </button>
       )}
-      {session.hasFiles && (
+      {keepFiles && (
         <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} aria-label={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} onClick={() => togglePanel('files')}>
           <FilesIcon />{filesTrouble && <span className="badge bad" data-files-trouble title="A note is NOT saved">!</span>}
         </button>

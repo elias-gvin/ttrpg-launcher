@@ -932,6 +932,20 @@ Files at the table, what is built (from the canvas rows F1 to F3 and his rules a
 | Adding a file | A row "Going to the GM's computer" with a progress bar, then "on the GM's computer"; a file the GM put there is tagged "From the GM, new" until opened | His answer |
 | Undo | Undo and redo arrows beside the saving sign, Ctrl+Z and Ctrl+Shift+Z | His answer |
 
+#### The size limit must be visible before picking a file (2026-12-19 02:32)
+
+The GM's bug report at 02:29: "don't see pdfs when trying to add new file" (even a PDF of 500 KB). Cause: the old files panel, whose file dialog did not offer .pdf; the new panel (built above) offers it, at the table and in Game settings.
+
+Asked about players' PDFs larger than 3.2 MB, the GM at 02:32: "Player PDFs larger than 3.2 MB - size not the issue. I like upper cap." and "but again - it should be obvious for all users that gap is there" (gap meaning cap).
+
+Decided: the 3.2 MB limit for a file a player sends stays (it is what one file can be in the call's data channel, see MAX_SENT_BYTES in state/files.ts). Reason for showing it: his rule that nobody should have to guess what is possible. So:
+- The limits are written where files are added, made from the real limits in state/files.ts (never typed by hand), per role: under "＋ Add files…" in the files panel, on the "Drop files here" line, on the overlay while a file is dragged over the panel, and on each person's drop line in Game settings. A player reads "Pictures and PDF up to 3.2 MB · notes (.md) up to 200 kB"; the GM's own files "Pictures up to 3.2 MB · PDF up to 20 MB · notes (.md) up to 200 kB · boards up to 50 MB · music up to 500 MB".
+- A file over its limit, or of a kind that cannot be kept, gets a message naming the file, with its size and the limit; never a silent skip.
+- A picture over the limit is still made smaller to fit rather than refused (a GIF cannot be); the tooltip of the limits says so.
+- Sizes are shown in one unit everywhere (1 MB = 1,000,000 bytes), so Game settings no longer says "3.1 MB" for the same limit.
+
+Also fixed with it: a player's files panel closed (with the open note) when the GM's page came back after being away, because for a moment the player was "waiting" to be let in again; the panel now stays, with the note, its text and caret, showing "The GM is not reachable" meanwhile. And the "📁 Files" heading in the side panel no longer wraps onto two lines.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

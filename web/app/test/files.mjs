@@ -145,9 +145,12 @@ const showEditor = async (page) => {
 };
 const textOf = (page) => page.evaluate(() => document.querySelector('[data-file-text]')?.value ?? null);
 /** Drops a file made in the page onto the files panel, as a person dragging one in would. */
-const dropFile = (page, name, kind) => page.evaluate(async (n, k) => {
+const dropFile = (page, name, kind, size = 0) => page.evaluate(async (n, k, size) => {
   let blob;
-  if (k === 'png') {
+  if (k === 'bytes') {
+    // A file of a given size, made of zeros after the start a PDF has (the GM's page checks it).
+    blob = new Blob([n.endsWith('.pdf') ? '%PDF-1.4\n' : '', new Uint8Array(size)], { type: 'application/octet-stream' });
+  } else if (k === 'png') {
     const c = document.createElement('canvas');
     c.width = 300; c.height = 200;
     const x = c.getContext('2d');
@@ -162,7 +165,7 @@ const dropFile = (page, name, kind) => page.evaluate(async (n, k) => {
   const dt = new DataTransfer();
   dt.items.add(new File([blob], n, { type: blob.type }));
   document.querySelector('[data-files]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-}, name, kind);
+}, name, kind, size);
 /** Every file under the GM's test folder whose path contains `part`, with its text (OPFS, store=test). */
 const folderFiles = (part) => gm.evaluate(async (p) => {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
@@ -354,6 +357,45 @@ try {
     for (const p of [ann, bob, eye]) await until('everyone sees it', async () => (await board(p))?.els === 2, 40000);
   });
 
+  await check('the limits are told before a file is picked; too big or the wrong kind is said, naming the file (the GM, 2026-12-19)', async () => {
+    await until('Ann\'s list', async () => (await listed(ann)) !== null, 10000);
+    const limits = (await text(ann, '[data-files-limits]')).trim();
+    if (!limits.includes('PDF up to 3.2 MB') || !limits.includes('200 kB')) throw new Error('limits under "Add files": ' + limits);
+    const zone = (await text(ann, '[data-files-dropzone]')).trim();
+    if (!zone.includes(limits)) throw new Error('drop line: ' + zone);
+    // The file dialog offers PDF (the GM, 02:29: "don't see pdfs when trying to add new file").
+    const accept = await ann.evaluate(() => new Promise((resolve) => {
+      const orig = HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click = function () {
+        if (this.type !== 'file') return orig.call(this);
+        HTMLInputElement.prototype.click = orig;
+        resolve(this.accept);
+      };
+      document.querySelector('[data-act=file-add]').click();
+    }));
+    for (const x of ['.pdf', '.md', '.png']) if (!accept.split(',').includes(x)) throw new Error('the file dialog does not offer ' + x + ': ' + accept);
+    // While a file is dragged over the panel the overlay says the same limits.
+    await ann.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'a.md'));
+      document.querySelector('[data-files]').dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await until('the drop overlay', () => has(ann, '[data-files-drop-limits]'), 3000);
+    const over = (await text(ann, '[data-files-drop-limits]')).trim();
+    if (over !== limits) throw new Error('overlay: ' + over);
+    await dropFile(ann, 'Big rules.pdf', 'bytes', 3_300_000);
+    await until('Ann is told it is too big', async () => (await text(ann, '[data-files-note]')).includes('Big rules.pdf'), 5000);
+    const big = (await text(ann, '[data-files-note]')).trim();
+    if (!big.includes('3.3 MB') || !big.includes('3.2 MB')) throw new Error('too big message: ' + big);
+    if ((await listed(ann)).includes('Big rules.pdf')) throw new Error('a too big PDF was kept');
+    await dropFile(ann, 'Letter.docx', 'bytes', 1000);
+    await until('Ann is told the kind cannot be kept', async () => (await text(ann, '[data-files-note]')).includes('Letter.docx'), 5000);
+    const kind = (await text(ann, '[data-files-note]')).trim();
+    await dropFile(ann, 'Small rules.pdf', 'bytes', 500_000);
+    await until('a 500 kB PDF arrives', async () => (await listed(ann))?.includes('Small rules.pdf'), 20000);
+    return `"${limits}"; accept ${accept}; "${big}"; "${kind}"`;
+  });
+
   await check('Bob saves a chat picture to his files', async () => {
     await click(gm, '[data-act=chat-toggle]');
     await until('the GM\'s chat input', () => has(gm, '[data-chat-input]:not([disabled])'), 10000);
@@ -414,6 +456,53 @@ try {
     await click(ann, '[data-file="Sheet.md"] [data-act=file-open]');
     await until('her text', () => ann.evaluate(() => document.querySelector('[data-file-text]')?.value.includes('a lamp')), 15000);
   });
+
+  await check('the GM\'s page goes and comes back: Ann\'s open note stays open, with its text and caret (the GM, 2026-12-19)', async () => {
+    await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
+    await ann.evaluate(() => {
+      const ta = document.querySelector('[data-file-text]');
+      window.__note = ta;
+      ta.setSelectionRange(7, 7);
+      window.__phases = [];
+      window.__gone = false;
+      // Every change is seen, even a moment of "waiting" too short for polling.
+      const look = () => {
+        const ph = document.querySelector('.table')?.dataset.phase;
+        if (window.__phases[window.__phases.length - 1] !== ph) window.__phases.push(ph);
+        if (document.querySelector('[data-file-text]') !== window.__note) window.__gone = true;
+      };
+      const mo = new MutationObserver(look);
+      mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
+      window.__stopWatch = () => mo.disconnect();
+    });
+    await gm.close();
+    // Ann goes on writing while the GM is away: the note cannot be saved meanwhile.
+    await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp, and a rope while the GM was away');
+    await until('the failed state', async () => (await saveState(ann)) === 'error', 60000);
+    await ann.evaluate(() => document.querySelector('[data-file-text]').setSelectionRange(7, 7));
+    gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
+    await view(gm);
+    await until('the GM page up', () => gm.evaluate(() => !!document.querySelector('[data-act=start-session], .table, [data-act=picker]')), 30000);
+    if ((await phase(gm)) !== 'in') {
+      await until('the start button', () => has(gm, '[data-act=start-session]'), 15000);
+      await showTable();
+    }
+    await until('the GM at the table again', async () => (await phase(gm)) === 'in', 30000);
+    await until('Ann let in again', async () => (await phase(ann)) === 'in' && (await ann.evaluate(() => window.__phases.length)) > 0, 30000);
+    await sleep(1500);
+    const st = await ann.evaluate(() => {
+      window.__stopWatch();
+      const ta = document.querySelector('[data-file-text]');
+      return { same: ta === window.__note, gone: window.__gone, text: ta?.value ?? null, caret: ta?.selectionStart ?? null, phases: window.__phases };
+    });
+    if (st.gone || !st.same) throw new Error('the note was closed or rebuilt: ' + JSON.stringify(st));
+    if (!st.text?.includes('while the GM was away')) throw new Error('the text changed: ' + st.text);
+    await until('saved once the GM is back', async () => (await saveState(ann)) === 'saved', 30000);
+    if (st.caret !== 7) throw new Error('the caret moved to ' + st.caret);
+    const kept = Object.values(await folderFiles(`files/${annId}/Sheet.md`))[0];
+    if (!kept?.includes('while the GM was away')) throw new Error('not in the GM\'s folder: ' + kept);
+    return 'phases ' + st.phases.join(' → ');
+  });
 } catch (e) {
   console.log('STOPPED: ' + e.message);
 } finally {
@@ -421,6 +510,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 12;
+const TOTAL = 14;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);
