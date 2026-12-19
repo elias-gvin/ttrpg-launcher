@@ -489,10 +489,10 @@ try {
     await until('Ann\'s own accent', async () => (await look(ann)).mark === 'accent', 5000);
     await showSettings();
     await click(gm, '[data-game-theme-all]');
-    await until('the tint row', () => has(gm, '[data-theme-custom-row]'), 5000);
+    await until('the box is ticked', () => gm.evaluate(() => document.querySelector('[data-game-theme-all]').checked), 5000);
     await click(gm, '[data-card=look] [data-theme-pick=light]');
     await until('light is chosen', async () => (await attr(gm, '[data-card=look] [data-theme-pick=light]', 'aria-checked')) === 'true', 5000);
-    await fill(gm, '[data-game-theme-tint]', '#000000');
+    await fill(gm, '[data-card=look] [data-bg-pick]', '#000000');
     await fill(gm, '[data-card=look] [data-accent-pick]', '#ffff00');
     for (const p of [ann, bob, eye, gm]) {
       await until('the custom theme everywhere', async () => { const l = await look(p); return l.mark === 'custom' && l.theme === 'light' && l.accent !== '#ffff00'; }, 10000);
@@ -504,6 +504,43 @@ try {
     await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'accent' && l.theme === 'dark'; }, 10000);
     await click(ann, '[data-act=accent-reset]');
     await until('the theme\'s own accent', async () => (await look(ann)).mark === '', 5000);
+    await click(gm, '[data-act=go-table]');
+  });
+
+  await check('appearance (2026-12-19): own font and background; the GM\'s theme fixes colours but not the font; one reset puts all back', async () => {
+    const look = (page) => page.evaluate(() => {
+      const root = document.documentElement;
+      const css = getComputedStyle(root);
+      return { mark: root.dataset.themeCustom ?? '', font: root.dataset.font, family: getComputedStyle(document.body).fontFamily, bg: css.getPropertyValue('--bg').trim(), theme: root.dataset.theme };
+    });
+    await openSettings(ann);
+    await click(ann, '[data-theme-pick=dark]');
+    const plain = await look(ann);
+    await click(ann, '[data-font-pick=serif]');
+    await until('serif on Ann\'s page', async () => { const l = await look(ann); return l.font === 'serif' && /serif/.test(l.family) && !/Inter/.test(l.family); }, 5000);
+    await click(ann, '[data-bg-swatch=blue]');
+    await until('Ann\'s own background', async () => { const l = await look(ann); return l.mark === 'background' && l.bg !== plain.bg; }, 5000);
+    if ((await attr(ann, '[data-bg-swatch=blue]', 'aria-checked')) !== 'true') throw new Error('the picked background is not marked');
+    await fill(ann, '[data-accent-pick]', '#00ffcc');
+    await until('the own colour swatch is marked', async () => (await attr(ann, '[data-accent-pick]', 'aria-label')) && ann.evaluate(() => document.querySelector('[data-accent-pick]').closest('.own-pick').classList.contains('on')), 5000);
+    // Words on the accent button read whatever is picked.
+    const onAcc = await ann.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--on-accent').trim());
+    if (onAcc !== '#000000') throw new Error('a light accent should carry black words, got ' + onAcc);
+    // The GM sets a theme for everyone: Ann's colours go, her font stays.
+    await showSettings();
+    await click(gm, '[data-game-theme-all]');
+    for (const p of [ann]) await until('the GM\'s theme on Ann\'s page', async () => { const l = await look(p); return l.mark === '' && l.font === 'serif'; }, 10000);
+    for (const sel of ['[data-bg-swatch=blue]', '[data-accent-pick]', '[data-act=bg-reset]']) if (!(await disabled(ann, sel))) throw new Error(sel + ' is not greyed out');
+    if (await disabled(ann, '[data-font-pick=mono]')) throw new Error('the font is greyed out under the GM\'s theme');
+    // The GM's background for everyone reaches Ann and shows in her greyed row.
+    await click(gm, '[data-card=look] [data-bg-swatch=plum]');
+    await until('the GM\'s plum on Ann\'s page', async () => (await look(ann)).mark === 'custom', 10000);
+    await until('Ann\'s greyed row shows plum', async () => (await attr(ann, '[data-bg-swatch=plum]', 'aria-checked')) === 'true', 5000);
+    await click(gm, '[data-game-theme-all]');
+    await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'background' && l.font === 'serif'; }, 10000);
+    await click(ann, '[data-act=look-reset]');
+    await until('all back to the theme\'s own', async () => { const l = await look(ann); return l.mark === '' && l.font === 'default' && l.bg === plain.bg; }, 5000);
+    if (!(await disabled(ann, '[data-act=look-reset]'))) throw new Error('the reset is still offered with nothing to reset');
     await click(gm, '[data-act=go-table]');
   });
 
@@ -825,6 +862,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 22;
+const TOTAL = 23;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

@@ -173,3 +173,41 @@ export function customVars(base: Palette, accent: string, tint: string): ThemeVa
   out['--on-accent'] = onAccent(a);
   return out;
 }
+
+/**
+ * Ready background tints, made for each base theme (2026-12-19): six hues, each a little gentler
+ * than the strongest that still goes in at full strength on that base, so each reads as itself and the swatch shows exactly what
+ * the page gets (unit-tested).
+ */
+export const READY_TINTS: Record<'dark' | 'light', { id: string; name: string; hex: string }[]> = {
+  dark: [
+    { id: 'blue', name: 'Blue', hex: '#335299' },
+    { id: 'teal', name: 'Teal', hex: '#1d5058' },
+    { id: 'green', name: 'Green', hex: '#1c541c' },
+    { id: 'sand', name: 'Sand', hex: '#604820' },
+    { id: 'rose', name: 'Rose', hex: '#9d344e' },
+    { id: 'plum', name: 'Plum', hex: '#70339c' },
+  ],
+  light: [
+    { id: 'blue', name: 'Blue', hex: '#6e8bcf' },
+    { id: 'teal', name: 'Teal', hex: '#3692a1' },
+    { id: 'green', name: 'Green', hex: '#349d34' },
+    { id: 'sand', name: 'Sand', hex: '#a87f38' },
+    { id: 'rose', name: 'Rose', hex: '#d1758c' },
+    { id: 'plum', name: 'Plum', hex: '#ad79d2' },
+  ],
+};
+
+/** A stored background (a ready tint's id or "#rrggbb") as the colour to mix in on this base; undefined: the theme's own. */
+export function tintOf(base: 'dark' | 'light', v: string | undefined): string | undefined {
+  if (isHex(v)) return v.toLowerCase();
+  return READY_TINTS[base].find((t) => t.id === v)?.hex;
+}
+
+/** The page and tile colours a tint gives on a base, for drawing its swatch. */
+export function tintPreview(base: 'dark' | 'light', tint: string | undefined): { bg: string; tile: string; line: string } {
+  const b = BASES[base];
+  if (!isHex(tint)) return { bg: b.bg, tile: b.tile, line: b.lineStrong };
+  const v = customVars(b, b.accent, tint);
+  return { bg: v['--bg'], tile: v['--tile'], line: v['--line-strong'] };
+}

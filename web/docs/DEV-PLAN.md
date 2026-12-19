@@ -1067,6 +1067,42 @@ Claude's choices, open to change:
 - A camera on a very noisy picture (dark room) at High comes sharp but at under 10 frames a second in a big tile. If that shows up in real games, the fix is the line above or more bits for the big copy.
 - "Big" is 640 CSS px or more, or the person shown big; the screen's pixel ratio is not counted here (unlike the pictures in Part A), so a sharp laptop screen does not by itself turn every tile into a big one, which would lower their frame rate.
 
+
+#### Appearance: font, own accent colour, background (2026-12-19 night, written before the code)
+
+The GM, 2026-12-18 14:43: "appearance should be more flexible: font, backgroind, accent color". With his example screenshot of 08:47 (theme cards, a row of ready accent colours with the theme's own first, interface font, interface size; see "good example for how to do themes" above). Reason: the look is about reading comfort and taste, which differ per person and per screen; today a player can change the theme, the accent and the size, but not the font and not the background.
+
+To build, in the shared pickers (ui/Pickers.tsx), so the player's Settings panel and the GM's "Layout and appearance" card get the same rows:
+- **Font**: one row of five buttons, each showing "Aa" and its name drawn in its own face: Default (the theme's own: Inter where installed, else the system face), Sans (the system's own face), Serif, Rounded, Mono. Only font stacks already on people's computers: no web fonts, nothing downloaded, no packages. Where a computer has none of a stack's faces, the browser's generic family is used (serif, monospace, sans-serif).
+- **Accent**: the ready swatches stay; the free colour becomes one more round swatch at the end ("own colour") that opens the browser's colour picker. Words on accent-coloured buttons are black or white, whichever reads better on the picked colour (as today, ui/colors.ts onAccent).
+- **Background**: a row of ready background tints made for the base theme shown now (six for dark, six for light), the first being the theme's own, plus "own colour". The swatch shows the result, not the raw tint. The page, panel, tile and line colours are mixed from it with the rule of N7 (text colours stay the base's; the tint goes in only as far as text keeps 4.5:1 and faint text 3:1).
+- **Back to the theme's own**: one button that puts font, accent and background back at once (size has its own 100% reset, as today).
+
+Device settings like the theme: kept with the other device prefs in this browser (`font`, `accent`, `background`).
+
+How it combines with the GM's theme for everyone (Claude's rule, open to change): while the GM sets a theme for the game, it fixes **theme, accent and background** for the players (those rows are greyed, with the lock line as today); **font and size stay the player's own**, because they are about reading comfort, not the look of the table. The GM's "Same theme for every player" carries the GM's accent and background too (it did already, as the "custom" theme).
+
+As built (ui/theme.ts, ui/colors.ts, ui/Pickers.tsx, ui/Settings.tsx, the "Layout and appearance" card in ui/GameSettings.tsx, styles.css):
+- Settings at the table → Appearance, and Game settings → Layout and appearance, now have the same rows in the same order: Theme, Accent colour, Background, Font, Interface size, "Back to the theme's own".
+- **Font**: Default, Sans, Serif, Rounded, Mono, each button drawn in its own face, with a line under the row saying what it is and "Only faces already on this computer; nothing is downloaded". Applied as `--font` on the page; the notes editor and code stay monospace, the board keeps its own fonts.
+- **Accent**: the "own colour" is now a round swatch at the end of the row (a rainbow with "+", the picked colour once chosen) over the browser's colour input.
+- **Background**: the theme's own, six ready tints (Blue, Teal, Green, Sand, Rose, Plum; different colours for dark and light, each the gentlest step under the strongest that still goes in fully), and "own colour". Each swatch is drawn as the page colour with a tile corner, as the page will get it. Kept per base: a tint picked under dark does not follow to light (light has its own pick, or none).
+- **Back to the theme's own**: greyed out with "Font, accent colour and background are the theme's own" when there is nothing to put back. Under the GM's theme a player's button puts back the font only, and says so; for the GM with "Same theme for every player" on, it puts back the GM's font and the game's accent and background, and says so.
+- **The GM's theme for everyone**: theme, accent and background rows are greyed for players and show the GM's choice; the lock line now reads "…for everyone in this game: theme, accent colour and background. Font and size stay yours." Font and size stay usable. Ticking "Same theme for every player" now carries the GM's own accent and background into the game (before, they were dropped). In the GM's card the "Background tint" input that appeared only for everyone is replaced by the shared Background row, shown always. Picking the theme's own accent no longer throws the game's background away; both back to the theme's own means the game has no colours of its own. Switching the game between dark and light takes the same ready background along (blue stays blue) and the theme's own accent stays the theme's own.
+- Nothing new travels between pages: the game's colours are still the two `#rrggbb` of N7 (no protocol change).
+
+Checked: unit tests 306 (new: every ready tint goes in at full strength on its base, keeps text and dim text at 4.5:1 and is tellable from the theme's own and from the others; stored values, per base, anything else ignored; own background with and without own accent, any GM theme puts both aside; words on any own accent read; five fonts, each ending in a generic family, no web address in any). test/share.mjs 23 of 23 (new check: Ann's serif font and blue background; a light own accent gets black words; under the GM's theme her colours go and the rows grey, her font stays and stays usable; the GM's plum reaches her page and shows in her greyed row; back to her own; one reset puts font, accent and background back and greys itself). test/gm.mjs 26 of 26. Screenshots headless of the GM card (dark, light, with fonts, ready and own colours, for everyone, reset) and of the player panel (dark, dark with own colours, light with own colours, under the GM's theme, after reset).
+
+Claude's choices, open to change:
+- The enforcement rule above (theme, accent, background are the GM's; font and size the player's).
+- The five fonts and their stacks. On this Linux machine Default, Sans and Rounded look the same (no Inter, no rounded face installed); on a Mac Rounded is SF Pro Rounded, on Windows mostly Calibri. Needs a look on another computer.
+- The six ready tints and their strength; "own colour" can go stronger only as far as text stays readable (as in N7).
+- A picked accent that does not read on the base is shown corrected (darker on light, lighter on dark) on the page, while its swatch shows the colour as picked (as in N7). A pink on light becomes a wine colour.
+- The own background is kept per base; the accent is one colour for both bases (the ready accents read on both).
+- "Back to the theme's own" does not touch the interface size, which has its own 100% button.
+
+For the GM's own eyes: the fonts on his computer, the tints on a real screen in both themes, the wording of the lock line.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

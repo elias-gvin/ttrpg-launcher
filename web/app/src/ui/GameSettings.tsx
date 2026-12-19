@@ -17,13 +17,13 @@ import { listDevices, openTrack, type Devices } from '../rtc/media';
 import { BIG_TILE_PX, bigTileFull, QUALITIES, type Quality } from '../rtc/quality';
 import type { Session } from '../state/session';
 import type { Store } from '../state/store';
-import { BASES } from './colors';
+import { BASES, READY_TINTS, tintOf } from './colors';
 import type { LayoutPref } from './layout';
 import { useLiveDevices } from './liveDevices';
-import { AccentPicker, accentOfTheme, DeviceSettings, LayoutPicker, ScaleRow, ThemePicker } from './Pickers';
+import { AccentPicker, accentOfTheme, BackgroundPicker, DeviceSettings, FontPicker, LayoutPicker, ResetLook, ScaleRow, ThemePicker } from './Pickers';
 import { ProfileBlock } from './Profile';
 import { ReportProblem } from './Report';
-import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
+import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, type FontId, type ThemePref } from './theme';
 import { Avatar } from './Tile';
 import { useSession } from './Table';
 
@@ -1038,12 +1038,22 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
     theme: live?.theme ?? prefs.theme ?? 'system',
     accent: live ? live.accent : prefs.accent,
     scale: live?.scale ?? clampScale(prefs.scale ?? 1),
+    font: live ? live.font : fontOf(prefs.font),
+    background: live ? live.background : ownBackground(prefs.background, baseFor(prefs.theme ?? 'system')),
   };
   const setOwn = {
     layout: (l: LayoutPref) => (live ? live.onLayout(l) : setPrefs(savePrefs({ layout: l }))),
     theme: (t: ThemePref) => { if (live) live.onTheme(t); else { setPrefs(savePrefs({ theme: t })); applyTheme(); } },
     accent: (a: string | undefined) => { if (live) live.onAccent(a); else { setPrefs(savePrefs({ accent: a })); applyTheme(); } },
     scale: (v: number) => { if (live) live.onScale(v); else { setPrefs(savePrefs({ scale: clampScale(v) })); applyTheme(); } },
+    font: (f: FontId) => { if (live) live.onFont(f); else { setPrefs(savePrefs({ font: f === 'default' ? undefined : f })); applyTheme(); } },
+    background: (v: string | undefined) => {
+      if (live) return live.onBackground(v);
+      const now = loadPrefs();
+      setPrefs(savePrefs({ background: { ...now.background, [baseFor(now.theme ?? 'system')]: v } }));
+      applyTheme();
+    },
+    resetLook: () => { if (live) live.onResetLook(); else { setPrefs(savePrefs({ font: undefined, accent: undefined, background: undefined })); applyTheme(); } },
   };
 
   const forAll = !!p.game.theme;
@@ -1113,33 +1123,60 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
   }, [p.tableOpen, p.game.theme, shownCustom?.accent, shownCustom?.tint]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const baseNow = (): 'dark' | 'light' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  /** Back to the plain theme for everyone: no colours of the game's own. */
+  const clearGame = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    draftRef.current = undefined;
+    setDraft(undefined);
+    void p.onSave({ ...gameRef.current, themeCustom: undefined });
+  };
   const setForAll = (on: boolean) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     draftRef.current = undefined;
     setDraft(undefined);
-    // Ticked: everyone gets what this screen shows now, so nothing jumps for the GM.
-    void p.onSave({ ...gameRef.current, theme: on ? baseNow() : undefined, themeCustom: undefined });
-  };
-  const pickTheme = (t: ThemePref) => {
-    if (!forAll) return setOwn.theme(t);
-    if (t === 'system') return;
-    void p.onSave({ ...gameRef.current, theme: t, themeCustom: waiting() });
+    // Ticked: everyone gets what this screen shows now, the GM's own accent and background
+    // included, so nothing jumps for the GM (2026-12-19).
+    const base = baseNow();
+    const accent = !on ? undefined : own.accent;
+    const tint = !on ? undefined : tintOf(base, own.background);
+    const themeCustom = accent || tint ? { accent: accent ?? BASES[base].accent, tint: tint ?? plainTint(base) } : undefined;
+    void p.onSave({ ...gameRef.current, theme: on ? base : undefined, themeCustom });
   };
   const gameBase = p.game.theme ?? 'dark';
-  const pickAccent = (a: string | undefined) => {
-    if (!forAll) return setOwn.accent(a);
-    if (a === undefined) {
-      // Back to the plain theme: the tint goes too.
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      draftRef.current = undefined;
-      setDraft(undefined);
-      return void p.onSave({ ...gameRef.current, themeCustom: undefined });
+  const pickTheme = (t: ThemePref) => {
+    if (!forAll) return setOwn.theme(t);
+    if (t === 'system' || t === gameBase) return;
+    // The game's colours follow to the other base: the theme's own stays the theme's own,
+    // and a ready background becomes the same ready background made for that base.
+    const c = waiting();
+    let themeCustom = c;
+    if (c) {
+      const from = gameBase;
+      const ready = READY_TINTS[from].find((r) => r.hex === c.tint);
+      const accent = c.accent === BASES[from].accent ? BASES[t].accent : c.accent;
+      const tint = c.tint === plainTint(from) ? plainTint(t) : ready ? tintOf(t, ready.id)! : c.tint;
+      themeCustom = accent === BASES[t].accent && tint === plainTint(t) ? undefined : { accent, tint };
     }
-    change({ accent: a, tint: draftRef.current?.tint ?? plainTint(gameBase) });
+    void p.onSave({ ...gameRef.current, theme: t, themeCustom });
   };
-  const pickTint = (tint: string) => change({ accent: draftRef.current?.accent ?? BASES[gameBase].accent, tint });
+  /** One of the game's two colours changed; both back to the theme's own means no colours of its own. */
+  const changeGame = (next: { accent: string; tint: string }) => {
+    if (next.accent === BASES[gameBase].accent && next.tint === plainTint(gameBase)) return clearGame();
+    change(next);
+  };
+  const gameAccent = draft?.accent ?? BASES[gameBase].accent;
+  const gameTint = draft?.tint ?? plainTint(gameBase);
+  const pickAccent = (a: string | undefined) => (forAll ? changeGame({ accent: a ?? BASES[gameBase].accent, tint: gameTint }) : setOwn.accent(a));
+  const pickBackground = (v: string | undefined) => (forAll ? changeGame({ accent: gameAccent, tint: tintOf(gameBase, v) ?? plainTint(gameBase) }) : setOwn.background(v));
+  const resetLook = () => {
+    if (!forAll) return setOwn.resetLook();
+    setOwn.font('default');
+    clearGame();
+  };
+  const lookChanged = own.font !== 'default' || (forAll ? !!draft : !!own.accent || !!own.background);
+  const forAllNote = forAll ? '; for everyone' : '';
 
   return (
     <div className="gs-rows" data-set="look" data-section="theme">
@@ -1152,10 +1189,22 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
         <div className="gs-pick"><ThemePicker value={forAll ? gameBase : own.theme} onChange={pickTheme} locked={forAll && p.readOnly} noSystem={forAll} /></div>
       </div>
       <div className="set-row">
-        <span className="set-label grow">Accent colour<span className="faint"> · the first one is the theme's own colour{forAll ? '; for everyone' : ''}</span></span>
-        <AccentPicker value={forAll ? draft?.accent : own.accent} own={forAll ? BASES[gameBase].accent : accentOfTheme(own.theme)} onChange={pickAccent} locked={forAll && p.readOnly} />
+        <span className="set-label grow">Accent colour<span className="faint"> · the first one is the theme's own colour{forAllNote}</span></span>
+        <AccentPicker value={forAll ? (draft && draft.accent !== BASES[gameBase].accent ? draft.accent : undefined) : own.accent} own={forAll ? BASES[gameBase].accent : accentOfTheme(own.theme)} onChange={pickAccent} locked={forAll && p.readOnly} />
+      </div>
+      <div className="set-row" data-theme-custom-row>
+        <span className="set-label grow">Background<span className="faint"> · mixed into the page and panels; text stays readable{forAllNote}</span></span>
+        <BackgroundPicker base={forAll ? gameBase : baseFor(own.theme)} value={forAll ? (draft && draft.tint !== plainTint(gameBase) ? draft.tint : undefined) : own.background} onChange={pickBackground} locked={forAll && p.readOnly} />
+      </div>
+      <div className="set-row tall">
+        <span className="set-label grow">Font<span className="faint"> · for this computer{forAll ? '; each player keeps their own' : ''}</span></span>
+        <div className="gs-pick"><FontPicker value={own.font} onChange={setOwn.font} /></div>
       </div>
       <ScaleRow scale={own.scale} onScale={setOwn.scale} />
+      <div className="set-row">
+        <span className="grow" />
+        <ResetLook changed={lookChanged} onReset={resetLook} note={forAll ? "Your font, and the game's accent colour and background" : undefined} />
+      </div>
       <label className="set-row check">
         <input type="checkbox" data-game-theme-all checked={forAll} disabled={p.readOnly} onChange={(e) => setForAll(e.target.checked)} />
         <span className="grow">
@@ -1163,17 +1212,11 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
           <br />
           <span className="faint small">
             {forAll
-              ? `On: players get the ${custom ? 'custom ' : ''}${gameBase} theme chosen above, and the theme row in their settings is greyed out. “System” is off, because a game cannot follow each computer.`
-              : 'On: players get your theme, and the theme row in their settings is greyed out. Off: the theme above is for this computer only.'}
+              ? `On: players get the ${custom ? 'custom ' : ''}${gameBase} theme chosen above with its accent colour and background, and those rows in their settings are greyed out; font and size stay each player's own. “System” is off, because a game cannot follow each computer.`
+              : 'On: players get your theme, accent colour and background, and those rows in their settings are greyed out; font and size stay each player\'s own. Off: the rows above are for this computer only.'}
           </span>
         </span>
       </label>
-      {forAll && (
-        <div className="set-row" data-theme-custom-row>
-          <span className="set-label grow">Background tint <span className="gs-badge">GM only</span><span className="faint"> · a colour mixed lightly into the backgrounds; text stays readable</span></span>
-          <input type="color" className="set-color" data-game-theme-tint aria-label="Background tint" disabled={p.readOnly} value={draft?.tint ?? plainTint(gameBase)} onChange={(e) => pickTint(e.target.value.toLowerCase())} />
-        </div>
-      )}
       {/* Not decided yet (GM, 2026-12-17: "under a feature flag in the GM's settings"); may change or go. */}
       <label className="set-row check" data-section="trying">
         <input

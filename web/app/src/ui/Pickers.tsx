@@ -3,11 +3,11 @@
 // behave the same (GM, 2026-12-18: "GM picture, name, camera and so on must look the same
 // as the players' settings", and the layout drawings and theme cards go to both).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, playTestSound, watchLevel, type Devices } from '../rtc/media';
-import { BASES } from './colors';
+import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
 import { LAYOUTS, type LayoutPref } from './layout';
-import { SCALE_MAX, SCALE_MIN, type ThemePref } from './theme';
+import { FONTS, SCALE_MAX, SCALE_MIN, type FontId, type ThemePref } from './theme';
 
 /** The base shown now, for "System". */
 const shownBase = (): 'dark' | 'light' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
@@ -96,10 +96,25 @@ export function ThemePicker(p: { value: ThemePref | undefined; onChange: (t: The
 export const ACCENTS = ['#e0a64a', '#e2674f', '#d9558f', '#9b6fe0', '#4f8fe6', '#2aa6a0', '#4faa5d'];
 
 /**
- * The accent colour: the theme's own first, then ready colours, then any colour.
+ * "Own colour" (2026-12-19): a round swatch at the end of a row, a rainbow until a colour
+ * is picked, then that colour. The browser's colour input lies over it, invisible, so a
+ * click opens the browser's own picker.
+ */
+function OwnColour(p: { value: string | undefined; start: string; on: boolean; label: string; locked?: boolean; square?: boolean; pickedStyle?: CSSProperties; hook: Record<string, string>; onChange: (hex: string) => void }) {
+  return (
+    <label className={'swatch own-pick' + (p.square ? ' bg' : '') + (p.on ? ' on picked' : '')} title={p.on && p.value ? `${p.label}: ${p.value}` : p.label} style={p.on && p.value ? (p.pickedStyle ?? ({ '--picked': p.value } as CSSProperties)) : undefined}>
+      <span>+</span>
+      <input type="color" {...p.hook} aria-label={p.label} disabled={!!p.locked} value={p.value ?? p.start} onChange={(e) => p.onChange(e.target.value.toLowerCase())} />
+    </label>
+  );
+}
+
+/**
+ * The accent colour: the theme's own first, then ready colours, then "own colour".
  * `own` is the colour of the first swatch (the theme's accent).
  */
 export function AccentPicker(p: { value: string | undefined; own: string; onChange: (a: string | undefined) => void; locked?: boolean }) {
+  const mine = !!p.value && !ACCENTS.includes(p.value);
   return (
     <div className="swatches" role="radiogroup" aria-label="Accent colour">
       <button type="button" role="radio" aria-checked={!p.value} className={'swatch' + (!p.value ? ' on' : '')} data-act="accent-reset" disabled={!!p.locked} title="The theme's own accent colour" style={{ background: p.own }} onClick={() => p.onChange(undefined)}>
@@ -108,16 +123,63 @@ export function AccentPicker(p: { value: string | undefined; own: string; onChan
       {ACCENTS.map((a) => (
         <button key={a} type="button" role="radio" aria-checked={p.value === a} className={'swatch' + (p.value === a ? ' on' : '')} data-accent-swatch={a} disabled={!!p.locked} title={a} style={{ background: a }} onClick={() => p.onChange(a)} />
       ))}
-      <input
-        type="color"
-        className={'set-color' + (p.value && !ACCENTS.includes(p.value) ? ' on' : '')}
-        data-accent-pick
-        aria-label="Any other accent colour"
-        title="Any other colour"
-        disabled={!!p.locked}
-        value={p.value ?? p.own}
-        onChange={(e) => p.onChange(e.target.value.toLowerCase())}
-      />
+      <OwnColour value={p.value} start={p.own} on={mine} label="Own accent colour" locked={p.locked} hook={{ 'data-accent-pick': '' }} onChange={p.onChange} />
+    </div>
+  );
+}
+
+/**
+ * The background (2026-12-19): the theme's own first, then ready tints made for this base,
+ * then "own colour". `value` is what is stored: a ready tint's id or "#rrggbb". Each swatch
+ * shows the result on this base (page colour with a tile corner), not the raw tint.
+ */
+export function BackgroundPicker(p: { base: 'dark' | 'light'; value: string | undefined; onChange: (v: string | undefined) => void; locked?: boolean }) {
+  const ready = READY_TINTS[p.base];
+  const tint = tintOf(p.base, p.value);
+  const readyOn = (id: string, hex: string) => p.value === id || (isHex(p.value) && p.value.toLowerCase() === hex);
+  const mine = !!tint && !ready.some((t) => readyOn(t.id, t.hex));
+  const face = (t: string | undefined) => {
+    const v = tintPreview(p.base, t);
+    return { background: `linear-gradient(135deg, ${v.bg} 0 55%, ${v.tile} 55% 100%)`, borderColor: v.line };
+  };
+  return (
+    <div className="swatches" role="radiogroup" aria-label="Background">
+      <button type="button" role="radio" aria-checked={!tint} className={'swatch bg' + (!tint ? ' on' : '')} data-act="bg-reset" disabled={!!p.locked} title="The theme's own background" style={face(undefined)} onClick={() => p.onChange(undefined)} />
+      {ready.map((t) => (
+        <button key={t.id} type="button" role="radio" aria-checked={readyOn(t.id, t.hex)} className={'swatch bg' + (readyOn(t.id, t.hex) ? ' on' : '')} data-bg-swatch={t.id} disabled={!!p.locked} title={t.name} style={face(t.hex)} onClick={() => p.onChange(t.id)} />
+      ))}
+      <OwnColour value={mine ? tint : undefined} start={BASES[p.base].bg} on={mine} label="Own background colour" locked={p.locked} square pickedStyle={mine ? face(tint) : undefined} hook={{ 'data-bg-pick': '' }} onChange={p.onChange} />
+    </div>
+  );
+}
+
+/** The interface font (2026-12-19): each choice drawn in its own face. */
+export function FontPicker(p: { value: FontId; onChange: (f: FontId) => void }) {
+  const what = FONTS.find((f) => f.id === p.value)?.what;
+  return (
+    <>
+      <div className="font-picks" role="radiogroup" aria-label="Interface font">
+        {FONTS.map((f) => (
+          <button key={f.id} type="button" role="radio" aria-checked={p.value === f.id} className={p.value === f.id ? 'on' : ''} data-font-pick={f.id} title={f.what} style={{ fontFamily: f.stack }} onClick={() => p.onChange(f.id)}>
+            <b>Aa</b>
+            <span>{f.label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="faint small" data-font-what>{what}. Only faces already on this computer; nothing is downloaded.</div>
+    </>
+  );
+}
+
+/**
+ * "Back to the theme's own": font, accent and background at once. `note` says what it
+ * puts back where that is not all three (a player under the GM's theme: the font only).
+ */
+export function ResetLook(p: { changed: boolean; onReset: () => void; note?: string }) {
+  return (
+    <div className="look-reset">
+      <button type="button" className="set-step" data-act="look-reset" disabled={!p.changed} onClick={p.onReset}>Back to the theme's own</button>
+      <span className="faint small">{p.changed ? (p.note ?? 'Font, accent colour and background') : "Font, accent colour and background are the theme's own"}</span>
     </div>
   );
 }

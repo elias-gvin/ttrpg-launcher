@@ -4,11 +4,12 @@
 // The GM's two other groups, the game and the workspace, are on the Game settings page.
 
 import type { Devices } from '../rtc/media';
+import { BASES } from './colors';
 import { ReportProblem } from './Report';
 import type { LayoutPref } from './layout';
 import { usePanelWidth } from './Panel';
-import { AccentPicker, accentOfTheme, DeviceSettings, LayoutPicker, ScaleRow, SoundSettings, ThemePicker } from './Pickers';
-import type { ThemePref } from './theme';
+import { AccentPicker, accentOfTheme, BackgroundPicker, DeviceSettings, FontPicker, LayoutPicker, ResetLook, ScaleRow, SoundSettings, ThemePicker } from './Pickers';
+import { baseFor, type FontId, type ThemePref } from './theme';
 import { ProfileBlock } from './Profile';
 
 export interface SettingsProps {
@@ -45,17 +46,29 @@ export interface SettingsProps {
   onScale: (s: number) => void;
   /** Set by the GM for everyone at this table; the person's own switch is then greyed out. */
   enforcedTheme?: 'dark' | 'light';
-  /** The GM's theme is custom (N7): its own colours over that base. */
-  enforcedCustom?: boolean;
+  /** The GM's theme is custom (N7): its own colours over that base, shown in the greyed rows. */
+  enforcedCustom?: { accent: string; tint: string };
   /** This person's own accent colour, "#rrggbb" (N7); absent: the theme's own. */
   accent?: string;
   onAccent: (a: string | undefined) => void;
+  /** This person's own background for the base shown now (a ready tint's id or "#rrggbb"); absent: the theme's own. */
+  background?: string;
+  onBackground: (v: string | undefined) => void;
+  /** The interface font; stays the person's under the GM's theme. */
+  font: FontId;
+  onFont: (f: FontId) => void;
+  /** Font, accent and background back to the theme's own (under the GM's theme: the font only). */
+  onResetLook: () => void;
   /** How this page is at the table, in words, for "Report a problem": GM, player, guest player, spectator. */
   role: string;
 }
 
 export function Settings(p: SettingsProps) {
   const { width, handle } = usePanelWidth('panel-resize');
+  // Under the GM's theme the greyed rows show the GM's colours (the theme's own where the GM left them so).
+  const gmBase = p.enforcedTheme;
+  const gmAccent = gmBase && p.enforcedCustom && p.enforcedCustom.accent !== BASES[gmBase].accent ? p.enforcedCustom.accent : undefined;
+  const gmTint = gmBase && p.enforcedCustom && p.enforcedCustom.tint !== BASES[gmBase].bg ? p.enforcedCustom.tint : undefined;
 
   return (
     <aside className="chat settings-panel" data-settings style={{ width }}>
@@ -111,15 +124,24 @@ export function Settings(p: SettingsProps) {
           <ThemePicker value={p.theme} onChange={p.onTheme} locked={!!p.enforcedTheme} />
           {p.enforcedTheme ? (
             <div className="small set-enforced" data-theme-enforced={p.enforcedTheme}>
-              🔒 The GM set {p.enforcedCustom ? `a custom ${p.enforcedTheme} theme` : `the ${p.enforcedTheme} theme`} for everyone in this game.{p.isGm ? ' Change it in Game settings.' : ' Your own choice comes back in other games.'}
+              🔒 The GM set {p.enforcedCustom ? `a custom ${p.enforcedTheme} theme` : `the ${p.enforcedTheme} theme`} for everyone in this game: theme, accent colour and background. Font and size stay yours.{p.isGm ? ' Change it in Game settings.' : ' Your own colours come back in other games.'}
             </div>
           ) : (
             <div className="faint small">System follows your computer's own setting.</div>
           )}
           <div className="set-label">Accent colour</div>
           {/* A device setting like the theme; the GM's theme for everyone wins while it is set. */}
-          <AccentPicker value={p.accent} own={accentOfTheme(p.theme)} onChange={p.onAccent} locked={!!p.enforcedTheme} />
+          <AccentPicker value={p.enforcedTheme ? gmAccent : p.accent} own={accentOfTheme(p.enforcedTheme ?? p.theme)} onChange={p.onAccent} locked={!!p.enforcedTheme} />
+          <div className="set-label">Background<span className="faint"> · mixed into the page and panels; text stays readable</span></div>
+          <BackgroundPicker base={p.enforcedTheme ?? baseFor(p.theme)} value={p.enforcedTheme ? gmTint : p.background} onChange={p.onBackground} locked={!!p.enforcedTheme} />
+          <div className="set-label">Font{p.enforcedTheme && <span className="faint"> · yours, also in this game</span>}</div>
+          <FontPicker value={p.font} onChange={p.onFont} />
           <ScaleRow scale={p.scale} onScale={p.onScale} />
+          {p.enforcedTheme ? (
+            <ResetLook changed={p.font !== 'default'} onReset={p.onResetLook} note="The font; the GM sets the accent colour and background in this game" />
+          ) : (
+            <ResetLook changed={p.font !== 'default' || !!p.accent || !!p.background} onReset={p.onResetLook} />
+          )}
         </section>
         <ReportProblem role={p.role} />
       </div>

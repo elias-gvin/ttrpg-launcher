@@ -23,6 +23,13 @@ export interface Prefs {
   theme?: 'system' | 'dark' | 'light';
   /** This person's own accent colour, "#rrggbb" (N7). Absent: the theme's own. The GM's theme overrides it. */
   accent?: string;
+  /**
+   * This person's own background (2026-12-19), per base theme, because a tint made for
+   * dark would not fit light: a ready tint's id ("blue") or "#rrggbb". Absent: the theme's own.
+   */
+  background?: { dark?: string; light?: string };
+  /** The interface font (2026-12-19): one of FONTS in ui/theme.ts. Absent: the theme's own. Stays the person's while the GM sets a theme. */
+  font?: string;
   /** The browser's noise suppression, echo cancelling and automatic volume. Absent: on. */
   cleanup?: boolean;
   /** Size of the whole interface, 0.8 to 1.5. Absent: 1. */

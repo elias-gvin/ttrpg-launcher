@@ -68,7 +68,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* --font: the person's interface font (2026-12-19), set on <html> by ui/theme.ts; the default is the same stack as DEFAULT_FONT there. */
+  font: 14px/1.45 var(--font, Inter, system-ui, -apple-system, "Segoe UI", sans-serif);
 }
 h1 { margin: 4px 0 0; font-size: 28px; font-weight: 600; line-height: 1.2; }
 p { margin: 0; }
@@ -697,8 +698,23 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel) inset; }
 .swatch:disabled, .swatches input:disabled { opacity: .4; }
 .swatch-own { font-size: 11px; font-weight: 700; color: rgba(0, 0, 0, .6); }
-.swatches input[type=color].set-color { width: 30px; height: 26px; padding: 1px 2px; border-radius: 6px; }
-.swatches input[type=color].set-color.on { border-color: var(--text); }
+/* "Own colour" (2026-12-19): a swatch like the others, a rainbow ring until a colour is picked; the browser's colour input lies over it, invisible, and opens on a click. */
+.swatch.own-pick { position: relative; background: conic-gradient(#e2674f, #e0a64a, #4faa5d, #2aa6a0, #4f8fe6, #9b6fe0, #d9558f, #e2674f); }
+.swatch.own-pick.picked { background: var(--picked); }
+.swatch.own-pick > span { width: 12px; height: 12px; border-radius: 50%; background: var(--panel); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--text); pointer-events: none; }
+.swatch.own-pick.picked > span { display: none; }
+.swatch.own-pick > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; padding: 0; border: 0; cursor: pointer; }
+.swatch.own-pick:has(input:disabled) { opacity: .4; }
+.swatch.own-pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A background swatch shows the result: the page colour with a tile corner. */
+.swatch.bg { border-radius: 7px; width: 27px; border: 1px solid var(--line-strong); }
+.swatch.bg.on { border: 2px solid var(--text); }
+/* The font row: each choice drawn in its own face. */
+.font-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.font-picks > button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px 4px; font-size: 12px; background: var(--panel); min-width: 0; }
+.font-picks > button b { font-size: 18px; font-weight: 600; line-height: 1.2; }
+.font-picks > button.on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.look-reset { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .set-row input[type=color].set-color { width: 34px; height: 28px; padding: 1px 2px; border-radius: 6px; flex: none; }
 .gs-card .set-row select[data-set-gate] { min-width: 0; }
 .gs-more { font-size: 13px; }

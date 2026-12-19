@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from 'react';
 import type { LayoutPref } from './layout';
 import type { DeviceProps } from './Pickers';
-import type { ThemePref } from './theme';
+import type { FontId, ThemePref } from './theme';
 
 export interface LiveDevices extends Omit<DeviceProps, 'check' | 'camNote' | 'soundNote'> {
   layout: LayoutPref;
@@ -18,6 +18,12 @@ export interface LiveDevices extends Omit<DeviceProps, 'check' | 'camNote' | 'so
   onScale: (s: number) => void;
   accent?: string;
   onAccent: (a: string | undefined) => void;
+  /** The own background for the base shown now (a ready tint's id or "#rrggbb"). */
+  background?: string;
+  onBackground: (v: string | undefined) => void;
+  font: FontId;
+  onFont: (f: FontId) => void;
+  onResetLook: () => void;
 }
 
 let live: LiveDevices | null = null;
@@ -27,7 +33,7 @@ const listeners = new Set<() => void>();
 /** Everything but the functions: a change here means the sheet must draw again. */
 function shown(d: LiveDevices | null): unknown[] {
   if (!d) return [null];
-  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent];
+  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent, d.background, d.font];
 }
 
 /** Called by the GM's table after every render, and with null when it closes. */

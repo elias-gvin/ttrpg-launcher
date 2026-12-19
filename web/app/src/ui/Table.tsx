@@ -17,7 +17,7 @@ import { MusicBar, MusicMenu, useGmMusic } from './Music';
 import { Settings } from './Settings';
 import { Stage } from './Stage';
 import { useSpeaker } from './speaker';
-import { applyTheme, clampScale, enforceTheme, type ThemePref } from './theme';
+import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, type ThemePref } from './theme';
 import { setLiveDevices, type LiveDevices } from './liveDevices';
 import { Tile } from './Tile';
 
@@ -239,6 +239,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => enforceTheme(enforced, custom), [enforced, customKey]);
   const [accent, setAccent] = useState(() => loadPrefs().accent);
+  // The person's own background, kept per base, and font (2026-12-19).
+  const [background, setBackground] = useState(() => loadPrefs().background);
+  const [font, setFont] = useState(() => fontOf(loadPrefs().font));
 
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
@@ -445,6 +448,17 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     onScale: (v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); },
     accent,
     onAccent: (a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); },
+    background: ownBackground(background, baseFor(theme)),
+    onBackground: (v) => { const next = { ...loadPrefs().background, [baseFor(theme)]: v }; setBackground(next); savePrefs({ background: next }); applyTheme(); },
+    font,
+    onFont: (f) => { setFont(f); savePrefs({ font: f === 'default' ? undefined : f }); applyTheme(); },
+    // Under the GM's theme only the font is the person's to put back (the rows of the others are greyed).
+    onResetLook: () => {
+      setFont('default');
+      if (enforced) savePrefs({ font: undefined });
+      else { setAccent(undefined); setBackground(undefined); savePrefs({ font: undefined, accent: undefined, background: undefined }); }
+      applyTheme();
+    },
   };
   const isGmTable = session.isGm;
   useEffect(() => {
@@ -683,7 +697,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           profileKey={'profile:' + id}
           {...deviceSide}
           enforcedTheme={enforced}
-          enforcedCustom={!!custom}
+          enforcedCustom={custom}
           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}

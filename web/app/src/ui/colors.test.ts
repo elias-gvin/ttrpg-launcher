@@ -1,8 +1,8 @@
 // The themes' colour sums (N7): custom colours never make text hard to read.
 
 import { describe, expect, it } from 'vitest';
-import { accentVars, BASES, contrast, customVars, isHex, MIN_FAINT_CONTRAST, MIN_TEXT_CONTRAST, mix, onAccent, tintStrength } from './colors';
-import { themeVars } from './theme';
+import { accentVars, BASES, contrast, customVars, isHex, MIN_FAINT_CONTRAST, MIN_TEXT_CONTRAST, mix, onAccent, READY_TINTS, tintOf, tintPreview, tintStrength } from './colors';
+import { DEFAULT_FONT, FONTS, fontOf, ownBackground, themeVars } from './theme';
 
 // The stylesheet as text, read from disk: vitest hands a CSS import over empty. Through a
 // name in a variable, because this project has no Node types for the type checker.
@@ -120,5 +120,71 @@ describe('colours', () => {
     expect(themeVars('dark', { base: 'dark' }, '#4c8dff')).toEqual({});
     expect(themeVars('light', { base: 'light', custom: { accent: '#ff0000', tint: '#00ff00' } }, '#4c8dff')['--accent']).not.toBe('#4c8dff');
     expect(themeVars('dark', undefined, 'red')).toEqual({});
+  });
+
+  it('ready background tints: made per base, each goes in fully, keeps text readable and is tellable from the others', () => {
+    for (const base of ['dark', 'light'] as const) {
+      const b = BASES[base];
+      const seen: string[] = [b.bg];
+      for (const t of READY_TINTS[base]) {
+        expect(`${base} ${t.id} ${tintStrength(b, t.hex)}`).toBe(`${base} ${t.id} 1`);
+        const v = customVars(b, b.accent, t.hex);
+        for (const s of [v['--bg'], v['--panel'], v['--raised'], v['--tile'], v['--hover']]) {
+          expect(contrast(b.text, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+          expect(contrast(b.dim, s)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        }
+        // The page colour differs from the theme's own and from every other ready tint by
+        // at least 12 steps in some channel, so the swatches can be told apart.
+        const bg = tintPreview(base, t.hex).bg;
+        for (const o of seen) {
+          const d = Math.max(...[1, 3, 5].map((i) => Math.abs(parseInt(bg.slice(i, i + 2), 16) - parseInt(o.slice(i, i + 2), 16))));
+          expect(`${base} ${t.id} vs ${o}: ${d >= 12}`).toBe(`${base} ${t.id} vs ${o}: true`);
+        }
+        seen.push(bg);
+      }
+      expect(READY_TINTS[base].map((t) => t.id)).toEqual(READY_TINTS.dark.map((t) => t.id));
+    }
+  });
+
+  it('a stored background: a ready id gives that base\'s colour, "#rrggbb" itself, anything else nothing', () => {
+    expect(tintOf('dark', 'blue')).toBe(READY_TINTS.dark[0].hex);
+    expect(tintOf('light', 'blue')).toBe(READY_TINTS.light[0].hex);
+    expect(tintOf('dark', '#AABBCC')).toBe('#aabbcc');
+    for (const bad of [undefined, '', 'red', 'url(x)', '#abc', 'constructor', '__proto__']) expect(tintOf('dark', bad)).toBeUndefined();
+    expect(tintPreview('dark', undefined)).toEqual({ bg: BASES.dark.bg, tile: BASES.dark.tile, line: BASES.dark.lineStrong });
+    // Kept per base: the dark one does not leak into light.
+    expect(ownBackground({ dark: 'teal' }, 'dark')).toBe('teal');
+    expect(ownBackground({ dark: 'teal' }, 'light')).toBeUndefined();
+    expect(ownBackground({ light: 'nonsense' }, 'light')).toBeUndefined();
+    expect(ownBackground(undefined, 'dark')).toBeUndefined();
+  });
+
+  it('own background and accent together; any theme of the GM puts both aside', () => {
+    const tint = READY_TINTS.dark[0].hex;
+    const own = themeVars('dark', undefined, undefined, tint);
+    expect(own['--bg']).toBe(customVars(BASES.dark, BASES.dark.accent, tint)['--bg']);
+    expect(own['--accent']).toBe(BASES.dark.accent);
+    expect(themeVars('dark', undefined, '#4faa5d', tint)['--accent']).toBe(customVars(BASES.dark, '#4faa5d', tint)['--accent']);
+    expect(themeVars('dark', { base: 'dark' }, '#4faa5d', tint)).toEqual({});
+    const gm = themeVars('light', { base: 'light', custom: { accent: '#9b6fe0', tint: '#b4c6e0' } }, '#4faa5d', tint);
+    expect(gm).toEqual(customVars(BASES.light, '#9b6fe0', '#b4c6e0'));
+    // Whatever own colour is picked, words on accent buttons read.
+    for (const c of PICKS) {
+      const v = themeVars('dark', undefined, c, c);
+      expect(contrast(v['--on-accent'], v['--accent'])).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+  });
+
+  it('fonts: five choices from faces already on computers, each ending in a generic family; anything else is the default', () => {
+    expect(FONTS.map((f) => f.id)).toEqual(['default', 'sans', 'serif', 'rounded', 'mono']);
+    for (const f of FONTS) {
+      expect(f.stack).toMatch(/(sans-serif|serif|monospace)$/);
+      expect(f.stack).not.toMatch(/url\(|@import|https?:/);
+    }
+    expect(FONTS[0].stack).toBe(DEFAULT_FONT);
+    // The default is the body's own stack in styles.css.
+    expect(styles).toContain(`var(--font, ${DEFAULT_FONT})`);
+    expect(fontOf('serif')).toBe('serif');
+    for (const bad of [undefined, '', 'Comic Sans', 'constructor', 3]) expect(fontOf(bad)).toBe('default');
   });
 });

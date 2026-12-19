@@ -2,10 +2,12 @@
 // a GM can set one theme for everyone at a table, which then wins while the person is
 // at that table (item 64). N7: the GM's theme can be custom (a base, an accent colour and
 // a background tint), and each person can pick their own accent colour, which the GM's
-// theme overrides while it is set.
+// theme overrides while it is set. 2026-12-19: each person can also pick a font and a
+// background of their own. The GM's theme for everyone fixes theme, accent and background;
+// font and size stay the person's, because they are about reading comfort.
 
 import { loadPrefs } from '../state/prefs';
-import { accentVars, BASES, customVars, isHex, VAR_NAMES, type ThemeVars } from './colors';
+import { accentVars, BASES, customVars, isHex, tintOf, VAR_NAMES, type ThemeVars } from './colors';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 export type ThemeBase = 'dark' | 'light';
@@ -17,24 +19,60 @@ export interface Enforced { base: ThemeBase; custom?: CustomTheme }
 let enforced: Enforced | undefined;
 const system = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
 
-/** The variables to set over the base: the GM's custom colours, else the person's own accent, else none. */
-export function themeVars(base: ThemeBase, gm: Enforced | undefined, ownAccent: string | undefined): ThemeVars {
+/**
+ * The variables to set over the base: the GM's custom colours, else the person's own
+ * accent and background, else none. Any theme the GM sets for everyone, plain or custom,
+ * puts the person's own colours aside while it is on.
+ */
+export function themeVars(base: ThemeBase, gm: Enforced | undefined, ownAccent: string | undefined, ownTint?: string): ThemeVars {
   if (gm?.custom && isHex(gm.custom.accent) && isHex(gm.custom.tint)) return customVars(BASES[base], gm.custom.accent, gm.custom.tint);
-  if (!gm && isHex(ownAccent)) return accentVars(BASES[base], ownAccent);
+  if (gm) return {};
+  if (isHex(ownTint)) return customVars(BASES[base], isHex(ownAccent) ? ownAccent : BASES[base].accent, ownTint);
+  if (isHex(ownAccent)) return accentVars(BASES[base], ownAccent);
   return {};
 }
+
+/** The theme's own face: the same stack as body in styles.css. */
+export const DEFAULT_FONT = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/**
+ * Interface fonts (2026-12-19): only faces already on people's computers, nothing is
+ * downloaded. Each stack ends in a generic family, so a computer with none of the named
+ * faces still gets a face of that kind.
+ */
+export const FONTS = [
+  { id: 'default', label: 'Default', what: "The theme's own", stack: DEFAULT_FONT },
+  { id: 'sans', label: 'Sans', what: "Your system's own face", stack: 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial, sans-serif' },
+  { id: 'serif', label: 'Serif', what: 'A book face', stack: 'Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, "Noto Serif", "DejaVu Serif", serif' },
+  { id: 'rounded', label: 'Rounded', what: 'Soft round letters, where the computer has such a face', stack: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, Comfortaa, Manjari, "Arial Rounded MT", "Arial Rounded MT Bold", Calibri, sans-serif' },
+  { id: 'mono', label: 'Mono', what: 'Every letter the same width', stack: 'ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace' },
+] as const;
+export type FontId = (typeof FONTS)[number]['id'];
+/** A stored font as one of FONTS; anything else is the default. */
+export const fontOf = (v: unknown): FontId => (FONTS.find((f) => f.id === v)?.id ?? 'default');
+
+/** A person's own background for one base, kept per base (prefs.background), as a stored value. */
+export const ownBackground = (bg: { dark?: string; light?: string } | undefined, base: ThemeBase): string | undefined => {
+  const v = bg?.[base];
+  return isHex(v) || tintOf(base, v) ? v : undefined;
+};
+
+/** The base shown when the person's own choice is in force. */
+export const baseFor = (t: ThemePref): ThemeBase => (t === 'system' ? (system?.matches ? 'light' : 'dark') : t);
 
 function apply(): void {
   const prefs = loadPrefs();
   const own = prefs.theme ?? 'system';
-  const theme = enforced?.base ?? (own === 'system' ? (system?.matches ? 'light' : 'dark') : own);
+  const theme = enforced?.base ?? baseFor(own);
   const root = document.documentElement;
   root.dataset.theme = theme;
-  // For tests and for CSS: "custom" while the GM's custom theme is on, "accent" for the person's own accent.
-  const mark = enforced?.custom ? 'custom' : isHex(prefs.accent) && !enforced ? 'accent' : '';
+  const tint = tintOf(theme, ownBackground(prefs.background, theme));
+  // For tests and for CSS: "custom" while the GM's custom theme is on, "background" for the
+  // person's own background (with or without an own accent), "accent" for an own accent alone.
+  const mark = enforced?.custom ? 'custom' : enforced ? '' : tint ? 'background' : isHex(prefs.accent) ? 'accent' : '';
   if (mark) root.dataset.themeCustom = mark;
   else delete root.dataset.themeCustom;
-  const vars = themeVars(theme, enforced, prefs.accent);
+  const vars = themeVars(theme, enforced, prefs.accent, tint);
   for (const name of VAR_NAMES) {
     if (vars[name]) root.style.setProperty(name, vars[name]);
     else root.style.removeProperty(name);
@@ -42,6 +80,11 @@ function apply(): void {
   // The size of the whole interface (GM, 2026-12-17), also a choice of this device.
   const scale = clampScale(prefs.scale ?? 1);
   root.style.setProperty('zoom', scale === 1 ? '' : String(scale));
+  // The font stays the person's, also under the GM's theme (reading comfort).
+  const font = fontOf(prefs.font);
+  root.dataset.font = font;
+  if (font === 'default') root.style.removeProperty('--font');
+  else root.style.setProperty('--font', FONTS.find((f) => f.id === font)!.stack);
 }
 
 export const SCALE_MIN = 0.8;
