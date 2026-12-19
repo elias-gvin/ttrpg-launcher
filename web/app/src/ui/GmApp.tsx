@@ -188,10 +188,13 @@ export function GmApp() {
   }
 
   const liveGame = live ? games.find((g) => g.id === live.gameId) ?? null : null;
-  // One way each way (GM, 2026-12-19: "this is duplication"): Game settings goes to the table only by
-  // "Go to the table" in its session row, and the table comes back here by this one button.
-  const toSettings = (
-    <button className="to-settings" data-act="open-settings" onClick={() => setView('settings')}>⚙ Game settings</button>
+  // The two-part switch at the table (GM, 2026-12-19 09:15: "I didn't mean remove the toggle").
+  // On Game settings it does not come back to the workspace line: there "Go to the table" in the game's row is the way.
+  const switcher = (
+    <div className="switch" role="tablist">
+      <button role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} data-act="show-table" onClick={() => setView('table')}>🎲 Table</button>
+      <button role="tab" aria-selected={view === 'settings'} className={view === 'settings' ? 'on' : ''} data-act="open-settings" onClick={() => setView('settings')}>⚙ Game settings</button>
+    </div>
   );
 
   const openTable = () => {
@@ -218,7 +221,7 @@ export function GmApp() {
               id={liveGame.gmId}
               joined={live.joined}
               gm={gmSide}
-              topSlot={toSettings}
+              topSlot={switcher}
               onSession={setSession}
               startedAt={live.startedAt}
               history={live.history}
@@ -229,7 +232,7 @@ export function GmApp() {
             />
           ) : (
             <div className="with-top">
-              <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{toSettings}</header>
+              <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{switcher}</header>
               <JoinScreen
                 key={(liveGame.gmName ?? '') + (liveGame.gmAvatar?.length ?? 0)}
                 nameFirst

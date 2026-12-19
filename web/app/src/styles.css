@@ -178,7 +178,9 @@ input, select {
 /* M2: the GM's side */
 .with-top { height: 100%; display: flex; flex-direction: column; }
 .with-top .center { flex: 1; min-height: 0; }
-.to-settings { border: 1px solid var(--line-strong); border-radius: 8px; background: none; padding: 7px 14px; color: var(--dim); }
+.switch { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.switch button { border: 0; border-radius: 0; background: none; padding: 7px 14px; color: var(--dim); }
+.switch button.on { background: var(--raised); color: var(--accent); font-weight: 600; }
 .settings-page { min-height: 100%; display: flex; flex-direction: column; }
 .settings-page .topbar { border-bottom: 1px solid var(--line); }
 .settings { width: min(980px, 100%); margin: 0 auto; padding: 28px 24px 60px; display: flex; flex-direction: column; gap: 18px; }

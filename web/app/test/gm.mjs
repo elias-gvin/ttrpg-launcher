@@ -374,6 +374,18 @@ try {
     await until('Bob sees Ann', () => sees(bob, 'Ann'), 60000);
   });
 
+  await check('at the table the GM has the switch Table / Game settings; Game settings has no switch, "Go to the table" in the game\'s row is the way back', async () => {
+    await until('GM at the table', () => has(gm, '.table[data-status=connected]'), 10000);
+    const halves = await gm.evaluate(() => [...document.querySelectorAll('.table .switch[role=tablist] button[role=tab]')].map((b) => [b.textContent.trim(), b.getAttribute('aria-selected')]));
+    if (JSON.stringify(halves) !== JSON.stringify([['🎲 Table', 'true'], ['⚙ Game settings', 'false']])) throw new Error('switch at the table: ' + JSON.stringify(halves));
+    await showSettings();
+    await until('Game settings shown', () => gm.evaluate(() => !!document.querySelector('.settings-page')?.offsetParent || !!document.querySelector('.settings-page')?.getClientRects().length), 10000);
+    if (await has(gm, '.settings-page .switch')) throw new Error('a switch on Game settings');
+    if (!(await has(gm, '[data-act=go-table]'))) throw new Error('no Go to the table in the game\'s row');
+    await click(gm, '[data-act=go-table]');
+    await until('back at the table, Table half on', async () => (await attr(gm, '.table .switch [data-act=show-table]', 'aria-selected')) === 'true' && (await has(gm, '.table[data-status=connected]')), 10000);
+  });
+
   await check('Game settings can be opened during the call: it shows who is in, and the call goes on', async () => {
     await showSettings();
     await until('Ann marked as in the session', async () => (await text(gm, '[data-player="Ann"] .status')).includes('in the session'), 10000);
@@ -590,6 +602,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 27;
+const TOTAL = 28;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

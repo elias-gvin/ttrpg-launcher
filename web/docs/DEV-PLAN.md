@@ -888,9 +888,9 @@ The GM, on Game settings while a session is on, sent a screenshot of the top rig
 
 History: on 2026-12-17 he asked for a jump button beside End session ("I'd prefer having 2") while the top switch already existed, so the double came from adding the button without looking at the switch.
 
-Claude proposed keeping the top switch (same place on both pages, also the way back). The GM overruled it at 01:47: "tbh, I thought to keep in the bottom". Why his choice reads better: the button says in words what it does and sits beside the session's state and End session, so everything about the running session is in one row. At 02:20 he reminded: "u haven't fixed duplication I showed you", so it is built now and not with the polish items.
+Claude proposed keeping the top switch (same place on both pages, also the way back). The GM answered at 01:47: "tbh, I thought to keep in the bottom", meaning: of the two ways to the table on Game settings, keep the one in the game's row ("Go to the table"), not the one in the workspace line. Claude read this as removing the switch everywhere, which he did not choose (corrected 2026-12-19 09:15, see "Morning notes after the night run" below). At 02:20 he reminded: "u haven't fixed duplication I showed you".
 
-As built: the Game settings page has no top switch any more; "Go to the table" in the session row is the one way to the table; at the table the switch is replaced by one button "⚙ Game settings" in the same place as the way back (this last detail is Claude's choice, open to change).
+Built at 02:26 (ccf087b): the Game settings page lost its top switch, which is what he asked; but the table also lost its switch, replaced by one button "⚙ Game settings". That second part was the misreading. Since 2026-12-19 morning the switch Table / Game settings is back at the table as it was; Game settings keeps no switch, and "Go to the table" in the game's row stays the one way to the table there.
 
 #### Icons on the table bar, built (2026-12-19 02:25)
 
@@ -1169,6 +1169,19 @@ Measured (headless, test/_hints.mjs, line box against the stage, every tile and 
 Checked: test/gm.mjs gains "a GM alone at the table" (a second GM in a profile of its own: the line inside the stage, under the tile, off every tile and the bar, centred, at 1440×900 with the chat closed, 2560×1440 and 1280×720 with the chat open). tsc clean; unit tests 309 of 309; test/gm.mjs 27 of 27, call.mjs 7 of 7, share.mjs 23 of 23, files.mjs 14 of 14 (built site on its own port).
 
 Still off, not changed here: the GM's page has no phone layout, so in a window 390 px wide with the chat open the stage is 108 px wide: the line ends in "…" there, and the away card is wider than the stage and runs out of it.
+
+#### Morning notes after the night run, all to check (2026-12-19 09:13 to 09:28)
+
+The GM: "just note all the stuff we discussed in the morning. Mb not everything legitimate. But all of this worth checking", and then "and mb changing behavior". So every point below is to check and may end in a change of behaviour, unless it is marked decided.
+
+1. **Hint line out of place.** Handled in its own section above ("Hint lines that float out of place").
+
+2. **The Table / Game settings switch was removed by a misreading. Decided by him.** He asked: "second - you removed toggle Game Settings/Table - why?", and explained: "I meand - there were similar buttons in th eplace where I can choose workspace and in the place where game settings. And I chose to leave Table - where the game is, not the workspace path. I didn't mean remove the toggle". What happened: at 01:46 he called the two controls on Game settings a duplication; Claude proposed keeping the switch; he answered "tbh, I thought to keep in the bottom"; Claude read that as removing the switch, also at the table. His decision: the switch comes back at the table; on the Game settings page the way to the table belongs to the game's row ("Go to the table"), not to the workspace line. Lesson for Claude: a short answer about removing something is confirmed in one line ("so: remove X, keep Y?") before anything is removed.
+   As built (2026-12-19 morning): at the table, the two-part switch "🎲 Table / ⚙ Game settings" is back in the top right, as it was before ccf087b (GmApp.tsx, `.switch` in styles.css); the Game settings half carries `data-act="open-settings"`, the Table half `data-act="show-table"`. The Game settings page has no switch; "Go to the table" stays in the game's row. test/gm.mjs gains a check for both. Checked: tsc clean; unit tests 309 of 309; test/gm.mjs 28 of 28, share.mjs 23 of 23 (built site on its own port); screenshots of the table and of Game settings at 1440×900 looked at.
+
+3. **Speaker big with two people looks like nothing happens.** The GM: "For Speaker Layout - I don't see anything changes when someone's speak". His test was two people, both spoke in turn; the blue outline around the speaker was fine. This is the designed behaviour (each sees the other one big, nobody sees themselves big, so with two people the big place never changes), but he had to guess it. Proposal, not answered: a short line under "Speaker big" in the layout picker saying so (for example "You never see yourself big; with two people the other one stays big"). Not recommended: showing yourself big while you speak (you would watch your own face exactly while talking). Measured switch times with three pages: see the table under point 4.
+
+4. **The GM leaves, and the session in fact ends.** The GM: "When GM is leaving - player gets text: The GM is not connected right now. The call goes on; new people can join when the GM is back. and nothing works. So, Session factually ends. And GM should re-join and restart the session", and "I dunno how to handle this". Proposal, not decided: a GM drop pauses the session; the players keep the call; the things that need the GM's computer (files, saving, dice in the log, music) show one clear paused sign; the session resumes by itself when the GM is back, without Start session. The measured facts follow (to be filled by the measuring run below).
 
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
