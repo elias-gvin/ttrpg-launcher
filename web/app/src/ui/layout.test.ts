@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILL, fillGrid, fitGrid, GAP, MIN_SHARE_PART, phonePlan, place, plan, type LayoutPref, type Rect } from './layout';
+import { FILL, fillGrid, fitGrid, GAP, GRID_SHARE_SPAN, MIN_SHARE_PART, phonePlan, place, plan, type LayoutPref, type Rect } from './layout';
 
 const fits = (n: number, W: number, H: number) => {
   const f = fitGrid(n, W, H);
@@ -69,11 +69,21 @@ describe('plan', () => {
     expect(plan('side', true, 4, 700, 1000).mode).toBe('top');
     expect(plan('top', true, 4, 1900, 420).mode).toBe('side');
   });
-  it('in grid mode the share is one more tile', () => {
+  it('in grid mode the share takes a double cell, the faces around it (2026-12-19)', () => {
     const p = plan('grid', true, 3, 1200, 700);
     expect(p.mode).toBe('grid');
     expect(p.share).toBeUndefined();
-    expect(p.tile.cols * p.tile.rows).toBeGreaterThanOrEqual(4);
+    expect(p.span).toBe(GRID_SHARE_SPAN);
+    expect(p.tile.cols * p.tile.rows).toBeGreaterThanOrEqual(3 + GRID_SHARE_SPAN ** 2);
+    const at = place(p, 3, 1200, 700);
+    expect(at.big!.w).toBe(2 * p.tile.w + GAP);
+    expect(at.big!.h).toBe(2 * p.tile.h + GAP);
+    // Two to eight people: the share is always twice a face each way, and larger than with one cell.
+    for (let n = 2; n <= 8; n++) for (const [W, H] of [[1038, 784], [1440, 800], [700, 900], [1900, 1000]]) {
+      const g = plan('grid', true, n, W, H);
+      const one = fitGrid(n + 1, W, H);
+      expect(`${n} ${W}x${H}: ${2 * g.tile.w + GAP > one.w}`).toBe(`${n} ${W}x${H}: true`);
+    }
   });
   it('with nobody else at the table the share fills the stage', () => {
     const p = plan('auto', true, 0, 1600, 900);
@@ -161,7 +171,7 @@ describe('every layout uses the space (2026-12-19, the chat dragged wide)', () =
     for (const [W, H] of sizes) for (let n = 1; n <= 8; n++) for (const share of [false, true]) for (const aspect of [16 / 9, FILL]) for (const pref of prefs) {
       const p = plan(pref, share, n, W, H, aspect);
       const k = p.speaker ? n - 1 : n;
-      const at = place(p, p.mode === 'grid' ? k + (share && !p.share ? 1 : 0) : k, W, H);
+      const at = place(p, p.mode === 'grid' && !p.span ? k + (share && !p.share ? 1 : 0) : k, W, H);
       const all = [...(at.big ? [at.big] : []), ...(at.second ? [at.second] : []), ...at.tiles];
       const where = `${pref} ${share ? 'share' : '-'} ${aspect ? '16:9' : 'board'} n=${n} ${W}x${H}`;
       for (const r of all) expect(`${where} inside: ${r.x >= 0 && r.y >= 0 && r.x + r.w <= W + 1 && r.y + r.h <= H + 1}`).toBe(`${where} inside: true`);

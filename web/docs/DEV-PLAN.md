@@ -1121,6 +1121,24 @@ Claude's choices, open to change:
 - A chosen layout can be overruled by the stage's shape. The other way (always keep the choice, however small the screen gets) is one line.
 - An empty band is still allowed where nothing can grow (a very wide, low stage with few people: screen and faces both at full height).
 
+#### Grid gives the shared screen a double cell (2026-12-19 night, Claude's choice, open)
+
+From the measuring of 2026-12-19 ("Item 1 measured", defect 3): "In Grid a shared screen or the board is just one small tile (339x190 with 7 people); the board cannot be drawn on at that size." **The GM has not chosen how Grid should show a share; this is Claude's choice, open to change, and easy to take back** (one constant, `GRID_SHARE_SPAN` in ui/layout.ts: 2 now, 1 puts back the single cell). Reason: Grid should stay "everyone in cells", but a screen or a board shown as small as a face cannot be read or drawn on.
+
+Built (ui/layout.ts fitGridShare, place, lastRowOffset; ui/Stage.tsx; styles.css; the Grid drawing in the layout picker):
+- In Grid, a shared screen or the board takes a place two cells wide and two cells high at the top left; the faces fill the cells beside it, then whole rows below. The cell size is the largest that fits (the same search as the plain grid, with the double cell counted).
+- A partial last row below it is centred, as rows are in the plain grid (the grid runs in half cells, with an empty spacer in front of that row; no tile is built anew, so nothing that plays is interrupted).
+- The Grid drawing in the layout picker now shows the big box over two by two cells with two faces beside it, and its line says "The shared screen takes a double place in the grid, the faces around it".
+- Without a share Grid is unchanged.
+
+Measured (test/_layouts.mjs, 1440×900, chat at its usual width, stage 1038×784): 2 people: screen 914×518 with the two faces below it (452×254 each); 3 to 5 people: screen 688×390, faces 339×190; 6 and 7 people: screen 680×386, faces 335×188. Before, the screen was one 339×190 cell with 7 people. Same sizes with the board. All box checks of the script passed. 8 people were not measured in the browser (the script has names for 7); the unit sweep covers 1 to 8.
+
+Checked: unit tests 309 (the double cell is exactly two faces plus a gap each way and larger than a single cell, for 2 to 8 people on four stage sizes; the sweep of the layouts above with it: everything inside, nothing overlapping, every face at least 60×33 px); test/share.mjs 23 of 23 (the layout check now also measures that the share tile is two faces plus a gap each way).
+
+Claude's choices, open to change:
+- The double cell itself (two by two), at the top left.
+- Faces beside it first, then rows below; the partial last row centred.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

@@ -6,7 +6,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, playTestSound, watchLevel, type Devices } from '../rtc/media';
 import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
-import { LAYOUTS, type LayoutPref } from './layout';
+import { GRID_SHARE_SPAN, LAYOUTS, type LayoutPref } from './layout';
 import { FONTS, SCALE_MAX, SCALE_MIN, type FontId, type ThemePref } from './theme';
 
 /** The base shown now, for "System". */
@@ -22,7 +22,9 @@ function LayoutIcon({ id }: { id: LayoutPref }) {
     <svg viewBox="0 0 48 30" width={48} height={30} aria-hidden>
       {id === 'side' && <>{[2, 11, 20].map((y) => face(2, y, 10, 7))}{share(14, 2, 32, 26)}</>}
       {id === 'top' && <>{[2, 14, 26, 38].map((x) => face(x, 2, 9, 6))}{share(2, 10, 44, 18)}</>}
-      {id === 'grid' && <>{share(2, 2, 13.3, 12)}{[17.3, 32.7].map((x) => face(x, 2, 13.3, 12))}{[2, 17.3, 32.7].map((x) => face(x, 16, 13.3, 12))}</>}
+      {id === 'grid' && (GRID_SHARE_SPAN > 1
+        ? <>{share(2, 2, 28.6, 26)}{[2, 16].map((y) => face(32.7, y, 13.3, 12))}</>
+        : <>{share(2, 2, 13.3, 12)}{[17.3, 32.7].map((x) => face(x, 2, 13.3, 12))}{[2, 17.3, 32.7].map((x) => face(x, 16, 13.3, 12))}</>)}
       {/* "Speaker big": a person in the big box, the others beside it. */}
       {id === 'speaker' && <>{[2, 11, 20].map((y) => face(2, y, 10, 7))}{share(14, 2, 32, 26)}<circle cx={30} cy={12} r={4} className="a" /><path d="M22 26a8 7 0 0 1 16 0z" className="a" /></>}
       {id === 'auto' && <>{[2, 11, 20].map((y) => face(2, y, 10, 7))}{share(14, 2, 32, 26)}<text x={30} y={20} textAnchor="middle" className="a">A</text></>}

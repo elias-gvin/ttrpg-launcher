@@ -273,6 +273,13 @@ try {
     await until('the share as a tile', async () => (await share(ann))?.kind === 'tile', 5000);
     await until('the tile plays', async () => (await share(ann))?.playing, 10000);
     if ((await allInside(ann)).outside) throw new Error('cut off in "grid"');
+    // 2026-12-19: the share takes a double cell, twice a face each way.
+    const cells = await ann.evaluate(() => {
+      const s = document.querySelector('[data-share-view=tile]').getBoundingClientRect();
+      const f = document.querySelector('.faces > .tile:not(.share)').getBoundingClientRect();
+      return { sw: s.width, sh: s.height, fw: f.width, fh: f.height };
+    });
+    if (Math.abs(cells.sw - (2 * cells.fw + 10)) > 2 || Math.abs(cells.sh - (2 * cells.fh + 10)) > 2) throw new Error('the share is not a double cell: ' + JSON.stringify(cells));
     await ann.reload();
     await until('Ann is back', async () => (await phase(ann)) === 'in', 40000);
     await until('still the grid', async () => (await share(ann))?.kind === 'tile' && (await share(ann))?.playing, 30000);

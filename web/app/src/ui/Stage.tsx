@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { canPickSpeakers } from '../rtc/media';
-import { FILL, phonePlan, place, plan, type LayoutPref } from './layout';
+import { FILL, lastRowOffset, phonePlan, place, plan, type LayoutPref } from './layout';
 
 interface Props {
   /** The shared screen, if any. */
@@ -127,22 +127,36 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   }
 
   const big = (shown || wide) && p.share;
+  // Grid with a share (2026-12-19): a CSS grid, the share spanning `span` cells, the faces
+  // flowing around it. The same elements as in the flex layout, so nothing is built anew.
+  const span = shown && !big && p.span && p.span > 1 ? p.span : 0;
   const facesStyle = {
     width: p.faces.w,
     height: p.faces.h,
     '--tile-w': `${p.tile.w}px`,
     '--tile-h': `${p.tile.h}px`,
+    '--cols2': p.tile.cols * 2,
     display: tiles.length === 0 && p.mode !== 'grid' ? 'none' : undefined,
   } as CSSProperties;
+  const spanStyle: CSSProperties | undefined = span
+    ? { gridColumn: `span ${span * 2}`, gridRow: `span ${span}`, width: span * p.tile.w + 10 * (span - 1), height: span * p.tile.h + 10 * (span - 1) }
+    : undefined;
+  // The grid runs in half cells, so a partial last row below the share can be centred by an
+  // empty spacer in front of it, as the rows of the plain grid are. The tiles keep their keys,
+  // so the spacer moves nothing that plays.
+  const last = span ? lastRowOffset(tiles.length, p.tile.cols, span) : { count: 0, halves: 0 };
+  const flowing = last.count
+    ? [...tiles.slice(0, tiles.length - last.count), <div key="grid-spacer" className="grid-spacer" aria-hidden style={{ gridColumn: `span ${last.halves}` }} />, ...tiles.slice(tiles.length - last.count)]
+    : tiles;
 
   return (
     <main className="stage-area">
       <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
         {shown && big && middle(wide ? hidden : { width: p.share!.w, height: p.share!.h })}
         {wide && big && <div className="files-slot" style={{ width: p.share!.w, height: p.share!.h }} ref={files} />}
-        <div className="faces" style={facesStyle}>
-          {shown && !big && middle(undefined, true)}
-          {tiles}
+        <div className={'faces' + (span ? ' grid-share' : '')} style={facesStyle} data-span={span || undefined}>
+          {shown && !big && middle(spanStyle, true)}
+          {flowing}
         </div>
       </section>
       {hint}

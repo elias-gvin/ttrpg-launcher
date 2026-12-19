@@ -309,6 +309,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .stage-inner.top { flex-direction: column-reverse; }
 .faces { flex: none; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-content: center; max-width: 100%; max-height: 100%; }
 .faces > .tile { flex: none; width: var(--tile-w); height: var(--tile-h); }
+/* Grid with a shared screen or the board (2026-12-19): the share spans two cells each way, the faces flow around it. */
+.faces.grid-share { display: grid; grid-template-columns: repeat(var(--cols2), calc((var(--tile-w) - 10px) / 2)); grid-auto-rows: var(--tile-h); grid-auto-flow: row dense; justify-content: center; align-content: center; }
+.faces.grid-share > .tile:not(.share):not(.board) { grid-column: span 2; }
 /* "Speaker big" (N6): every tile placed by hand, so one that moves stays the same element. */
 .stage-inner.placed { display: block; }
 /* Moves are animated only once the stage has been measured ("moving"), so the tiles do not

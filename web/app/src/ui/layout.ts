@@ -33,13 +33,54 @@ export function fitGrid(n: number, boxW: number, boxH: number, gap = GAP, aspect
   return { ...best, w: Math.max(0, Math.floor(best.w)), h: Math.max(0, Math.floor(best.h)) };
 }
 
+/**
+ * Grid with a shared screen or the board (2026-12-19, Claude's choice, the GM has not
+ * chosen): the shared thing takes a place GRID_SHARE_SPAN cells wide and high, the faces
+ * flow around it. 1 puts it back to one cell like a face (as before).
+ */
+export const GRID_SHARE_SPAN: number = 2;
+
+/**
+ * The largest 16:9 cells for n faces and the shared thing spanning `span` cells each way
+ * (top left), the faces filling the cells beside it first, then whole rows below.
+ */
+export function fitGridShare(n: number, boxW: number, boxH: number, span = GRID_SHARE_SPAN, gap = GAP, aspect = ASPECT): Fit {
+  if (span <= 1) return fitGrid(n + 1, boxW, boxH, gap, aspect);
+  if (boxW <= 0 || boxH <= 0) return { cols: span, rows: span, w: 0, h: 0 };
+  let best: Fit = { cols: span, rows: span, w: 0, h: 0 };
+  for (let cols = span; cols <= n + span; cols++) {
+    const beside = (cols - span) * span;
+    const rows = span + Math.ceil(Math.max(0, n - beside) / cols);
+    let w = (boxW - gap * (cols - 1)) / cols;
+    let h = w / aspect;
+    const maxH = (boxH - gap * (rows - 1)) / rows;
+    if (h > maxH) {
+      h = maxH;
+      w = h * aspect;
+    }
+    if (w > best.w) best = { cols, rows, w, h };
+  }
+  return { ...best, w: Math.max(0, Math.floor(best.w)), h: Math.max(0, Math.floor(best.h)) };
+}
+
+/**
+ * Grid with a share: the faces of a partial last row below the share (`count` of them),
+ * and by how many half cells they move right to be centred. Zero when the last row is full
+ * or the faces end beside the share.
+ */
+export function lastRowOffset(n: number, cols: number, span = GRID_SHARE_SPAN): { count: number; halves: number } {
+  const below = n - (cols - span) * span;
+  const m = below > 0 ? below % cols : 0;
+  return m === 0 ? { count: 0, halves: 0 } : { count: m, halves: cols - m };
+}
+
 /** The person's choice in Settings. */
 export type LayoutPref = 'auto' | 'side' | 'top' | 'grid' | 'speaker';
 export const LAYOUTS: { id: LayoutPref; label: string; short: string; what: string }[] = [
   { id: 'auto', label: 'Auto', short: 'Auto', what: 'The shared screen in the middle, faces where they take the least room' },
   { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it; on top when the space is too narrow for that' },
   { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it; at the side when the space is too low for that' },
-  { id: 'grid', label: 'Grid', short: 'Grid', what: 'The shared screen is one tile among the faces' },
+  { id: 'grid', label: 'Grid', short: 'Grid', what: GRID_SHARE_SPAN > 1 ? 'The shared screen takes a double place in the grid, the faces around it' : 'The shared screen is one tile among the faces' },
   { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen or the board, the speaker gets a place of the same size beside it' },
 ];
 
@@ -51,6 +92,8 @@ export interface Plan {
   tile: Fit;
   /** The picture of the shared screen, when it is shown big (or the speaker's tile, see below). */
   share?: { w: number; h: number };
+  /** Grid with a share: the share spans this many cells each way (GRID_SHARE_SPAN), top left. */
+  span?: number;
   /** "Speaker big": one person's tile is big. Without a share it takes the big box (N6). */
   speaker?: true;
   /**
@@ -135,9 +178,10 @@ export function plan(pref: LayoutPref, hasShare: boolean, n: number, W: number, 
   // speaker's tile and the shared thing get two places of the same size.
   if (pref === 'speaker' && !hasShare && n >= 2) return { ...bestStrip(n - 1, W, H, ASPECT), speaker: true };
   if (pref === 'speaker' && hasShare && n >= 1) return pairPlan(n - 1, W, H, shareAspect);
-  if (!hasShare || pref === 'grid') {
-    const count = n + (hasShare ? 1 : 0);
-    return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(count, W, H) };
+  if (!hasShare) return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(n, W, H) };
+  if (pref === 'grid') {
+    if (GRID_SHARE_SPAN > 1) return { mode: 'grid', faces: { w: W, h: H }, tile: fitGridShare(n, W, H), span: GRID_SHARE_SPAN };
+    return { mode: 'grid', faces: { w: W, h: H }, tile: fitGrid(n + 1, W, H) };
   }
   if (pref === 'side' || pref === 'top') return chosenStrip(pref, n, W, H, shareAspect);
   return bestStrip(n, W, H, shareAspect);
@@ -202,6 +246,27 @@ export function place(p: Plan, k: number, W: number, H: number): { big?: Rect; s
     }
     return out;
   };
+  if (p.span && p.span > 1) {
+    // The share at the top left over span × span cells, the k faces in the free cells row by row
+    // (as CSS grid places them with "dense"); the whole grid centred in the stage.
+    const S = p.span;
+    const gw = cols * w + GAP * (cols - 1);
+    const gh = p.tile.rows * h + GAP * (p.tile.rows - 1);
+    const x0 = (W - gw) / 2;
+    const y0 = (H - gh) / 2;
+    const big = { x: Math.round(x0), y: Math.round(y0), w: S * w + GAP * (S - 1), h: S * h + GAP * (S - 1) };
+    const out: Rect[] = [];
+    const last = lastRowOffset(k, cols, S);
+    for (let i = 0; out.length < k; i++) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      if (r < S && c < S) continue;
+      // The partial last row below the share is centred, as rows are in the plain grid.
+      const shift = out.length >= k - last.count ? last.halves * (w + GAP) / 2 : 0;
+      out.push({ x: Math.round(x0 + c * (w + GAP) + shift), y: Math.round(y0 + r * (h + GAP)), w, h });
+    }
+    return { big, tiles: out };
+  }
   if (p.mode === 'grid' || !p.share) return { tiles: k ? grid(0, 0, W, H) : [] };
   const s = p.share;
   const strip = k > 0;
