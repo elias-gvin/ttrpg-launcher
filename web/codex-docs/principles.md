@@ -1,0 +1,55 @@
+# The GM’s goals and first principles
+
+[Contents](README.md) · 19 December 2026
+
+## The evening we are designing for
+
+The GM describes a locked room. One player reads the map, another sends a secret, a third checks a character sheet. The GM changes the music, asks for a blind roll and watches everyone’s faces. How many times does someone have to stop playing to operate the software?
+
+**Codex’s proposed measure of success** is the number and duration of those interruptions compared with the GM’s existing setup. The launcher helps before play. The web table should earn its place during play.
+
+## What the GM wants
+
+These are paraphrases of the GM’s stated priorities, drawn from our conversation and the earlier project notes. They carry different levels of commitment. See the [decision record](decisions.md) for what has been settled.
+
+- **Joining should be easy.** One recurring invitation per player and game. No mandatory account, install or password entry. Returning from a different device should feel familiar.
+- **Conversation comes first.** People should hear each other, see reactions, recognize who is speaking, step away for tea and hear the GM’s bell when the break ends.
+- **The GM sets the scene.** Show art and diagrams, switch to a screen share, play familiar music and optionally show the track. Each person controls their listening level. OBS should support a composed view and separate outputs.
+- **Materials should outlive the app.** The GM wants a portable folder of ordinary files, backup and recovery, external editing, and access to players’ materials. Players need their own sheets, notes and handouts.
+- **Failures must be obvious.** A player should know what they can edit, who can see it, whether it was saved and what to do if it was not.
+- **Keep the core small.** Avoid a service the GM has to operate. Preserve flexibility without a plugin ecosystem, duplicate settings or a new file hierarchy for every evening.
+- **A brief absence should not end the game.** The GM raised local-only player files and everyone writing a log as possible ways to reduce fragility. Those ideas are alternatives to evaluate.
+
+The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTube Music, Obsidian and OBS. Replacing every tool is a poor measure of success. Keep the tools that already work well and reduce the coordination required during a scene.
+
+## Principles the GM explicitly values
+
+| Principle | Consequence for design |
+| --- | --- |
+| Consistency | One place to choose what the table sees and one to choose music. Different sources can share controls without pretending they have identical capabilities. |
+| Idempotency | Reopening a running table should find the same session. Retrying delivery of a roll should return the same result. A deliberate second roll is a new action. |
+| Nothing to guess | Show the audience before sending, ownership before editing and recovery options when a save fails. A disabled action should explain what it needs. |
+| Simplicity with room to grow | Start with the smallest behavior that works through join, play, disconnect and return. Every optional feature adds combinations to test. |
+
+## Principles Codex proposes adding
+
+1. **Separate ownership, availability and authority.** A player can author a sheet, a browser can hold the working copy and the GM can retain a backup. Each is a separate choice.
+2. **Preserve personal work first.** A local save and a remote acknowledgement are distinct facts. Expose that distinction when it matters.
+3. **Limit the effect of a failure.** Losing music should leave conversation intact. Losing contact with the GM should leave a cached sheet usable.
+4. **Preserve the intended audience.** A missing recipient must never turn a direct draft into a public message. Unpublished board content stays on the GM’s machine.
+5. **Preserve the meaning of an action across retries.** Keep one result for one roll and one entry for one message. Distinguish an interruption, a return and a deliberate End.
+6. **Prefer recoverable mistakes.** Keep both conflicting documents. Offer export when storage fails. Warn about gaps instead of displaying a false success.
+
+## Constraints no design can remove
+
+- A new laptop cannot retrieve a sheet if every machine holding a copy is offline. A GM backup helps only through its last confirmed revision.
+- A GM archive cannot recover an event once all holders have discarded it. Turning history off limits recovery by design.
+- Direct peer communication can continue only among reachable peers. A participant who reloads may need admission again.
+- A published file may already have been copied. Removing someone changes future access and cannot recall previously delivered content.
+- A single authoritative writer simplifies conflict handling. Simultaneous editing and external filesystem changes require an explicit conflict policy.
+
+The physical-table analogy helps decide where to draw the line. When the GM steps out, people keep their notebooks, dice and conversation. The next secret map stays behind the GM’s screen.
+
+### Earlier sources
+
+[Original wishes](../docs/PRD.md#L30) · [Complexity, settings and principles](../docs/OPEN-QUESTIONS.md#L92) · [File ownership and saving](../docs/DEV-PLAN.md#L832) · [The GM’s decentralization question](../docs/DEV-PLAN.md#L1218)
