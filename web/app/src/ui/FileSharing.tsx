@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { errorText, type FileEntry } from '../state/files';
 import { FileProblem, type Session } from '../state/session';
 import type { PersonalFiles } from '../state/personalFiles';
+import type { StorageChange } from '../state/storageCopy';
+import { StorageDialog } from './StorageDialog';
 
 function message(e: unknown) {
   if (e instanceof FileProblem) return errorText(e.code);
@@ -9,26 +11,31 @@ function message(e: unknown) {
 }
 
 export function LocationChoice({ storage, done }: { storage: PersonalFiles; done: (changed: boolean) => void }) {
+  const [change, setChange] = useState<StorageChange<void>>();
   const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
     const before = storage.host;
-    await storage.choose(mode);
-    if (storage.host !== before) done(true);
+    const target = await storage.choose(mode);
+    if (target) setChange(target);
+    else if (storage.host !== before) done(true);
   };
   return (
     <div className="file-options" data-storage>
       <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
       {storage.host
-        ? <span>Switching leaves existing files where they are. Download any you want to move first.</span>
+        ? <span>Choose a location, then decide whether to copy your files.</span>
         : <span>Only this seat uses these files. You choose which copies to send. Other devices have their own files.</span>}
       {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
-      {storage.canPick && <>
-        <button className={storage.needsPermission ? '' : 'primary'} data-act="files-folder" disabled={storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
-        <span className="small dim">We create a separate folder for this seat inside the folder you choose.</span>
-      </>}
-      <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy} onClick={() => void choose('browser')}>Use browser storage</button>
+      <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
+        disabled={!storage.canPick || storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
+      <span className="small dim">{storage.canPick
+        ? 'We create a separate folder for this seat inside the folder you choose.'
+        : 'Folder selection is unavailable here. To choose a folder, open your personal link in desktop Chrome, Chromium or Edge.'}</span>
+      <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy || storage.inBrowser}
+        onClick={() => void choose('browser')}>{storage.inBrowser ? 'Using browser storage' : 'Use browser storage'}</button>
       <span className="small dim">Clearing site data can erase browser files and pending copies. Download important files for safekeeping.</span>
       {storage.error && <div className="bad-text" role="alert">{storage.error}</div>}
       {storage.host && <button className="quiet" disabled={storage.busy} onClick={() => done(false)}>Cancel</button>}
+      {change && <StorageDialog change={change} current={storage.location} cancel={() => setChange(undefined)} done={() => done(true)} />}
     </div>
   );
 }

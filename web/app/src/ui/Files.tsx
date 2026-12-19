@@ -162,6 +162,9 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
   /** The open note's editor says here whether leaving it now would leave its text unsaved, and why. */
   const leaving = useRef<() => FileError | null>(() => null);
   const reachable = session.filesReachable;
+  const storageBlocked = unsaved.notes.size ? 'Save and close your notes to change storage.'
+    : opened ? 'Close the file to change storage.'
+    : busy || adding.length ? 'Finish saving files to change storage.' : '';
   const asked = useRef(0);
   const addSeq = useRef(0);
   /** What was last typed in a rename box, shown again after a clash. */
@@ -397,12 +400,8 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
     <div className="files-col">
       <div className="files-own" data-files-own>
         <b>✎ Your files</b>
-        <span>{isGm ? "Kept in this game's folder." : session.personal?.location}</span>
+        <span>{isGm ? 'To switch workspaces, leave the table and use Game settings → Change folder…' : session.personal?.location}</span>
         {session.personal && <div className="file-location">
-          <button className="quiet" data-act="files-change"
-            title={opened || unsaved.notes.size ? 'Save and close your files first' : 'Choose where to keep files'}
-            disabled={!!opened || !!unsaved.notes.size || busy || adding.length > 0}
-            onClick={() => setChanging(true)}>Change storage</button>
           <ImportFiles session={session} refresh={refresh} />
         </div>}
       </div>
@@ -499,12 +498,19 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
       {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limitsShown}</span></div>}
       <div className="chat-head files-head">
         <b>📁 Files</b>
-        <span className="faint small files-where">{isGm ? "in this game's folder" : "on this device"}</span>
+        {isGm && <span className="faint small files-where">in this game's folder</span>}
         <span className="grow" />
+        {session.personal && reachable && !changing && (
+          <button className="files-change" data-act="files-change" disabled={!!storageBlocked}
+            title={storageBlocked || 'Choose where to keep files'} onClick={() => setChanging(true)}>Change storage…</button>
+        )}
         {onSize && (wide
           ? <button className="quiet files-size" data-act="files-size" data-size="side" title="Move the files into the side panel; the table comes back to the middle" onClick={() => onSize('side')}>⤡ To the side</button>
           : <button className="quiet files-size" data-act="files-size" data-size="wide" title="Show the files over the middle of the table; the faces go to a strip on top" onClick={() => onSize('wide')}>⤢ Open wide</button>)}
         {wide && onClose && <button className="quiet" data-act="files-close" title="Close the files" aria-label="Close the files" onClick={onClose}>✕</button>}
+        {session.personal && reachable && !changing && storageBlocked && (
+          <span className="dim small files-reason">{storageBlocked}</span>
+        )}
       </div>
       {session.historyWarning && <div className="files-alarm" role="alert">
         {session.historyWarning}

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FilesHost } from './files';
 import { personalDisk } from './personalDisk';
+import { copyStorage } from './storageCopy';
 
 class Folder {
+  kind = 'directory';
+  caseSensitive = false;
   files = new Map<string, File>();
   bin?: Folder;
   children = new Map<string, Folder>();
@@ -13,11 +16,18 @@ class Folder {
   async *[Symbol.asyncIterator]() {
     if (this.denied) throw new DOMException('Denied', 'NotAllowedError');
     for (const name of this.files.keys()) yield [name, await this.getFileHandle(name)];
-    if (this.bin) yield ['removed-files', { kind: 'directory' }];
+    if (this.bin) yield ['removed-files', this.bin];
+    yield* this.children;
+  }
+
+  async isSameEntry(other: Folder) { return this === other; }
+  async resolve(other: Folder) {
+    for (const [name, dir] of this.children) if (dir === other) return [name];
+    return null;
   }
 
   async getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<Folder> {
-    if (name === 'removed-files') return this.bin ??= new Folder();
+    if (name === 'removed-files' && (this.bin || opts?.create)) return this.bin ??= new Folder();
     if (!this.children.has(name)) {
       if (!opts?.create) throw new DOMException('Missing', 'NotFoundError');
       this.children.set(name, new Folder());
@@ -27,7 +37,7 @@ class Folder {
 
   async getFileHandle(name: string, opts?: { create?: boolean }) {
     if (this.denied) throw new DOMException('Denied', 'NotAllowedError');
-    const key = [...this.files.keys()].find(n => n.toLowerCase() === name.toLowerCase()) ?? name;
+    const key = this.caseSensitive ? name : [...this.files.keys()].find(n => n.toLowerCase() === name.toLowerCase()) ?? name;
     if (!this.files.has(key)) {
       if (!opts?.create) throw new DOMException('Missing', 'NotFoundError');
       this.files.set(key, new File([], key));
@@ -53,6 +63,47 @@ class Folder {
 
   async removeEntry(name: string) { this.files.delete(name); }
 }
+
+describe('storage changes', () => {
+  const copy = (from: Folder, to: Folder) => copyStorage(
+    from as unknown as FileSystemDirectoryHandle, to as unknown as FileSystemDirectoryHandle, 'seat', () => {},
+  );
+
+  it('copies hidden versions, archived files and empty notes alongside ordinary files', async () => {
+    const { dir, disk } = setup();
+    await (await disk.versions!('p1', 'map.md')).keep(new Blob(['version']), true);
+    await disk.remove('p1', 'map.md');
+    await disk.write('p1', 'blank.md', new Blob([]));
+    const target = new Folder();
+    await copy(dir, target);
+    expect(target.files.get('blank.md')?.size).toBe(0);
+    expect(await [...target.bin!.files.values()][0].text()).toBe('secret');
+    const snapshots = target.children.get('note-history')!.children.get('map.md')!;
+    expect(await [...snapshots.files.values()][0].text()).toBe('version');
+    expect(await [...dir.bin!.files.values()][0].text()).toBe('secret');
+  });
+
+  it('refuses the same folder, nested folders and a destination populated after selection', async () => {
+    const source = new Folder();
+    const child = await source.getDirectoryHandle('inside', { create: true });
+    await expect(copy(source, source)).rejects.toThrow('already using');
+    await expect(copy(source, child)).rejects.toThrow('inside');
+    await expect(copy(child, source)).rejects.toThrow('inside');
+    const { dir } = setup();
+    await expect(copy(source, dir)).rejects.toThrow('no longer empty');
+    expect(await dir.files.get('map.md')?.text()).toBe('secret');
+  });
+
+  it('stops on a case collision instead of replacing the first file on a case-insensitive disk', async () => {
+    const { dir } = setup();
+    dir.caseSensitive = true;
+    dir.files.set('MAP.md', new File(['second'], 'MAP.md'));
+    const target = new Folder();
+    await expect(copy(dir, target)).rejects.toThrow('already exists');
+    expect(await target.files.get('map.md')?.text()).toBe('secret');
+    expect(await dir.files.get('MAP.md')?.text()).toBe('second');
+  });
+});
 
 function setup() {
   const dir = new Folder();
@@ -86,7 +137,7 @@ describe('personal disk', () => {
   it('preserves originals if saving, renaming or archiving fails', async () => {
     const { dir, disk } = setup();
     dir.failClose = true;
-    const bin = await dir.getDirectoryHandle('removed-files');
+    const bin = await dir.getDirectoryHandle('removed-files', { create: true });
     bin.failClose = true;
     await expect(disk.write('p1', 'map.md', new Blob(['oops']))).rejects.toThrow('disk full');
     await expect(disk.rename('p1', 'map.md', 'other.md')).rejects.toThrow('disk full');

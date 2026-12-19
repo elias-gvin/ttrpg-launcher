@@ -5,7 +5,9 @@ import { chatFromLog, logName, type ChatItem } from '../state/chat';
 import { gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
+import type { StorageChange } from '../state/storageCopy';
 import { GameSettings } from './GameSettings';
+import { StorageDialog } from './StorageDialog';
 import { JoinScreen, type JoinResult } from './JoinScreen';
 import { Table } from './Table';
 import { claim, forgetLive, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
@@ -25,6 +27,7 @@ type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSe
 export function GmApp() {
   const f = useRef(flags()).current;
   const [opened, setOpened] = useState<OpenResult | null>(null);
+  const [change, setChange] = useState<StorageChange<Store>>();
   const [error, setError] = useState<string>();
   const [games, setGames] = useState<Game[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -389,9 +392,12 @@ export function GmApp() {
             setCurrentId(null);
           }}
           onChangeFolder={async () => {
-            const next = await Store.choose();
-            setOpened({ state: 'open', store: next });
-            setCurrentId(null);
+            try {
+              setChange(await opened.store.changeFolder());
+            } catch (e) {
+              if (e instanceof Error && e.name === 'AbortError') return;
+              setError(`Could not open the folder. ${e instanceof Error ? e.message : String(e)}`);
+            }
           }}
           onOpenTable={start => void openTable(start)}
           onLeaveTable={() => session ? void session.close() : tableClosed()}
@@ -405,6 +411,21 @@ export function GmApp() {
           }}
         />
       )}
+      {change && <StorageDialog workspace current={opened.store.folderName} change={change}
+        cancel={() => setChange(undefined)} done={next => {
+          // A manual switch out of the demo workspace must also survive reload.
+          if (f.testStore) {
+            const url = new URL(location.href);
+            const params = new URLSearchParams(url.hash.slice(1));
+            params.delete('store');
+            url.hash = params.toString();
+            history.replaceState(history.state, '', url);
+          }
+          setChange(undefined);
+          setError(undefined);
+          setOpened({ state: 'open', store: next });
+          setCurrentId(null);
+        }} />}
     </>
   );
 }

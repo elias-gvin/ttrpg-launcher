@@ -191,7 +191,7 @@ export class Session {
       else this.log({ type: 'start', game: opts.gm.game().name });
     }
     if (!opts.gm && opts.gmId && !opts.watch && !opts.guest) {
-      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit());
+      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.fileQueues.get(opts.id)?.tail);
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
         this.checking = true;
         this.seatsOffline = new SeatPeers({
@@ -722,6 +722,7 @@ export class Session {
 
   private localFiles() {
     if (!this.hasFiles) throw new FileProblem('denied');
+    if (this.personal?.busy) throw new Error('Wait for the storage change to finish.');
     const host = this.filesHost ?? this.personal?.host;
     if (!host) throw new Error('Open Files and choose where to save files first.');
     return { host, who: this.isGm ? GM_FILES : this.opts.id };

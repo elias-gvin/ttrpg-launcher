@@ -165,7 +165,7 @@ These rows preserve the later conversation, including changes to older wishes. L
 
 | ID | Status | Wish and reason | Record |
 | --- | --- | --- | --- |
-| F01 | Keep | Own files locally by default. Choose a folder when first opening Files, allow changes and external edits. Browser storage and export where needed. Keep joining simple. | [Files](decisions.md#files) |
+| F01 | Keep | Own files locally by default. Choose a folder when first opening Files, allow changes and external edits. Browser storage and export where needed. Let both GM and players copy files when changing storage or switch without copying. Preserve the originals. | [Files](decisions.md#files) |
 | F02 | Keep | Multiple Markdown notes including character sheets, images, inline PDFs. GM can also keep boards and music. Show type and size caps before import. Existing 3.2 MB player transfer cap was accepted. | [Types](../docs/DEV-PLAN.md#L832) · [Limits](../docs/DEV-PLAN.md#L935) |
 | F03 | Keep | Obvious editability, automatic periodic saves, visible progress and prominent failure. Undo, recovery snapshots and export. Git remains user-managed. | [Saving](../docs/DEV-PLAN.md#L879) · [Files](decisions.md#files) |
 | F04 | Replaced | GM browsing player documents or dropping a file directly into another folder → administrative metadata only and explicit Send a copy. Trust does not require opening others’ work casually. | [Files](decisions.md#files) |

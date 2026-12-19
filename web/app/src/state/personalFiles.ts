@@ -1,5 +1,6 @@
 import { FilesHost } from './files';
 import { personalDisk } from './personalDisk';
+import { copyStorage, occupied, separateFolders, type StorageChange } from './storageCopy';
 
 type Directory = FileSystemDirectoryHandle;
 type Parent = Directory & {
@@ -36,10 +37,13 @@ export class PersonalFiles {
     : (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.bind(window);
   get canPick(): boolean { return !!this.picker; }
   private readonly key: string[];
+  private current?: { dir: Directory; mode: Choice['mode'] };
   private pending: Parent | null = null;
   get needsPermission(): boolean { return this.pending !== null; }
+  get inBrowser(): boolean { return this.current?.mode === 'browser'; }
 
-  constructor(room: string, seat: string, private readonly changed: () => void) {
+  constructor(room: string, seat: string, private readonly changed: () => void,
+    private readonly pendingWrites: () => Promise<unknown> | undefined = () => undefined) {
     this.key = [room, seat];
   }
 
@@ -58,7 +62,7 @@ export class PersonalFiles {
     });
   }
 
-  choose(mode: 'browser' | 'folder' | 'reconnect'): Promise<void> {
+  choose(mode: 'browser' | 'folder' | 'reconnect'): Promise<StorageChange<void> | undefined> {
     return this.run(async () => {
       // Invoke the picker or permission request in the original click, before any storage work.
       if (mode === 'reconnect') {
@@ -67,7 +71,10 @@ export class PersonalFiles {
           throw new Error('Allow read and write access to reconnect this folder.');
         }
         await this.open({ mode: 'folder', parent }, false);
-      } else if (mode === 'folder') {
+        return;
+      }
+      let choice: Choice;
+      if (mode === 'folder') {
         if (!this.picker) throw new Error('Folder selection is unavailable in this browser.');
         let parent: Parent;
         try {
@@ -76,39 +83,82 @@ export class PersonalFiles {
           if ((e as DOMException).name === 'AbortError') return;
           throw e;
         }
-        await this.open({ mode, parent }, true);
+        choice = { mode, parent };
       } else {
-        await this.open({ mode }, true);
+        choice = { mode };
       }
+      if (this.current) return this.plan(this.current.dir, choice);
+      await this.open(choice, true);
     });
   }
 
-  private async open(choice: Choice, create: boolean) {
+  private async target(choice: Choice) {
     const parent = choice.mode === 'folder' ? choice.parent : await navigator.storage.getDirectory();
     // Fixed-length, case-insensitive-safe names even on a shared external drive.
     const scope = new TextEncoder().encode(JSON.stringify(this.key));
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', scope));
     const name = 'Table-' + Array.from(hash.slice(0, 12), n => n.toString(16).padStart(2, '0')).join('');
+    return { parent, name, location: choice.mode === 'folder' ? `${parent.name}/${name}` : 'This browser' };
+  }
+
+  private async plan(source: Directory, choice: Choice): Promise<StorageChange<void>> {
+    const { parent, name, location } = await this.target(choice);
+    if (await source.resolve(parent)) throw new Error('Choose a folder outside your current seat folder.');
+    let existing: Directory | undefined;
+    try {
+      existing = await parent.getDirectoryHandle(name);
+    } catch (e) {
+      if ((e as DOMException).name !== 'NotFoundError') throw e;
+    }
+    if (existing) await separateFolders(source, existing);
+    return {
+      destination: location,
+      occupied: !!existing && await occupied(existing),
+      apply: (action, progress) => this.exclusive(async () => {
+        if (this.current?.dir !== source) throw new Error('Storage changed. Choose a location again.');
+        await this.pendingWrites();
+        const dir = await parent.getDirectoryHandle(name, { create: true });
+        if (action === 'copy') await copyStorage(source, dir, 'seat', progress);
+        await this.activate(dir, choice, location, true);
+      }),
+    };
+  }
+
+  private async open(choice: Choice, create: boolean) {
+    const { parent, name, location } = await this.target(choice);
     const dir = await parent.getDirectoryHandle(name, { create });
-    if (create) await preference(this.key, choice);
+    await this.activate(dir, choice, location, create);
+  }
+
+  private async activate(dir: Directory, choice: Choice, location: string, remember: boolean) {
+    if (remember) await preference(this.key, choice);
+    this.current = { dir, mode: choice.mode };
     this.host = new FilesHost(personalDisk(dir));
-    this.location = choice.mode === 'folder' ? `${parent.name}/${dir.name}` : 'This browser';
+    this.location = location;
     this.pending = null;
   }
 
-  private async run(task: () => Promise<void>) {
-    if (this.busy) return;
+  private async exclusive<T>(task: () => Promise<T>): Promise<T> {
+    if (this.busy) throw new Error('A storage change is already in progress.');
     this.busy = true;
     this.error = '';
     this.changed();
     try {
-      await task();
+      return await task();
+    } finally {
+      this.busy = false;
+      this.changed();
+    }
+  }
+
+  private async run<T>(task: () => Promise<T>) {
+    if (this.busy) return;
+    try {
+      return await this.exclusive(task);
     } catch (e) {
       this.error = (e as DOMException)?.name === 'NotFoundError'
         ? 'The saved folder is missing. Check the drive or choose a location.'
         : (e as Error)?.message || 'Could not open your files.';
-    } finally {
-      this.busy = false;
       this.changed();
     }
   }

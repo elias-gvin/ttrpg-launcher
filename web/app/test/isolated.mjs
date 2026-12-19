@@ -77,7 +77,12 @@ try {
   assert.ok(await page.$eval('[data-act=chat-attach]', el => el.disabled));
   console.log('Draft and pending attachment keep their audience. Rolls block attachments.');
 
-  const game = await page.evaluate(() => window.fileTable());
+  const game = await page.evaluate(() => {
+    // Exercise the folder picker path without opening a native dialog or touching user files.
+    window.destination = 'picked';
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(window.destination, { create: true });
+    return window.fileTable();
+  });
   await page.waitForFunction(() => ann.phase === 'in' && !ann.personal.busy);
   await page.evaluate(() => window.showFiles(ann));
   await page.waitForSelector('[data-act=files-browser]:enabled');
@@ -90,6 +95,56 @@ try {
   await page.type('textarea[data-file-text]', 'sent');
   await page.waitForSelector('[data-file-save=saved]');
   await page.click('[data-act=file-back]');
+  const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
+  const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());
+  await press('files-change');
+  await press('files-folder');
+  await page.waitForSelector('[data-act=storage-copy].primary:enabled');
+  await press('storage-cancel');
+  assert.equal(await page.evaluate(async () => (await (await showDirectoryPicker()).keys().next()).done), true);
+  await page.evaluate(() => {
+    window.destination = 'failed';
+    const write = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = function (...args) {
+      if (this.name !== 'Sheet.md') return write.apply(this, args);
+      FileSystemFileHandle.prototype.createWritable = write;
+      throw new DOMException('Test disk full', 'QuotaExceededError');
+    };
+  });
+  await press('files-folder');
+  await press('storage-copy');
+  await page.waitForSelector('.storage-dialog [role=alert]');
+  assert.match(await page.$eval('.storage-dialog', el => el.innerText), /Test disk full/);
+  await press('storage-cancel');
+  assert.equal(await sheet(), 'sent');
+  assert.equal(await page.evaluate(async game => {
+    window.destination = 'picked';
+    const { PersonalFiles } = await import('/src/state/personalFiles.ts');
+    const saved = new PersonalFiles(game.room, game.players[0].id, () => {});
+    await saved.restore();
+    return saved.inBrowser;
+  }, game), true);
+  await press('files-folder');
+  await press('storage-copy');
+  await page.waitForFunction(() => document.querySelector('[data-files-own]')?.innerText.includes('picked/'));
+  assert.equal(await sheet(), 'sent');
+  await page.evaluate(async () => {
+    const { entry } = await ann.fileRead('Sheet.md');
+    await ann.fileWrite('Sheet.md', new Blob(['separate copy']), entry.at);
+    window.destination = 'empty';
+  });
+  await press('files-change');
+  await press('files-folder');
+  await press('storage-switch');
+  await page.waitForFunction(() => document.querySelector('[data-files-own]')?.innerText.includes('empty/'));
+  assert.deepEqual(await page.evaluate(() => ann.fileList()), []);
+  await press('files-change');
+  await press('files-browser');
+  await page.waitForSelector('[data-act=storage-copy]:disabled', { visible: true });
+  await press('storage-switch');
+  await page.waitForSelector('[data-file="Sheet.md"]');
+  assert.equal(await sheet(), 'sent');
+  console.log('A seat can cancel, copy, edit independently and switch back to the original browser files.');
   await page.waitForSelector('[data-act=file-send-copy]:enabled');
   await page.click('[data-act=file-send-copy]');
   await page.waitForSelector('[data-copy-recipient]');

@@ -62,6 +62,14 @@ try {
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
   await add('[aria-label="New player’s name"]', 'Ann');
+  await wait('[data-act=workspace-change]:enabled');
+  await page.evaluate(() => {
+    window.showDirectoryPicker = async () => { throw new Error('Test folder unavailable'); };
+  });
+  await act('workspace-change');
+  await wait('.settings .banner.bad');
+  assert.match(await page.$eval('.settings .banner.bad', el => el.innerText), /Test folder unavailable/);
+  await page.click('.settings .banner.bad button');
   const player = '[data-player=Ann] [data-link]';
   const link = () => page.$eval(player, el => el.dataset.link);
   const changed = old => page.waitForFunction((s, v) => {
@@ -108,6 +116,8 @@ try {
   await wait(idle);
   assert.equal((await record()).startedAt, null);
   await act('open-settings');
+  await wait('[data-act=workspace-change]:disabled');
+  assert.match(await page.$eval('[data-section=storage]', el => el.innerText), /Leave the table/);
   await act('start-session');
   await wait(active);
   await act('open-settings');
@@ -115,12 +125,14 @@ try {
   await act('end-session-yes');
   await act('leave-table');
   await wait('[data-act=join-table]');
+  await wait('[data-act=workspace-change]:enabled');
   assert.equal(await record(), null);
   console.log('Joining, reloading, starting and ending keep the table distinct from the session.');
 
   // A new invitation works at an empty table, with no GM admission or prior visit.
   const phone = await localPage();
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await phone.evaluateOnNewDocument(() => { delete window.showDirectoryPicker; });
   await phone.goto(latest + '&fake=1&auto=1');
   await phone.waitForSelector('.table.phone[data-session=checking]');
   await page.bringToFront();
@@ -154,7 +166,22 @@ try {
   await phone.tap('[data-act=panel-close]');
   await phone.waitForSelector('[data-chat-input]', { hidden: true });
   await phone.tap('[data-act=files-toggle]');
-  await phone.waitForSelector('[data-act=files-browser]', { visible: true });
+  await phone.waitForSelector('[data-act=files-browser]:enabled', { visible: true });
+  await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
+  assert.match(await phone.$eval('[data-storage]', el => el.innerText), /Folder selection is unavailable/);
+  await phone.tap('[data-act=files-browser]');
+  await phone.waitForSelector('[data-act=files-change]:enabled', { visible: true });
+  await phone.tap('[data-act=file-new-note]');
+  await phone.type('[data-files-newname]', 'Phone');
+  await phone.tap('[data-act=file-create]');
+  await phone.waitForSelector('[data-act=file-back]', { visible: true });
+  await phone.waitForSelector('[data-act=files-change]:disabled', { visible: true });
+  assert.match(await phone.$eval('.files-head', el => el.innerText), /Close the file/);
+  await phone.tap('[data-act=file-back]');
+  await phone.waitForSelector('[data-act=files-change]:enabled', { visible: true });
+  await phone.tap('[data-act=files-change]');
+  await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await phone.tap('[data-act=panel-close]');
   await phone.tap('[data-act=chat-toggle]');
   await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
@@ -194,6 +221,45 @@ try {
   assert.equal(await record(), null);
   assert.deepEqual(errors, []);
   console.log('Resetting links closes the running table.');
+
+  const invitation = await link();
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const source = await root.getDirectoryHandle('table-test');
+    await source.getFileHandle('unrelated.txt', { create: true });
+    const archive = await source.getDirectoryHandle('removed', { create: true });
+    await archive.getFileHandle('archived.md', { create: true });
+    window.showDirectoryPicker = () => root.getDirectoryHandle('backup', { create: true });
+  });
+  await act('workspace-change');
+  await act('storage-cancel');
+  assert.equal(await page.evaluate(async () => (await (await showDirectoryPicker()).keys().next()).done), true);
+  await act('workspace-change');
+  await act('storage-copy');
+  await page.waitForFunction(() => document.querySelector('.workspace .mono')?.innerText === 'backup/');
+  await wait(player);
+  assert.equal(await link(), invitation);
+  assert.deepEqual(await page.evaluate(async () => {
+    const backup = await showDirectoryPicker();
+    const names = [];
+    for await (const name of backup.keys()) names.push(name);
+    await (await backup.getDirectoryHandle('removed')).getFileHandle('archived.md');
+    return names.sort();
+  }), ['games', 'removed', 'table.json']);
+  await page.reload();
+  await wait(player);
+  assert.equal(await page.$eval('.workspace .mono', el => el.innerText), 'backup/');
+  await page.evaluate(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
+  });
+  await act('workspace-change');
+  await wait('[data-act=storage-copy]:disabled');
+  await act('storage-switch');
+  await page.waitForFunction(() => document.querySelector('.workspace .mono')?.innerText === 'table-test/');
+  await wait(player);
+  assert.equal(await link(), invitation);
+  assert.deepEqual(errors, []);
+  console.log('The GM can copy the workspace, reload and switch back without copying unrelated files.');
 } finally {
   await browser?.close();
   await server.close();

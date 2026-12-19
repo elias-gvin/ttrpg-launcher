@@ -16,7 +16,7 @@ import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
 import { BIG_TILE_PX, bigTileFull, QUALITIES, type Quality } from '../rtc/quality';
 import type { Session } from '../state/session';
-import type { Store } from '../state/store';
+import { folderAccessSupported, type Store } from '../state/store';
 import { BASES, READY_TINTS, tintOf } from './colors';
 import type { LayoutPref } from './layout';
 import { useLiveDevices } from './liveDevices';
@@ -117,6 +117,8 @@ export function GameSettings(p: Props) {
   };
 
   const sheet = !!game && !creating;
+  const folderBlocked = !folderAccessSupported ? 'This browser cannot choose folders.'
+    : p.liveGameId !== null ? 'Leave the table to change folders.' : '';
   return (
     <div className="settings-page" inert={p.issuing} aria-busy={p.issuing}>
       <header className="topbar">
@@ -127,8 +129,12 @@ export function GameSettings(p: Props) {
           <span className="mono" title="The folder where all games and settings are saved. The browser only tells a page the folder's name, not its full path.">{store.folderName}/</span>
           <span className="faint small ws-count">· {games.length} {games.length === 1 ? 'game' : 'games'} in this folder</span>
           <span className="grow" />
-          <span className="faint small ws-hint">Another folder shows its own games</span>
-          <button className="ws-btn" disabled={p.liveGameId !== null} title={p.liveGameId ? 'Leave the table first' : `Storage format v${store.formatVersion}`} onClick={() => void p.onChangeFolder().catch(() => undefined)}>Change…</button>
+          {folderBlocked
+            ? <span className="dim small ws-reason">{folderBlocked}</span>
+            : <span className="faint small ws-hint">Copy this workspace or open another one</span>}
+          <button className="ws-btn" data-act="workspace-change" disabled={!!folderBlocked}
+            title={folderBlocked || `Storage format v${store.formatVersion}`}
+            onClick={() => void p.onChangeFolder()}>Change folder…</button>
         </span>
       </header>
       {/* One bar for the game (board version 12): its name is the drop-down, then who you are, the state of the session and its buttons. */}

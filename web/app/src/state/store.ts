@@ -15,6 +15,7 @@
 import { prepareAccess, type GameAccess } from './access';
 import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
 import { NoteVersions } from './noteVersions';
+import { copyStorage, occupied, separateFolders, type StorageChange } from './storageCopy';
 import { GM_FILES, sameName, validName, validPerson, type FileDisk, type FileEntry } from './files';
 
 export const APP_VERSION = '0.2.0';
@@ -154,15 +155,38 @@ export class Store {
     };
   }
 
-  /** Ask the GM to pick a folder. Rejects with AbortError when the picker is closed. */
-  static async choose(): Promise<Store> {
-    const pick = (window as unknown as {
+  private static pick(): Promise<Dir> {
+    return (window as unknown as {
       showDirectoryPicker(o: { mode: 'readwrite'; id: string }): Promise<Dir>;
-    }).showDirectoryPicker;
-    const dir = await pick({ mode: 'readwrite', id: 'table-storage' });
+    }).showDirectoryPicker({ mode: 'readwrite', id: 'table-storage' });
+  }
+
+  /** First workspace, or an inaccessible former workspace with no open source. */
+  static async choose(): Promise<Store> {
+    return Store.activate(await Store.pick());
+  }
+
+  private static async activate(dir: Dir): Promise<Store> {
     const store = await Store.open(dir);
     await remember(dir);
     return store;
+  }
+
+  async changeFolder(): Promise<StorageChange<Store>> {
+    const dir = await Store.pick();
+    await separateFolders(this.root, dir);
+    return {
+      destination: dir.name,
+      occupied: await occupied(dir),
+      apply: async (action, progress) => {
+        await this.flushLogs();
+        return this.inTurn(async () => {
+          if (this.unsavedEvents) throw new Error('Save the remaining session log entries before switching folders.');
+          if (action === 'copy') await copyStorage(this.root, dir, 'workspace', progress);
+          return Store.activate(dir);
+        });
+      },
+    };
   }
 
   private static async open(root: Dir): Promise<Store> {
