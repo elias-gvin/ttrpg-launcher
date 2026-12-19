@@ -27,6 +27,12 @@ describe('join link', () => {
     expect(r('sound', true)).toEqual({ video: 'none', audio: 'all', screen: 'audio', music: true });
     expect(r('sound', false)).toEqual({ video: 'none', audio: 'none', screen: 'none', music: false });
   });
+  it('round-trips an isolated OBS music source with no mic, camera or screen', () => {
+    const rec = { show: 'music' as const, names: false, sound: true };
+    const link = parseLink(new URL(buildLink('https://x.example/', { room: 'r', rec })).hash);
+    expect(link?.rec).toEqual(rec);
+    expect(recWant(link!.rec!)).toEqual({ video: 'none', audio: 'none', screen: 'none', music: true });
+  });
   it('returns null without a room', () => {
     expect(parseLink('')).toBeNull();
     expect(parseLink('#pass=x')).toBeNull();

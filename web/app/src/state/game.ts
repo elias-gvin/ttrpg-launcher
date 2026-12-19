@@ -102,6 +102,7 @@ export function newGame(name: string, now = new Date()): Game {
     room: 'table_' + randomId(10),
     password: randomId(12),
     gmId: 'gm_' + randomId(8),
+    showPrivate: true,
     players: [],
     guestLinks: commonLinks([]),
     createdAt: now.toISOString(),

@@ -135,7 +135,7 @@ function RecorderTable(p: {
   const shown = rec.show === 'person' ? peers.filter((x) => x.id === rec.who) : peers;
   useEffect(() => {
     const tracks = new Map<string, MediaStreamTrack>();
-    if (rec.show !== 'sound' && rec.show !== 'screen') {
+    if (rec.show !== 'sound' && rec.show !== 'screen' && rec.show !== 'music') {
       for (const x of shown) {
         const t = x.mic ? x.stream.getAudioTracks()[0] : undefined;
         if (t) tracks.set(x.id, t);
@@ -179,7 +179,7 @@ function RecorderTable(p: {
   } else if (rec.show === 'screen') {
     if (share || board) view = <Stage share={share} shareName={session.gmName} shareMuted={!rec.sound} layout="side" tiles={[]} board={board} />;
     extra = peers.map((x) => ({ key: x.id, stream: x.stream }));
-  } else {
+  } else if (rec.show === 'sound') {
     extra = [...peers.map((x) => ({ key: x.id, stream: x.stream })), ...(share ? [{ key: 'screen', stream: share }] : [])];
   }
   // The GM's music (N12), wherever sound is on (it is not fetched for one person's link).

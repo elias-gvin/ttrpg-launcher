@@ -81,6 +81,8 @@ function GmBoard({ session }: { session: Session }) {
   /** What the others do not get: pictures too large, pictures of a kind they do not take, web embeds. */
   const [held, setHeld] = useState({ big: 0, kind: 0, embeds: 0 });
   const [tooLarge, setTooLarge] = useState(session.boardHost.tooLarge);
+  const saving = useRef<{ version: string } | null>(null);
+  const [saveError, setSaveError] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
 
@@ -93,10 +95,23 @@ function GmBoard({ session }: { session: Session }) {
     const l = last.current;
     if (!l || !ready.current || noSave.current) return;
     const version = saveKey(l.els, l.files, l.app.viewBackgroundColor);
-    if (version === saved.current) return;
-    saved.current = version;
+    if (version === (saving.current?.version ?? saved.current)) return;
+    const write = { version };
+    saving.current = write;
     const text = serializeAsJSON(l.els, l.app, l.files, 'local');
-    session.saveBoardFile(text).then(() => setProblem(undefined), (e: Error) => setProblem(`The board could not be saved: ${e?.message || e}`));
+    // Store serializes writes. Only the newest completion can clear the pending state.
+    session.saveBoardFile(text).then(() => {
+      saved.current = version;
+      if (saving.current === write) {
+        saving.current = null;
+        setSaveError(undefined);
+      }
+    }, (e: Error) => {
+      if (saving.current === write) {
+        saving.current = null;
+        setSaveError(`The board could not be saved: ${e?.message || e}`);
+      }
+    });
   };
 
   // Load the board saved with the game, then let changes through.
@@ -106,8 +121,10 @@ function GmBoard({ session }: { session: Session }) {
     await gate.ready;
     try {
       text = await session.loadBoardFile();
-      if (text) {
+      if (!box.current) return;
+      if (text !== null) {
         const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
+        if (!box.current) return;
         if (data.files) a.addFiles(Object.values(data.files));
         a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.NEVER });
         a.history.clear();
@@ -129,7 +146,7 @@ function GmBoard({ session }: { session: Session }) {
           setProblem(`The saved board could not be read (${why}), nor copied aside (${(e2 as Error)?.message || e2}). It is left as it is; changes are not saved until it is fixed or moved out of the game's folder.`);
         }
       } else {
-        setProblem(`The saved board could not be read (${why}). Changes are not saved, so that it is not written over.`);
+        setProblem(`The saved board could not be read (${why}). Saving is paused. Check folder access and reopen the board.`);
       }
     }
     ready.current = true;
@@ -146,14 +163,18 @@ function GmBoard({ session }: { session: Session }) {
    */
   const openPending = async (a: ExcalidrawImperativeAPI) => {
     const p = session.boardLoad;
-    if (!p || p.seq === opened.current || !ready.current) return;
+    if (!p || p.seq === opened.current || !ready.current || !box.current || noSave.current) return;
     opened.current = p.seq;
     try {
       const data = await loadFromBlob(new Blob([p.text], { type: 'application/json' }), null, null);
+      if (!box.current || session.boardLoad !== p) return;
       if (data.files) a.addFiles(Object.values(data.files));
       a.updateScene({ elements: data.elements, appState: { viewBackgroundColor: data.appState.viewBackgroundColor }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       a.scrollToContent();
+      session.finishBoardLoad(p.seq);
+      setProblem(undefined);
     } catch (e) {
+      if (!box.current || !session.finishBoardLoad(p.seq)) return;
       setProblem(`“${p.name}” could not be opened on the board: ${(e as Error)?.message || e}`);
     }
   };
@@ -233,8 +254,9 @@ function GmBoard({ session }: { session: Session }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
-      {notes.length > 0 && (
+      {(notes.length > 0 || saveError) && (
         <div className="board-note bad" data-board-note>
+          {saveError && <div role="alert">{saveError} <button className="quiet" onClick={save}>Retry save</button></div>}
           {notes.map((n) => <div key={n}>{n}</div>)}
         </div>
       )}

@@ -614,6 +614,11 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
+      {session.delayedHistory.size > 0 && (
+        <div className="banner" role="status">
+          Chat history is delayed for {[...session.delayedHistory.values()].join(', ')}. Retrying automatically.
+        </div>
+      )}
       {connected && phase === 'in' && !session.gmPresent && (
         // Says what goes on and what waits (the GM, 2026-12-19: what is happening must be obvious).
         <div className="banner" data-gm-away>

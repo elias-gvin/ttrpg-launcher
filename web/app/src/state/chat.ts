@@ -9,8 +9,8 @@
 
 export const MAX_TEXT = 2000;
 export const MAX_ROLL = 120;
-/** How many messages a page that joins late is given, and how many a page keeps. */
-export const HISTORY = 300;
+/** Initial render window. Reveal and catch-up use the entire current session. */
+export const CHAT_PAGE_SIZE = 300;
 
 export interface Roll {
   /** What was asked for, for example "2d6+1". Absent when the GM rolled in secret. */
@@ -206,20 +206,51 @@ export function viewFor(item: ChatItem, viewer: string, gmId: string): ChatItem 
   return item;
 }
 
+/** Filter before batching. Count serialized UTF-8 bytes and leave room for the envelope. */
+export function* historyBatches(history: readonly ChatItem[], viewer: string, gm: string): Generator<ChatItem[]> {
+  const encoder = new TextEncoder();
+  let batch: ChatItem[] = [];
+  let size = 0;
+  for (const item of history) {
+    if (item.error) continue;
+    const view = viewFor(item, viewer, gm);
+    if (!view) continue;
+    const bytes = encoder.encode(JSON.stringify(view)).length + 1;
+    if (batch.length && (batch.length >= 20 || size + bytes > 48_000)) {
+      yield batch;
+      batch = [];
+      size = 0;
+    }
+    batch.push(view);
+    size += bytes;
+  }
+  if (batch.length) yield batch;
+}
+
 /** Adds messages, or replaces ones already there (a revealed roll comes again). */
 export function upsert(list: ChatItem[], items: ChatItem[]): ChatItem[] {
   if (items.length === 0) return list;
   const out = [...list];
+  // Most traffic is one new line. Avoid allocating an index and sorting the
+  // entire conversation for each new message.
+  if (items.length === 1 && (!out.length || items[0].at >= out[out.length - 1].at)
+      && !out.some(it => it.id === items[0].id)) {
+    out.push(items[0]);
+    return out;
+  }
   const index = new Map(out.map((it, i) => [it.id, i]));
   for (const it of items) {
     const i = index.get(it.id);
     if (i === undefined) {
       index.set(it.id, out.length);
       out.push(it);
-    } else out[i] = it;
+    } else if (!out[i].roll?.revealed || it.roll?.revealed) {
+      // A late history batch must not hide a result that has already been revealed.
+      out[i] = it;
+    }
   }
   out.sort((a, b) => a.at - b.at);
-  return out.length > HISTORY ? out.slice(out.length - HISTORY) : out;
+  return out;
 }
 
 export function validItem(v: unknown): v is ChatItem {
@@ -259,7 +290,8 @@ export type LogEvent =
 
 /** Reads the chat back out of a log, so a reload of the GM's page keeps the history. */
 export function chatFromLog(text: string): ChatItem[] {
-  let list: ChatItem[] = [];
+  const entries: ChatItem[] = [];
+  const reveals = new Set<string>();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let ev: { type?: string; item?: unknown; id?: unknown };
@@ -268,12 +300,11 @@ export function chatFromLog(text: string): ChatItem[] {
     } catch {
       continue; // a half-written last line after a crash
     }
-    if (ev.type === 'chat' && validItem(ev.item)) list = upsert(list, [ev.item]);
-    else if (ev.type === 'reveal') {
-      list = list.map((it) => (it.id === ev.id && it.roll ? { ...it, roll: { ...it.roll, revealed: true } } : it));
-    }
+    if (ev.type === 'chat' && validItem(ev.item)) entries.push(ev.item);
+    else if (ev.type === 'reveal' && typeof ev.id === 'string') reveals.add(ev.id);
   }
-  return list;
+  return upsert([], entries).map(it => reveals.has(it.id) && it.roll
+    ? { ...it, roll: { ...it.roll, revealed: true } } : it);
 }
 
 /** Name of the log file for a session, from the moment it started (local time). */

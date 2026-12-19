@@ -416,10 +416,15 @@ export class Room {
 
   /** To everyone, or to one connection. Goes over peer-to-peer data channels only. */
   send(msg: Msg, uuid?: string): void {
+    this.trySend(msg, uuid);
+  }
+
+  /** True means a channel accepted the packet, not that the other person received it. */
+  trySend(msg: Msg, uuid: string | undefined): boolean {
     try {
-      this.sdk?.sendData(msg, uuid);
+      return this.sdk?.sendData(msg, uuid) === true;
     } catch {
-      /* no open channel yet; state is sent again when one opens */
+      return false;
     }
   }
 

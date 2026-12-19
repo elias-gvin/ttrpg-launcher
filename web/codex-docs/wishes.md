@@ -187,3 +187,6 @@ The [launcher decisions](../../launcher/docs/PRD.md#L511) have their own scope. 
 | L07 | Open | Optional helper for routing, player controls and voice effects. Reusing the launcher is undecided. Keep YouTube and the existing desktop flow available. | [Roadmap](../../launcher/docs/PRD.md#L635) |
 | E01 | Keep | Prefer mature open components where reuse simplifies work. Version changes in Git, use Git LFS for project pictures and keep private presets out. | [Principles](../docs/PRD.md#L84) · [Images](../docs/DEV-PLAN.md#L594) |
 | E02 | Keep | Preserve reasons, alternatives, doubts and changed decisions. Keep Claude and Codex records separate and make the common reading order discoverable. | [Principles](../docs/PRD.md#L84) · [Guide](README.md) |
+| E03 | Keep | Limit what downloaded packages can execute during installation. Keep updates deliberate and verify fresh builds. | [Dependency notes](../app/DEPENDENCIES.md) |
+| E04 | Keep | Keep common interactions fast on constrained connections. Prioritize live conversation over catch-up and surface stalled transfers. | [Implementation notes](README.md#implementation-checkpoint) |
+| E05 | Keep | Favor small, readable components that can be extended independently. Preserve a clear, attractive interface with little to learn. Evaluate new controls through actual tasks. | [Principles](principles.md) |

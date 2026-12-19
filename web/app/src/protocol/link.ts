@@ -3,7 +3,7 @@
 // (PRD §5.4).
 
 /** What a recording page shows (N2). */
-export type RecShow = 'all' | 'faces' | 'screen' | 'person' | 'sound';
+export type RecShow = 'all' | 'faces' | 'screen' | 'person' | 'sound' | 'music';
 export interface RecChoices {
   show: RecShow;
   /** show "person": whose camera. */
@@ -47,12 +47,14 @@ export function recWant(rec: RecChoices): RoomWant {
     }
     case 'screen':
       return { video: 'none', audio: sound ? 'all' : 'none', screen: 'full', music: sound };
+    case 'music':
+      return { video: 'none', audio: 'none', screen: 'none', music: sound };
     case 'sound':
       return { video: 'none', audio: sound ? 'all' : 'none', screen: sound ? 'audio' : 'none', music: sound };
   }
 }
 
-const SHOWS: readonly RecShow[] = ['all', 'faces', 'screen', 'person', 'sound'];
+const SHOWS: readonly RecShow[] = ['all', 'faces', 'screen', 'person', 'sound', 'music'];
 
 export interface JoinLink {
   /** Room name on the signalling server. */

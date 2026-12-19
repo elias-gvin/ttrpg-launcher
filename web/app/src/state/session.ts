@@ -15,7 +15,7 @@ import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
-import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
+import { base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
@@ -795,6 +795,13 @@ export class Session {
   boardLoad: { name: string; text: string; seq: number } | null = null;
   private boardLoads = 0;
 
+  /** Only the current request can be completed. A remount must never replay it. */
+  finishBoardLoad(seq: number): boolean {
+    if (this.boardLoad?.seq !== seq) return false;
+    this.boardLoad = null;
+    return true;
+  }
+
   /** GM: open one of the GM's .excalidraw files on the board (it replaces what is on the board; the file itself stays as it is). */
   async openOnBoard(name: string): Promise<void> {
     if (!this.opts.gm || kindOf(name) !== 'board') return;
@@ -849,6 +856,7 @@ export class Session {
   say(draft: Draft, to?: string): boolean {
     if (draft.kind !== 'text' && draft.kind !== 'roll') return false;
     if (!this.canSay) return false;
+    if (draft.kind === 'text' && to && !this.chatPeople().some(p => p.id === to)) return false;
     const body = {
       t: 'say' as const,
       id: `${Date.now().toString(36)}${(this.said++).toString(36)}`,
@@ -864,8 +872,7 @@ export class Session {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return false;
     // To the GM only; the GM's page passes it on (see chat.ts for why).
-    this.room.send(msg, uuid);
-    return true;
+    return this.room.trySend(msg, uuid);
   }
 
   // --- pictures in the chat ---
@@ -910,7 +917,7 @@ export class Session {
   }
 
   private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
-    if (!this.canSay) return false;
+    if (!this.canSay || (to && !this.chatPeople().some(p => p.id === to))) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
     const msg = make<SayMsg>(this.opts.id, { t: 'say', id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
     if (this.opts.gm) {
@@ -920,7 +927,10 @@ export class Session {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid) return false;
     this.sent.set(id, blob);
-    this.room.send(msg, uuid);
+    if (!this.room.trySend(msg, uuid)) {
+      this.sent.delete(id);
+      return false;
+    }
     void this.sendParts(blob, id, uuid);
     return true;
   }
@@ -994,7 +1004,7 @@ export class Session {
   }
 
   /**
-   * The chat changed: let go of attachments whose message fell off the end (HISTORY), and
+   * The chat changed: let go of attachments whose message is no longer available, and
    * of what this page sent once the GM's page has passed the message back.
    */
   private tidyMedia(): void {
@@ -1248,33 +1258,43 @@ export class Session {
     }
   }
 
+  /** Live traffic need not wait for history to drain. */
   private sendItems(items: ChatItem[], id: string): void {
     const uuid = this.room.peers.get(id)?.uuid;
-    if (!uuid) return;
-    // In small batches: one data-channel message has a size limit, and a picture's
-    // preview makes a message much longer than a line of text.
-    let batch: ChatItem[] = [];
-    let size = 0;
-    const flush = () => {
-      if (batch.length) this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items: batch }), uuid);
-      batch = [];
-      size = 0;
-    };
-    for (const it of items) {
-      const weight = 300 + (it.text?.length ?? 0) + (it.image?.thumb.length ?? 0) + (it.file?.name.length ?? 0);
-      if (batch.length >= 20 || size + weight > 48_000) flush();
-      batch.push(it);
-      size += weight;
-    }
-    flush();
+    if (uuid) this.room.send(make<ChatMsg>(this.opts.id, { t: 'chat', items }), uuid);
   }
 
-  /** GM: someone was just let in; give them the chat so far. */
-  private sendHistory(id: string): void {
-    const me = this.opts.id;
-    if (this.roster.get(id)?.rec) return;
-    const items = this.chat.filter((it) => !it.error).flatMap((it) => viewFor(it, id, me) ?? []);
-    this.sendItems(items.slice(-HISTORY), id);
+  /** A delayed history transfer must be visible even when the chat panel is closed. */
+  readonly delayedHistory = new Map<string, string>();
+
+  /** GM: pace each new arrival independently. Never redirect a pending batch to a new connection. */
+  private async sendHistory(id: string): Promise<void> {
+    const uuid = this.room.peers.get(id)?.uuid;
+    const key = this.keys.get(id);
+    const admitted = () => this.phase === 'in' && this.room.peers.get(id)?.uuid === uuid
+      && this.keys.get(id) === key && this.roster.has(id) && !this.roster.get(id)?.rec;
+    if (!uuid || !key || !admitted()) return;
+
+    // upsert replaces the array. This iterator sees a snapshot while live messages continue.
+    for (const items of historyBatches(this.chat, id, this.opts.id)) {
+      const warnAt = Date.now() + 5_000;
+      const msg = make<ChatMsg>(this.opts.id, { t: 'chat', items });
+      let delay = 40;
+      try {
+        while (true) {
+          if (!admitted()) return;
+          if ((this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid)) break;
+          if (Date.now() >= warnAt && !this.delayedHistory.has(uuid)) {
+            this.delayedHistory.set(uuid, this.roster.get(id)!.name);
+            this.emit();
+          }
+          await new Promise(resolve => setTimeout(resolve, delay));
+          delay = Math.min(delay * 2, 1000);
+        }
+      } finally {
+        if (this.delayedHistory.delete(uuid)) this.emit();
+      }
+    }
   }
 
   /** How this page shows itself; both can change while the table is open. */
@@ -1568,7 +1588,7 @@ export class Session {
       if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
       this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
-      this.sendHistory(msg.from);
+      void this.sendHistory(msg.from);
       this.emit();
       return;
     }

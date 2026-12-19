@@ -73,6 +73,11 @@ vi.mock('../rtc/room', () => {
       this.music = from?.localMusic ?? null;
       this.onChange();
     }
+    buffered() { return 0; }
+    trySend(msg: unknown, uuid: string) {
+      this.send(msg, uuid);
+      return true;
+    }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -98,7 +103,7 @@ let game: Game;
 let log: LogEvent[];
 let seen: [string, string, boolean][];
 async function table(extra: Partial<Game> = {}) {
-  game = newGame('Test');
+  game = { ...newGame('Test'), showPrivate: undefined };
   const ann = newPlayer('Ann');
   const bob = newPlayer('Bob');
   game = { ...game, ...extra, players: [ann, bob] };
@@ -131,6 +136,29 @@ const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
 
 describe('chat through the GM', () => {
+  it('enables GM visibility in new games and preserves the old opt-out', () => {
+    expect(newGame('New').showPrivate).toBe(true);
+  });
+
+  it('refuses to send text or attachments to an absent person but rolls keep their audience', async () => {
+    const t = await table();
+    await t.b.room.leave();
+    expect(t.a.say({ kind: 'text', text: 'secret' }, t.bob.id)).toBe(false);
+    expect(t.a.sayFile(new Blob(['secret']), 'letter.txt', t.bob.id)).toBe(false);
+    expect(t.a.say({ kind: 'roll', expr: 'd6', blind: false }, t.bob.id)).toBe(true);
+    await settle();
+    expect(t.w.chatView()).toHaveLength(1);
+    expect(t.w.chatView()[0].roll).toBeDefined();
+  });
+
+  it('returns failure when the channel disappeared after admission', async () => {
+    const t = await table();
+    vi.spyOn(t.a.room, 'trySend').mockReturnValue(false);
+    expect(t.a.say({ kind: 'text', text: 'keep this draft' })).toBe(false);
+    expect(t.a.sayFile(new Blob(['test']), 'file.txt')).toBe(false);
+    expect(t.gm.chatView()).toHaveLength(0);
+  });
+
   it('a message to everyone reaches players and spectators, with the name from the GM', async () => {
     const t = await table();
     expect(t.a.phase).toBe('in');
@@ -204,6 +232,57 @@ describe('chat through the GM', () => {
     expect(t.b.chatView()).toHaveLength(0);
     expect(t.gm.chatView()).toHaveLength(0);
     expect(log.some((e) => e.type === 'chat')).toBe(false);
+  });
+
+  it('keeps a blind result revealable after 300 messages, even without disk logging', async () => {
+    const t = await table({ saveLog: false });
+    t.gm.say({ kind: 'roll', expr: 'd20', blind: true });
+    await settle();
+    const first = t.gm.chatView()[0];
+    for (let i = 0; i < 305; i++) t.gm.say({ kind: 'text', text: String(i) });
+    expect(t.a.chatView()[0].roll).toEqual({ blind: true });
+    t.gm.reveal(first.id);
+    expect(t.a.chatView()[0].roll?.total).toBe(first.roll?.total);
+    const guest = game.guestLinks.find(g => g.role === 'player')!;
+    const late = new Session({ room: game.room, password: game.password, id: 'later', name: 'Late', gmId: game.gmId, key: guest.key, guest: guest.id });
+    await (late.room as unknown as { join(): Promise<void> }).join();
+    tick(late);
+    expect(late.chatView()).toHaveLength(306);
+    expect(late.chatView()[0]).toEqual(t.a.chatView()[0]);
+    expect(log).toHaveLength(0);
+  });
+
+  it.each(['resume', 'remove', 'replace connection', 'long pause'])('paces catch-up on a slow channel: %s', async action => {
+    const t = await table();
+    for (let i = 0; i < 21; i++) t.gm.say({ kind: 'text', text: String(i) });
+    t.a.say({ kind: 'text', text: 'direct' }, t.bob.id);
+    const guest = game.guestLinks.find(g => g.role === 'player')!;
+    const late = new Session({ room: game.room, password: game.password, id: 'later', name: 'Late', gmId: game.gmId, key: guest.key, guest: guest.id });
+    await (late.room as unknown as { join(): Promise<void> }).join();
+    const buffered = vi.spyOn(t.gm.room, 'buffered').mockReturnValueOnce(0).mockReturnValue(500_000);
+    vi.useFakeTimers();
+    try {
+      tick(late);
+      expect(late.chatView()).toHaveLength(20);
+      t.gm.say({ kind: 'text', text: 'live' });
+      expect(texts(late).at(-1)).toBe('live');
+      const send = vi.spyOn(t.gm.room, 'trySend');
+      if (action === 'remove') t.gm.remove('later');
+      if (action === 'replace connection') t.gm.room.peers.get('later')!.uuid = 'replacement';
+      const resumed = action === 'resume' || action === 'long pause';
+      if (action === 'long pause') {
+        await vi.advanceTimersByTimeAsync(35_000);
+        expect([...t.gm.delayedHistory.values()]).toEqual(['Late (Guest)']);
+      }
+      buffered.mockReturnValue(0);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(t.gm.delayedHistory.size).toBe(0);
+      expect(send).toHaveBeenCalledTimes(resumed ? 1 : 0);
+      expect(texts(late).includes('20')).toBe(resumed);
+      expect(texts(late)).not.toContain('direct');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('someone who joins later gets what they may see of the chat so far', async () => {
@@ -1407,6 +1486,13 @@ describe('files and notes (N11)', () => {
     await t.gm.openOnBoard('Map.excalidraw');
     expect(t.gm.boardOn).toBe(true);
     expect(t.gm.boardLoad).toMatchObject({ name: 'Map.excalidraw', text: '{"type":"excalidraw"}', seq: 1 });
+    expect(t.gm.finishBoardLoad(1)).toBe(true);
+    await t.gm.showNothing();
+    await t.gm.openBoard();
+    expect(t.gm.boardLoad).toBeNull();
+    await t.gm.openOnBoard('Map.excalidraw');
+    expect(t.gm.finishBoardLoad(1)).toBe(false);
+    expect(t.gm.finishBoardLoad(2)).toBe(true);
   });
 
   it('requests come in all at once: the 100-file limit holds, and the queue answers "busy" past 20 (review of N11)', async () => {

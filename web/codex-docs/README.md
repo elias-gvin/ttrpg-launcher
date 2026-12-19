@@ -56,3 +56,14 @@ The review describes `98c8f9c`. When these notes were saved, the local branch wa
 - `96e8524` added retry after a failed dice library load. That is distinct from deciding who rolls public dice.
 
 For future entries, record the date, speaker, choice, reason, tradeoff and any decision it replaces. Separately record the commit where behavior changed and what was verified. Keep dated reviews intact.
+
+## Implementation checkpoint
+
+19 December 2026 · first implementation pass after `cd64150`. The two reviews describe the earlier code. The GM asked to prioritize dependency hygiene, weak networks, readability and ease of use. Keep the existing UI concept and use separate tests for each change.
+
+- Board imports are consumed once. Read errors block overwrites and failed saves can be retried while the board is open.
+- T10–T12. Direct drafts stay addressed, new games enable live GM visibility, and history preserves revealed rolls. Full available history is sent in paced batches while the initial view renders 300 items. The GM sees sustained delays. Transport acceptance still does not guarantee receipt.
+- Q65. The new Music only link isolates music. Separate visual presets default to silent. Existing links retain their settings.
+- Q69. Failed log lines stay in the tab for retry. Closing a tab can still lose pending events. The GM is still the only archive writer.
+- E03–E05. [Project installation defaults](../app/DEPENDENCIES.md) and [repeatable browser checks](../app/test/isolated.mjs). Linux checks included 328 Vitest tests, a production build and isolated Chromium scenarios with simulated media and storage failures. No live OBS recording, field network test or mobile verification yet.
+- Next architectural work remains F01–F05 and T05–T09. Preserve access to existing GM-hosted files throughout migration. Do not equate transport retries with independent operation without the GM.

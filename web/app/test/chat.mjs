@@ -167,6 +167,8 @@ try {
     await fill(gm, '[data-section=new-game] input', GAME);
     await submit(gm, '[data-section=new-game] input');
     await until('the game page', async () => (await text(gm, '[data-act=picker]')).includes(GAME));
+    if (!await gm.evaluate(() => document.querySelector('[data-game-show-private]').checked)) throw new Error('GM visibility should start on');
+    await click(gm, '[data-game-show-private]');
     for (const name of ['Ann', 'Bob']) {
       await fill(gm, '[data-section=players] form input', name);
       await submit(gm, '[data-section=players] form input');
@@ -426,11 +428,11 @@ try {
       if ((await attr(p, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(p, '[data-act=chat-toggle]');
       await until('the notice in every chat', () => notice(p), 10000);
     }
-    if (!(await text(ann, '[data-chat-gm-reads]')).includes('The GM can read private messages at this table')) throw new Error('notice: ' + await text(ann, '[data-chat-gm-reads]'));
+    if (!(await text(ann, '[data-chat-gm-reads]')).includes('The GM sees direct messages in live chat')) throw new Error('notice: ' + await text(ann, '[data-chat-gm-reads]'));
     await say(ann, 'the GM may read this', 'Bob');
     await until('the GM sees it', () => shows(gm, 'the GM may read this'), 10000);
     const mark = await text(gm, '[data-private=overheard]');
-    if (!mark.includes('private: Ann') || !mark.includes('Bob')) throw new Error('mark: ' + mark);
+    if (!mark.includes('Direct: Ann') || !mark.includes('Bob')) throw new Error('mark: ' + mark);
     if (await shows(gm, 'psst bob')) throw new Error('an older private message appeared on the GM page');
     await sleep(1000);
     if (await shows(eye, 'the GM may read this')) throw new Error('the spectator got a private message');

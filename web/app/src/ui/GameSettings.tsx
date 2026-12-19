@@ -27,6 +27,8 @@ import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, t
 import { Avatar } from './Tile';
 import { useSession } from './Table';
 
+type SaveGame = (game: Game) => Promise<boolean>;
+
 interface Props {
   store: Store;
   games: Game[];
@@ -37,13 +39,13 @@ interface Props {
   error?: string;
   onDismissError: () => void;
   onSelect: (id: string) => void;
-  onSave: (game: Game) => Promise<void>;
+  onSave: SaveGame;
   onRemove: (game: Game) => Promise<void>;
   onChangeFolder: () => Promise<void>;
   onOpenTable: () => void;
   /** Ends the running session for everyone. */
   onEndSession: () => void;
-  onResetLinks: (game: Game) => Promise<void>;
+  onResetLinks: SaveGame;
 }
 
 const base = () => location.origin + location.pathname;
@@ -93,7 +95,7 @@ export function GameSettings(p: Props) {
 
   const create = async (name: string) => {
     const g = newGame(name);
-    await p.onSave(g);
+    if (!await p.onSave(g)) return;
     p.onSelect(g.id);
     setCreating(false);
   };
@@ -210,7 +212,7 @@ export function GameSettings(p: Props) {
             <>
               <Card id="people" title="People" sub="Who is in this game and how they get in. Files of a person unfold from their row.">
                 <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} open={filesOpen} onOpen={setFilesOpen} onSave={p.onSave} />
-                <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
+                <Guests key={game.id} game={game} readOnly={readOnly} onSave={p.onSave} />
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
@@ -232,7 +234,7 @@ export function GameSettings(p: Props) {
               </Card>
 
               <Card id="recording" title="Streaming and recording" sub="Everything that leaves the table as a stream or a file. Recording links are watch-only; nobody sees them in the call.">
-                <Recording game={game} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
+                <Recording key={game.id} game={game} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
                 <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
               </Card>
 
@@ -397,14 +399,16 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
 }
 
 /** The GM's name and picture in this game: the same rows as "You in this game" in the settings panel. */
-function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; onSave: (g: Game) => Promise<void> }) {
+function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; onSave: SaveGame }) {
   const name = p.game.gmName || p.fallbackName;
   return (
     <section className="set" data-section="start">
       <ProfileBlock
         draftKey={'profile:' + p.game.gmId}
         saved={{ name, avatar: p.game.gmAvatar }}
-        onSave={(x) => p.onSave({ ...p.game, gmName: x.name, gmAvatar: x.avatar })}
+        onSave={async (x) => {
+          if (!await p.onSave({ ...p.game, gmName: x.name, gmAvatar: x.avatar })) throw new Error('Profile not saved');
+        }}
         readOnly={p.readOnly}
         hooks="gm"
         note={(p.liveHere ? 'The session is running: the players see a change when you press Save.' : 'Saved with Save. May differ from game to game.') + ' The same block is in Settings at the table.'}
@@ -413,20 +417,34 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere:
   );
 }
 
-function CopyButton({ text, label = '⧉ Copy link' }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
+function CopyButton({ text, path = false }: { text: string; path?: boolean }) {
+  const [result, setResult] = useState<{ text: string; ok: boolean }>();
+  useEffect(() => {
+    if (!result?.ok) return;
+    const t = setTimeout(() => setResult(undefined), 1500);
+    return () => clearTimeout(t);
+  }, [result]);
+  const copy = async () => {
+    setResult(undefined);
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult({ text, ok: true });
+    } catch {
+      setResult({ text, ok: false });
+    }
+  };
   return (
-    <button
-      className="quiet"
-      data-link={text}
-      onClick={() => {
-        void navigator.clipboard.writeText(text).catch(() => undefined);
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      }}
-    >
-      {done ? 'Copied ✓' : label}
-    </button>
+    <>
+      <button type="button" className="quiet" data-link={path ? undefined : text} onClick={copy}>
+        {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : '⧉ Copy link'}
+      </button>
+      {result?.text === text && !result.ok && (
+        <label className="manual-copy small" role="alert">
+          Copy failed. Select and copy manually.
+          <input readOnly value={text} onFocus={e => e.currentTarget.select()} />
+        </label>
+      )}
+    </>
   );
 }
 
@@ -458,7 +476,6 @@ const extOf = (name: string) => /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1] ?? '';
 function FileFold(p: { person: string; gameId: string; files: FileEntry[] | undefined; mine: boolean; readOnly: boolean; note?: string; onAdd: (files: File[]) => void; onOpen: () => void }) {
   const [over, setOver] = useState(false);
   const [all, setAll] = useState(false);
-  const [copied, setCopied] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const path = `games/${p.gameId}/files/${p.person}/`;
   return (
@@ -491,14 +508,14 @@ function FileFold(p: { person: string; gameId: string; files: FileEntry[] | unde
       {p.note && <div className="small set-enforced" data-files-note>{p.note}</div>}
       <div className="faint small gs-path">
         Folder: <span className="mono">{path}</span> inside the workspace folder
-        <button type="button" className="quiet" onClick={() => { void navigator.clipboard.writeText(path).catch(() => undefined); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? 'Copied ✓' : 'Copy path'}</button>
+        <CopyButton text={path} path />
         <span>· {p.mine ? 'you open and edit them in the Files panel at the table' : 'the player opens and edits them at the table'}</span>
       </div>
     </div>
   );
 }
 
-function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; open: ReadonlySet<string>; onOpen: (open: ReadonlySet<string>) => void; onSave: (g: Game) => Promise<void> }) {
+function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; open: ReadonlySet<string>; onOpen: (open: ReadonlySet<string>) => void; onSave: SaveGame }) {
   const { game } = p;
   const [menu, setMenu] = useState<string | null>(null);
   const [adding, setAdding] = useState('');
@@ -649,7 +666,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
   );
 }
 
-function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   const { game } = p;
   const [replaced, setReplaced] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -681,7 +698,13 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
                   {menu === row.id && (
                     <div className="popover down right">
                       {/* Behind the menu as on a player's row: it is rare, and it cuts off everyone who has the link. */}
-                      <button className="item" data-act="new-guest-link" onClick={() => { void p.onSave(newGuestKey(game, row.id)); setMenu(null); setReplaced(row.id); setTimeout(() => setReplaced(null), 2500); }}>
+                      <button className="item" data-act="new-guest-link" onClick={async () => {
+                        setMenu(null);
+                        setReplaced(null);
+                        if (!await p.onSave(newGuestKey(game, row.id))) return;
+                        setReplaced(row.id);
+                        setTimeout(() => setReplaced(null), 2500);
+                      }}>
                         ↻ Replace link (the old one stops working)
                       </button>
                     </div>
@@ -699,9 +722,10 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise
 const SHOW: { id: RecShow; label: string }[] = [
   { id: 'all', label: 'Everything players see' },
   { id: 'faces', label: 'Faces only' },
-  { id: 'screen', label: 'Shared screen only' },
+  { id: 'screen', label: 'Board or shared screen' },
   { id: 'person', label: 'One person' },
   { id: 'sound', label: 'Sound only' },
+  { id: 'music', label: 'Music only' },
 ];
 
 /**
@@ -712,7 +736,7 @@ const SHOW: { id: RecShow; label: string }[] = [
  * list a builder for any other combination. Every link has the same key, so "Replace
  * links" and "Reset all links" stop all of them.
  */
-function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (open: boolean) => void; onSave: (g: Game) => Promise<void> }) {
+function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (open: boolean) => void; onSave: SaveGame }) {
   const { game } = p;
   const [rec, setRec] = useState<RecChoices>({ show: 'all', names: true, sound: true });
   const [replaced, setReplaced] = useState(false);
@@ -726,13 +750,18 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
   // Guests get a new ID on every visit, so only the GM and listed players can be picked.
   const people = [{ id: game.gmId, name: game.gmName ? `${game.gmName} (GM)` : 'GM' }, ...game.players.map((x) => ({ id: x.id, name: x.name }))];
   const who = rec.who && people.some((x) => x.id === rec.who) ? rec.who : people[0].id;
-  const choices: RecChoices = rec.show === 'person' ? { ...rec, who } : { ...rec, who: undefined };
+  const audioOnly = rec.show === 'sound' || rec.show === 'music';
+  const choices: RecChoices = {
+    ...rec, who: rec.show === 'person' ? who : undefined,
+    sound: audioOnly || rec.sound, names: !audioOnly && rec.names,
+  };
   const link = recordingLink(base(), game, choices);
   const everything = recordingLink(base(), game, { show: 'all', names: true, sound: true });
   const streams: { key: string; name: string; what: string; choices: RecChoices }[] = [
-    { key: 'screen', name: 'What is shown', what: 'the shared screen only, with its sound', choices: { show: 'screen', names: false, sound: true } },
-    { key: 'faces', name: 'Faces', what: 'all cameras with names, no shared screen', choices: { show: 'faces', names: true, sound: true } },
-    { key: 'sound', name: 'Sound only', what: 'all voices and the music, no picture', choices: { show: 'sound', names: false, sound: true } },
+    { key: 'screen', name: 'Board or shared screen', what: 'follows the GM, no sound', choices: { show: 'screen', names: false, sound: false } },
+    { key: 'faces', name: 'Faces', what: 'all cameras with names, no sound', choices: { show: 'faces', names: true, sound: false } },
+    { key: 'music', name: 'Music only', what: 'no voices or shared audio', choices: { show: 'music', names: false, sound: true } },
+    { key: 'sound', name: 'Sound only', what: 'voices, music and shared audio, no picture', choices: { show: 'sound', names: false, sound: true } },
     ...people.map((x) => ({ key: x.id, name: x.name, what: 'camera and voice of one person', choices: { show: 'person' as RecShow, who: x.id, names: false, sound: true } })),
   ];
   return (
@@ -757,7 +786,13 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
             <button className="quiet" aria-label="More for the recording links" onClick={() => setMenu(!menu)}>⋮</button>
             {menu && (
               <div className="popover down right">
-                <button className="item" data-act="new-rec-link" onClick={() => { void p.onSave(newGuestKey(game, REC)); setMenu(false); setReplaced(true); setTimeout(() => setReplaced(false), 2500); }}>
+                <button className="item" data-act="new-rec-link" onClick={async () => {
+                  setMenu(false);
+                  setReplaced(false);
+                  if (!await p.onSave(newGuestKey(game, REC))) return;
+                  setReplaced(true);
+                  setTimeout(() => setReplaced(false), 2500);
+                }}>
                   ↻ Replace all recording links (the old ones stop working)
                 </button>
               </div>
@@ -800,17 +835,18 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
                 </label>
               )}
               <label className="inline small">
-                <input type="checkbox" data-rec-names checked={rec.names} disabled={rec.show === 'sound'} onChange={(e) => setRec({ ...rec, names: e.target.checked })} />
+                <input type="checkbox" data-rec-names checked={choices.names} disabled={audioOnly} onChange={(e) => setRec({ ...rec, names: e.target.checked })} />
                 Names on tiles
               </label>
               <label className="inline small">
-                <input type="checkbox" data-rec-sound checked={rec.sound} onChange={(e) => setRec({ ...rec, sound: e.target.checked })} />
-                Sound
+                <input type="checkbox" data-rec-sound checked={choices.sound} disabled={audioOnly} onChange={(e) => setRec({ ...rec, sound: e.target.checked })} />
+                {rec.show === 'person' ? 'Voice' : rec.show === 'music' ? 'Music' : 'Full mix (voices, music and shared audio)'}
               </label>
               <span className="grow" />
               <CopyButton text={link} />
             </div>
           </div>
+          <div className="faint small">Use one full mix or combine individual voices with Music only. Mixing both duplicates audio. Existing links keep their original sound settings.</div>
           <div className="faint small">In OBS: Sources → + → Browser, paste the link, set the size you record in (for example 1920 × 1080), and tick “Control audio via OBS” to mix its sound.</div>
         </div>
       </div>
@@ -824,7 +860,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
  * session reaches the folder, so the box must say what that costs: the GM's page then
  * cannot bring the chat back after a reload.
  */
-function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; onSave: (g: Game) => Promise<void> }) {
+function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; onSave: SaveGame }) {
   const on = savesLog(p.game);
   const running = p.session?.isGm ? p.session.saveLog : undefined;
   return (
@@ -841,7 +877,7 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
           Save full game log
           <span className="faint">
             {on
-              ? ' · the chat (private messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved: a reload of your page loses the chat and its pictures, and blind rolls from before it can no longer be revealed.'
+              ? ' · the chat (direct messages too), rolls, pictures and who came and went are saved in this game\'s folder. Unticked, nothing is saved: a reload of your page loses the chat and its pictures, and blind rolls from before it can no longer be revealed.'
               : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it and its pictures, and blind rolls from before it can no longer be revealed.'}
           </span>
           {running !== undefined && (
@@ -861,11 +897,11 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
 }
 
 /**
- * "Show me private messages" (N9, left open in M3): off by default. When on, everyone's
+ * "Show direct messages in my chat" (N9, left open in M3): on for new games. When on, everyone's
  * chat says so, because private must not silently stop being private. Only messages sent
  * while it is on are shown, so switching it on does not open up older ones.
  */
-function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   return (
     <section className="gs-check" data-section="private">
       <label className="inline small grow">
@@ -877,8 +913,8 @@ function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: (g: Game) =
           onChange={(e) => void p.onSave({ ...p.game, showPrivate: e.target.checked || undefined })}
         />
         <span>
-          Show me private messages
-          <span className="faint"> · messages between players appear in your chat, marked “private: Ann → Bob”. Everyone's chat then says “The GM can read private messages at this table”. Only messages sent while this is on are shown.</span>
+          Show direct messages in my chat
+          <span className="faint"> · messages between players appear in your chat, marked “Direct: Ann → Bob”. Everyone's chat then says “The GM sees direct messages in live chat”. Only messages sent while this is on are shown.</span>
         </span>
       </label>
     </section>
@@ -920,7 +956,7 @@ function bigWhatFor(q: Quality): string {
  * it (decided 2026-12-16 and 12-17); every page applies it to what it sends. Its own
  * section (GM, 2026-12-18), one row with the four choices in sight.
  */
-function VideoQuality(p: { game: Game; readOnly: boolean; onSave: (g: Game) => Promise<void> }) {
+function VideoQuality(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   const q: Quality = p.game.quality ?? 'auto';
   return (
     <section data-section="quality" className="gs-rows">
@@ -1029,7 +1065,7 @@ const plainTint = (b: 'dark' | 'light') => BASES[b].bg;
  * switch is greyed out for the players. One picker with a switch beside it, not two
  * pickers: the GM never has to work out which of two themes is in force.
  */
-function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g: Game) => Promise<void> }) {
+function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: SaveGame }) {
   const getLive = useLiveDevices();
   const live = getLive();
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -1241,7 +1277,7 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: (g
  * Rename, reset all links, remove: three buttons as on the board, each asking first.
  * A game is not renamed or removed while its table is open: the links in use carry the name.
  */
-function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: (g: Game) => Promise<void>; onReset: () => Promise<void>; onRemove: () => void }) {
+function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: SaveGame; onReset: () => Promise<boolean>; onRemove: () => void }) {
   const [mode, setMode] = useState<'rename' | 'reset' | null>(null);
   const [name, setName] = useState(p.game.name);
   const [done, setDone] = useState(false);
@@ -1268,7 +1304,7 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: (g
             {p.live && <b> The table is open: this ends the session for everyone.</b>} You then send the new links.
           </span>
           <button onClick={() => setMode(null)}>Cancel</button>
-          <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(() => { setMode(null); setDone(true); })}>Reset all links</button>
+          <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(saved => { setMode(null); setDone(saved); })}>Reset all links</button>
         </div>
       )}
       {done && <div className="small set-enforced">Done. Every link is new: copy them again and send them out.</div>}

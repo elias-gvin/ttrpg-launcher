@@ -251,6 +251,17 @@ export class Store {
   // --- session logs: games/<id>/logs/<start time>.jsonl ---
 
   private pending = new Map<string, string[]>();
+  private failedLogs = new Map<string, string[]>();
+  private logListeners = new Set<() => void>();
+  get unsavedEvents(): number {
+    let count = 0;
+    for (const lines of this.failedLogs.values()) count += lines.length;
+    return count;
+  }
+  subscribeLogErrors(listener: () => void): () => void {
+    this.logListeners.add(listener);
+    return () => this.logListeners.delete(listener);
+  }
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
@@ -274,6 +285,10 @@ export class Store {
     const batch = this.pending;
     this.pending = new Map();
     return this.inTurn(async () => {
+      // Merge failures inside the serialized job, including a failure from an earlier
+      // flush that was still writing when this batch was collected.
+      const before = this.unsavedEvents;
+      for (const [key, older] of this.failedLogs) batch.set(key, older.concat(batch.get(key) ?? []));
       for (const [key, lines] of batch) {
         const [gameId, file] = key.split('/');
         try {
@@ -285,10 +300,12 @@ export class Store {
           const w = await handle.createWritable({ keepExistingData: true });
           await w.write({ type: 'write', position: size, data: lines.join('\n') + '\n' });
           await w.close();
-        } catch (e) {
-          console.warn('Could not write the session log', e);
+          this.failedLogs.delete(key);
+        } catch {
+          this.failedLogs.set(key, lines);
         }
       }
+      if (before !== this.unsavedEvents) for (const notify of this.logListeners) notify();
     });
   }
 
@@ -354,12 +371,15 @@ export class Store {
   async loadBoard(gameId: string): Promise<string | null> {
     // In turn with the writes, so a board closed and opened again at once reads what was just saved.
     return this.inTurn(async () => {
+      const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+      let file: FileSystemFileHandle;
       try {
-        const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
-        return await (await (await dir.getFileHandle(BOARD_FILE)).getFile()).text();
-      } catch {
-        return null;
+        file = await dir.getFileHandle(BOARD_FILE);
+      } catch (e) {
+        if ((e as DOMException).name === 'NotFoundError') return null;
+        throw e;
       }
+      return (await file.getFile()).text();
     });
   }
 

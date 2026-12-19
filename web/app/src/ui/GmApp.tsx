@@ -40,6 +40,18 @@ export function GmApp() {
 
   const store = opened?.state === 'open' ? opened.store : null;
 
+  const unsavedEvents = useSyncExternalStore(
+    useCallback(fn => store?.subscribeLogErrors(fn) ?? (() => undefined), [store]),
+    () => store?.unsavedEvents ?? 0,
+  );
+
+  useEffect(() => {
+    if (!unsavedEvents) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsavedEvents]);
+
   useEffect(() => {
     Store.restore(f.testStore).then(setOpened).catch((e: Error) => setError(e.message));
   }, [f.testStore]);
@@ -103,12 +115,14 @@ export function GmApp() {
   const current = games.find((g) => g.id === currentId) ?? games[0] ?? null;
 
   const save = async (game: Game) => {
-    if (!store) return;
+    if (!store) return false;
     setGames((list) => (list.some((g) => g.id === game.id) ? list.map((g) => (g.id === game.id ? game : g)) : [...list, game]));
     try {
       await store.saveGame(game);
+      return true;
     } catch (e) {
-      setError(`Could not save to the storage folder: ${(e as Error).message}`);
+      setError(`Changes are only in this tab. Previous links may still work after reload. Could not save to the storage folder: ${(e as Error).message}`);
+      return false;
     }
   };
 
@@ -280,6 +294,12 @@ export function GmApp() {
 
   return (
     <>
+      {unsavedEvents > 0 && (
+        <div className="banner bad log-error" role="alert">
+          Session log incomplete. {unsavedEvents} unsaved event(s) in this tab. Check folder access and free space before closing.
+          {' '}<button className="quiet" onClick={() => void opened.store.flushLogs()}>Retry saving</button>
+        </div>
+      )}
       {/* The table stays mounted while the GM looks at Game settings, so the call goes on. */}
       {live && liveGame && (
         <div style={{ display: view === 'table' ? 'contents' : 'none' }}>
@@ -351,7 +371,7 @@ export function GmApp() {
             // The open table sits in the room of the old secret, and everyone at it holds
             // an old link, so a reset during a game ends the session first.
             if (live?.gameId === game.id && session) await session.end();
-            await save(resetLinks(game));
+            return save(resetLinks(game));
           }}
         />
       )}

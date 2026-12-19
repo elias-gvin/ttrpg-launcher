@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
+import { CHAT_PAGE_SIZE, MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
 import { FileProblem, type MediaState, type Session } from '../state/session';
 import { errorText } from '../state/files';
 import { splitLinks } from './links';
@@ -60,10 +60,15 @@ function download(blob: Blob, name: string): void {
 const MAX_MB = `${MAX_FILE_BYTES / 1_000_000} MB`;
 
 export function Chat({ session, me, watch }: Props) {
-  const items = session.chatView();
+  const history = session.chatView();
+  const [windowSize, setWindowSize] = useState(CHAT_PAGE_SIZE);
+  const items = history.slice(-windowSize);
+  const previousHeight = useRef<number | null>(null);
   const people = session.chatPeople();
   const [text, setText] = useState('');
-  const [to, setTo] = useState('');
+  const [recipient, setRecipient] = useState<{ id: string; name: string }>();
+  const to = recipient?.id ?? '';
+  const disconnected = !!recipient && !people.some(p => p.id === to);
   const [note, setNote] = useState<string>();
   const [pick, setPick] = useState(0);
   // The left edge can be dragged to make the panel wider or narrower; the width is kept per browser.
@@ -74,21 +79,21 @@ export function Chat({ session, me, watch }: Props) {
   const isGm = session.isGm;
   const gmId = session.gmId;
 
-  // The person a private message was going to has left: back to everyone.
-  useEffect(() => {
-    if (to && !people.some((p) => p.id === to)) setTo('');
-  }, [to, people]);
-
   // Follow new messages, unless the person scrolled up to read.
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
-  }, [items.length]);
+    if (!el) return;
+    if (previousHeight.current !== null) {
+      el.scrollTop += el.scrollHeight - previousHeight.current;
+      previousHeight.current = null;
+    } else if (atEnd.current) el.scrollTop = el.scrollHeight;
+  }, [history.length, windowSize]);
 
   const send = () => {
     const draft = parseInput(text);
     if (draft.kind === 'empty') return;
     if (draft.kind === 'help') return setNote(draft.text);
+    if (disconnected && draft.kind === 'text') return;
     if (!session.say(draft, to || undefined)) return setNote(notSent());
     setNote(undefined);
     setText('');
@@ -98,11 +103,11 @@ export function Chat({ session, me, watch }: Props) {
   const can = session.canSay;
   // At the table: the GM's page went away (paused) or is letting this page in again; before that, as it always said.
   const atTable = session.phase === 'in';
-  const notSent = () => (!atTable ? 'Not sent: the GM is not connected right now.'
+  const notSent = () => (session.canSay ? 'Not sent. Check the recipient and connection and try again.' : !atTable ? 'Not sent: the GM is not connected right now.'
     : session.gmPresent ? 'Not sent: the GM\'s page is letting you in again, try in a moment.'
     : 'Not sent: the chat is paused until the GM is back.');
-  const blind = /^\/br(\s|$)/i.test(text);
-  const rolling = /^\/(r|roll|br)(\s|$)/i.test(text);
+  const blind = /^\/br(\s|$)/i.test(text.trimStart());
+  const rolling = /^\/(r|roll|br)(\s|$)/i.test(text.trimStart());
 
   // Typing "/" (or pressing the "/" button) lists the commands; once a roll command is
   // there, the dice examples. Both lists work the same way (GM, 2026-12-17: "not
@@ -141,8 +146,9 @@ export function Chat({ session, me, watch }: Props) {
   // chip that people download.
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const canAttach = can && !busy && !disconnected && !rolling;
   const sendPicture = async (file: Blob | null) => {
-    if (!file || busy) return;
+    if (!file || !canAttach) return;
     setBusy(true);
     setNote(undefined);
     try {
@@ -173,12 +179,17 @@ export function Chat({ session, me, watch }: Props) {
     if (!file) return;
     e.preventDefault();
     setNote(undefined);
+    if (rolling) {
+      setNote('Finish the roll before attaching a file.');
+      return;
+    }
     if (isPicture(file)) {
       setPasted(null);
       void sendPicture(file);
     } else setPasted(file);
   };
   const sendPasted = () => {
+    if (!canAttach) return;
     const file = pasted;
     setPasted(null);
     input.current?.focus();
@@ -198,7 +209,7 @@ export function Chat({ session, me, watch }: Props) {
   const onDragOver = (e: React.DragEvent) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = can ? 'copy' : 'none';
+    e.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
   };
   const onDragLeave = (e: React.DragEvent) => {
     if (!hasFiles(e)) return;
@@ -249,19 +260,19 @@ export function Chat({ session, me, watch }: Props) {
   const toName = people.find((p) => p.id === to)?.name;
 
   return (
-    <aside className="chat" data-chat={items.length} data-dropping={dropping ? '1' : undefined} style={{ width }} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <aside className="chat" data-chat={history.length} data-dropping={dropping ? '1' : undefined} style={{ width }} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {handle}
-      {dropping && <div className="chat-drop" data-chat-drop>{can ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
+      {dropping && <div className="chat-drop" data-chat-drop>{canAttach ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
         {session.logSaved
-          ? <span className="dim small" data-chat-log="saved" title="The GM's page saves the chat and the rolls of a session in its log, private messages too.">saved in the GM's session log</span>
+          ? <span className="dim small" data-chat-log="saved" title="The GM's page saves the chat and the rolls of a session in its log, including direct messages.">GM log on · includes direct messages</span>
           : <span className="dim small" data-chat-log="off" title="Nothing of this session is saved: a reload loses the chat.">not saved: the GM turned the log off</span>}
       </div>
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}
       {session.showPrivate && (
         <div className="chat-notice small" data-chat-gm-reads>
-          👁 The GM can read private messages at this table{isGm ? ' (Game settings, “Show me private messages”)' : ''}.
+          👁 The GM sees direct messages in live chat{isGm ? ' (Game settings, “Show direct messages in my chat”)' : ''}.
         </div>
       )}
       <div
@@ -272,6 +283,12 @@ export function Chat({ session, me, watch }: Props) {
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
+        {history.length > items.length && (
+          <button type="button" className="quiet" onClick={() => {
+            previousHeight.current = list.current?.scrollHeight ?? null;
+            setWindowSize(n => n + CHAT_PAGE_SIZE);
+          }}>Show earlier messages ({history.length - items.length})</button>
+        )}
         {items.length === 0 && <div className="empty-line chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
         {items.map((it) => <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
@@ -286,18 +303,20 @@ export function Chat({ session, me, watch }: Props) {
               <span className="dim small">To</span>
               <span className="chat-blind">
                 {!blind ? '🎲 Everyone sees this roll'
-                  : isGm ? '🔒 Secret roll: the others see only that you rolled'
-                    : '🔒 Everyone sees that you rolled; only the GM sees the result'}
+                  : isGm ? 'Secret roll: the others see only that you rolled'
+                    : 'Everyone sees that you rolled; only the GM sees the result'}
               </span>
             </div>
           )}
           <label className="chat-to" hidden={rolling}>
             <span className="dim small">To</span>
-            <select data-chat-to value={to} onChange={(e) => setTo(e.target.value)} className={to ? 'private' : ''}>
+            <select data-chat-to value={to} onChange={(e) => setRecipient(people.find(p => p.id === e.target.value))} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
-              {people.map((p) => <option key={p.id} value={p.id}>🔒 {p.name}{p.away ? " · ☕ Away" : ""}</option>)}
+              {disconnected && <option value={to} disabled>{recipient.name} · disconnected</option>}
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.away ? " · ☕ Away" : ""}</option>)}
             </select>
           </label>
+          {disconnected && !rolling && <div role="status" className="chat-note">Wait for {recipient.name} to reconnect or choose another recipient.</div>}
           <div className="chat-row">
             {offers.length > 0 && can && (
               <div className={'chat-offers' + (dice ? ' dice' : '')} {...(dice ? { 'data-chat-dice': '' } : { 'data-chat-offers': '' })} role="listbox">
@@ -312,7 +331,7 @@ export function Chat({ session, me, watch }: Props) {
               </div>
             )}
             <button type="button" className={'chat-tool' + (text.startsWith('/') ? ' on' : '')} data-act="chat-slash" disabled={!can} title="Commands: dice rolls" aria-label="Show the commands" onClick={slash}>/</button>
-            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!can || busy} title={`Send a picture or a file (up to ${MAX_MB}). You can also paste or drag one in. Pictures show in the chat; other files are sent to download.`} aria-label="Send a picture or a file" onClick={() => void chooseFile().then(sendPicture)}>📎</button>
+            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!canAttach} title={`Send a picture or a file (up to ${MAX_MB}). You can also paste or drag one in. Pictures show in the chat; other files are sent to download.`} aria-label="Send a picture or a file" onClick={() => void chooseFile().then(sendPicture)}>📎</button>
             <input
               ref={input}
               onKeyDown={onKey}
@@ -323,18 +342,19 @@ export function Chat({ session, me, watch }: Props) {
               disabled={!can}
               // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
               title={!can && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
-              placeholder={!can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Private message to ${toName}` : 'Message, or /r 2d6+1'}
+              placeholder={!can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message, or /r 2d6+1'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"
             />
-            <button className="primary" data-act="chat-send" disabled={!can || !text.trim()}>Send</button>
+            <button className="primary" data-act="chat-send" disabled={!can || !text.trim() || (disconnected && !rolling)}>Send</button>
           </div>
           {pasted
             ? (
               <div className="chat-paste" data-chat-paste>
+                <span className="chat-paste-to">{rolling ? 'Finish the roll before sending a file.' : `File to ${toName ?? recipient?.name ?? 'Everyone'}`}</span>
                 <span className="chat-paste-what">Send “{pasted.name || 'file'}” · {sizeText(pasted.size)}?</span>
-                <button type="button" className="primary" data-act="chat-paste-send" disabled={!can || busy} onClick={sendPasted}>Send</button>
+                <button type="button" className="primary" data-act="chat-paste-send" disabled={!canAttach} onClick={sendPasted}>Send</button>
                 <button type="button" className="quiet" data-act="chat-paste-cancel" onClick={() => { setPasted(null); input.current?.focus(); }}>Cancel</button>
               </div>
             )
@@ -386,9 +406,9 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
     <span
       className="chat-private"
       data-private={overheard ? 'overheard' : undefined}
-      title={overheard ? 'A private message between two players. You see it because “Show me private messages” was on when it was sent.' : it.gmSees ? 'Only the two of you and the GM see this' : 'Only the two of you see this'}
+      title={overheard || it.gmSees ? 'Direct message visible to the GM in live chat' : 'Direct message. The session log can also contain this message.'}
     >
-      🔒 {overheard ? `private: ${it.name} → ${it.toName ?? '?'}` : mine ? `to ${it.toName ?? '?'}` : 'to you'}{!overheard && it.gmSees ? ' · the GM can read it' : ''}
+      {overheard ? `Direct: ${it.name} → ${it.toName ?? '?'}` : mine ? `to ${it.toName ?? '?'}` : 'to you'}{!overheard && it.gmSees ? ' · visible to GM' : ''}
     </span>
   ) : null;
   const head = (

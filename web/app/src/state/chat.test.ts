@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatFromLog, logName, parseInput, safeExt, safeFileName, safeType, sizeText, upsert, validFile, validItem, viewFor, type ChatItem } from './chat';
+import { chatFromLog, historyBatches, logName, parseInput, safeExt, safeFileName, safeType, sizeText, upsert, validFile, validItem, viewFor, type ChatItem } from './chat';
 import { roll } from './dice';
 
 const item = (over: Partial<ChatItem>): ChatItem => ({ id: 'a:1', at: 1, from: 'ann', name: 'Ann', text: 'hi', ...over });
@@ -42,7 +42,23 @@ describe('who sees what', () => {
   });
 });
 
+describe('history batches', () => {
+  it('budgets encoded bytes and omits direct messages and failed rolls before sending', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => item({ id: String(i), text: '界'.repeat(2000) }));
+    const history = [item({ to: 'friend' }), ...lines, item({ error: true })];
+    const batches = [...historyBatches(history, 'guest', 'gm')];
+    expect(batches.flat()).toEqual(lines);
+    for (const batch of batches) expect(new TextEncoder().encode(JSON.stringify(batch)).length).toBeLessThan(48_002);
+  });
+});
+
 describe('the list', () => {
+  it('keeps reveals when a stale history batch arrives', () => {
+    const hidden = item({ roll: { blind: true } });
+    const shown = item({ roll: { blind: true, revealed: true, total: 17 } });
+    expect(upsert([shown], [hidden])).toEqual([shown]);
+    expect(upsert([], [hidden, shown, hidden])).toEqual([shown]);
+  });
   it('adds new messages in time order and replaces known ones', () => {
     let list = upsert([], [item({ id: 'b', at: 5 }), item({ id: 'a', at: 2 })]);
     expect(list.map((i) => i.id)).toEqual(['a', 'b']);

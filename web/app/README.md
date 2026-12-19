@@ -7,7 +7,9 @@ layout and the settings panel**.
 
 ## Run it
 
-    npm install
+See [dependency installation and verification](DEPENDENCIES.md) for the clean install defaults.
+
+    npm ci
     npm run dev            # http://127.0.0.1:5173
 
 The page without a link is the **GM's side**. It asks for a storage folder once, then
@@ -56,6 +58,10 @@ Ways in, besides the GM's own page:
   "sound only" asks nobody for video, "one person" only that person, so a sender sends
   (and caps) video only where it is shown. A failed join is tried again after 5, 10, 20,
   40, then every 60 seconds.
+  The Board or shared screen and Faces presets are silent. Use Sound only for the full mix,
+  or combine per-person sources with Music only for separate audio. The latter excludes
+  shared screen sound. Existing URLs retain their original sound flag. A custom visual
+  source with sound enabled includes the full mix. Do not mix it twice.
 
 A page shows its link to the GM's page only; the GM's page checks it against the game and
 sends everyone the list of who is in. Pages show the GM and the people on that list,
@@ -107,13 +113,18 @@ while the GM's page is away.
   (`rel="noopener noreferrer nofollow"`; `src/ui/links.ts`), built as React elements, never
   as HTML. Trailing punctuation stays outside the link. No previews. No link for an address
   with a user name or password, nor in a message with direction-changing characters.
-- "To" sends a message, a picture or a file to one person. The GM is not shown private messages
-  between players, but they are in the log. With "Show me private messages" on in Game
-  settings (N9; `showPrivate` in the game and in the roster) every chat says "The GM can
-  read private messages at this table", and messages between players sent from then on
-  (the GM's setting on when it arrived, and the sender's `gmReads` saying its chat showed
-  the notice) carry `gmSees: true`: the GM's chat shows them marked "private: Ann → Bob", and the two
-  people see "the GM can read it" on them. Older ones stay private.
+- Direct messages keep their recipient if that person disconnects. Send is blocked until
+  they return or the author explicitly changes the recipient. Rolls retain their own audience.
+  New games show DMs in the GM’s live chat by default. Existing games keep their setting.
+  A message is included in GM chat only when both sides agreed at send time. Changing the
+  setting does not expose older messages. The full GM log includes DMs even with live display off.
+- The initial chat view renders the latest 300 entries. Earlier messages can be opened above
+  them. Reveal and late joins use the full available session history. With logs off the GM
+  holds that history and its attachments in memory while the page is open.
+  A congested connection pauses catch-up for that one recipient. After five seconds
+  the GM sees a warning. A disconnected or removed participant stops receiving batches.
+- A failed log write keeps the pending lines in the GM tab and shows a retry action.
+  Keep the tab open and restore folder access before switching workspaces or closing it.
 - Spectators read the chat and cannot write.
 
 The log is JSON Lines, one object per line with `at` and `type`: `start`, `resume`, `end`,
@@ -345,6 +356,7 @@ and a share or the board sits on top of them (at the left when the phone is side
 
 ## Checks
 
+    node test/isolated.mjs                 # Chromium, disposable storage, synthetic peers, local Vite on :5426
     npm test                               # unit tests (links, messages, admission rules, chat, dice, layout, speaker, video caps, bell, theme colours, board sync, files and notes, Markdown, music)
     npm run build && npm run preview &     # serve the built site on :5173
     node test/call.mjs                     # M1: 3 fake-camera pages: join, mute, leave, reload
