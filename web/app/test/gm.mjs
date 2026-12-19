@@ -153,6 +153,62 @@ try {
     if ((await text(gm, '[data-player="Ann"] .status')) !== '') throw new Error('a player who is not in the session has a status text');
   }, { needed: true });
 
+  await check('the left list of Game settings marks the part in view while scrolling, and a clicked entry at once', async () => {
+    await gm.setViewport({ width: 1400, height: 900 });
+    const current = () => gm.evaluate(() => [...document.querySelectorAll('.gs-nav [aria-current]')].map((b) => b.dataset.nav).join(','));
+    const scrollTo = (anchor) => gm.evaluate((a) => {
+      const el = document.querySelector(`[data-anchor="${a}"]`);
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 40, behavior: 'instant' });
+    }, anchor);
+    try {
+      await gm.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await until('People is marked at the top', async () => (await current()) === 'people', 3000);
+      await scrollTo('devices');
+      await until('Mic, camera and sound is marked', async () => (await current()) === 'devices', 3000);
+      await scrollTo('theme');
+      await until('Theme is marked (a shortcut with its own place)', async () => (await current()) === 'theme', 3000);
+      if (!(await has(gm, '.gs-nav [data-nav=look].inside'))) throw new Error('its section is not marked lightly');
+      await gm.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      await until('the last section is marked at the very bottom', async () => (await current()) === 'game', 3000);
+      // A click: marked at once, and still marked once the page has glided there.
+      const atOnce = await gm.evaluate(async () => { document.querySelector('.gs-nav [data-nav=you]').click(); await new Promise((r) => setTimeout(r, 30)); return document.querySelector('.gs-nav [aria-current]')?.dataset.nav; });
+      if (atOnce !== 'you') throw new Error('right after the click the list marks ' + atOnce);
+      await sleep(1500);
+      if ((await current()) !== 'you') throw new Error('after the glide the list marks ' + (await current()));
+      // The person scrolls on: the list follows again.
+      await scrollTo('devices');
+      await until('the list follows the scrolling again', async () => (await current()) === 'devices', 3000);
+    } finally {
+      await gm.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await gm.setViewport({ width: 800, height: 600 });
+    }
+  });
+
+  await check('a shortcut to a folded part opens it on the first click, folds it on the second, and follows the folds on the sheet', async () => {
+    const expanded = (nav) => attr(gm, `.gs-nav [data-nav=${nav}]`, 'aria-expanded');
+    const lists = () => gm.evaluate(() => document.querySelectorAll('[data-files-of]').length);
+    if ((await expanded('files')) !== 'false' || (await lists()) !== 0) throw new Error('files are open at the start');
+    await click(gm, '.gs-nav [data-nav=files]');
+    await until('everyone\'s files open', async () => (await lists()) === 3 && (await expanded('files')) === 'true', 3000);
+    if (!(await text(gm, '.gs-nav [data-nav=files]')).startsWith('▾')) throw new Error('no open arrow');
+    await click(gm, '.gs-nav [data-nav=files]');
+    await until('files folded by the second click', async () => (await lists()) === 0 && (await expanded('files')) === 'false', 3000);
+    if (!(await text(gm, '.gs-nav [data-nav=files]')).startsWith('▸')) throw new Error('no closed arrow');
+    await click(gm, '[data-player="Ann"] [data-act=files]');
+    await until('opened by hand: the shortcut shows it open', async () => (await expanded('files')) === 'true', 3000);
+    await click(gm, '.gs-nav [data-nav=files]');
+    await until('the shortcut folds what was opened by hand', async () => (await lists()) === 0, 3000);
+    const streams = () => attr(gm, '[data-act=streams]', 'aria-expanded');
+    await click(gm, '.gs-nav [data-nav=streams]');
+    await until('streams open', async () => (await streams()) === 'true' && (await expanded('streams')) === 'true', 3000);
+    await click(gm, '[data-act=streams]');
+    await until('folded on the sheet: the shortcut follows', async () => (await expanded('streams')) === 'false', 3000);
+    await click(gm, '.gs-nav [data-nav=streams]');
+    await until('streams open again', async () => (await streams()) === 'true', 3000);
+    await click(gm, '.gs-nav [data-nav=streams]');
+    await until('streams folded by the second click', async () => (await streams()) === 'false' && (await expanded('streams')) === 'false', 3000);
+  });
+
   await check('before Start session a player sees "The game has not started yet"; it joins by itself afterwards', async () => {
     if ((await has(gm, '[data-act=go-table]')) || !(await has(gm, '[data-act=start-session]'))) throw new Error('a way to the table before Start session');
     await fill(gm, '[data-section=start] input', 'Master');
@@ -419,6 +475,6 @@ try {
   await browser.close();
 }
 
-const TOTAL = 23;
+const TOTAL = 25;
 console.log(`\n${outcome.filter(Boolean).length} of ${TOTAL} passed`);
 process.exit(outcome.length === TOTAL && outcome.every(Boolean) ? 0 : 1);

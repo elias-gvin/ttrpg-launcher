@@ -584,6 +584,13 @@ input[type=color]:disabled { opacity: .45; cursor: default; }
 .gs-nav button:hover { background: var(--hover); }
 .gs-nav-top { font-weight: 600; }
 .gs-nav button.gs-nav-sub { padding-left: 24px; font-size: 13px; color: var(--dim); }
+.gs-nav button { position: relative; }
+/* "You are here" (GM, 2026-12-18 14:42): an accent bar and accent text on the entry in view; its section lightly when a shortcut under it is. */
+.gs-nav button[aria-current] { color: var(--accent); background: var(--hover); }
+.gs-nav button[aria-current]::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 2px; background: var(--accent); }
+.gs-nav button.gs-nav-top.inside { color: var(--accent); }
+.gs-nav .arrow { display: inline-block; width: 14px; margin-left: -14px; color: var(--faint); }
+.gs-nav button[aria-current] .arrow { color: inherit; }
 .gs-nav .report { margin-top: 14px; padding: 10px 10px 0; border-top: 1px solid var(--line); display: block; }
 .gs-nav .report button { color: var(--accent); padding: 0; }
 @media (max-width: 900px) { .gs-nav { display: none; } }

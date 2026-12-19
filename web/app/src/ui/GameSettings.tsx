@@ -71,9 +71,11 @@ export function GameSettings(p: Props) {
   const [picker, setPicker] = useState(false);
   const [creating, setCreating] = useState(games.length === 0);
   const [removing, setRemoving] = useState(false);
-  /** Goes up each time the "Files" shortcut is used: every person's file list opens. */
-  const [filesOpen, setFilesOpen] = useState(0);
+  /** Whose file lists are unfolded on the sheet. Kept here so the "Files" shortcut on the left shows and changes the same state as the rows. */
+  const [filesOpen, setFilesOpen] = useState<ReadonlySet<string>>(new Set());
   const [streamsOpen, setStreamsOpen] = useState(false);
+  useEffect(() => setFilesOpen(new Set()), [game?.id]);
+  const [here, pin] = useHere(!!game && !creating);
   const readOnly = store.readOnly;
   const liveHere = !!game && p.liveGameId === game.id;
   const otherLive = p.liveGameId !== null && !liveHere;
@@ -96,10 +98,15 @@ export function GameSettings(p: Props) {
     setCreating(false);
   };
 
+  /** Is the part a shortcut unfolds open now? "Files" is open while anyone's list is. */
+  const isOpen = (u: Unfold) => (u === 'files' ? [...filesOpen].some((id) => id === GM_FILES || !!game?.players.some((x) => x.id === id)) : streamsOpen);
   // A jump must be seen (the worry with one long page): scroll there, and outline the place for a moment.
-  const go = (anchor: string, unfold?: Unfold) => {
-    if (unfold === 'files') setFilesOpen((n) => n + 1);
-    if (unfold === 'streams') setStreamsOpen(true);
+  // A shortcut to a folded part opens it on the first click and folds it on the second (GM, 2026-12-18 14:45);
+  // it scrolls there both times, so the change is seen.
+  const go = (key: string, anchor: string, unfold?: Unfold) => {
+    pin(key);
+    if (unfold === 'files') setFilesOpen(isOpen('files') ? new Set() : new Set([GM_FILES, ...(game?.players.map((x) => x.id) ?? [])]));
+    if (unfold === 'streams') setStreamsOpen(!streamsOpen);
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>(`[data-anchor="${anchor}"]`);
       if (!el) return;
@@ -151,12 +158,31 @@ export function GameSettings(p: Props) {
       <div className="gs">
         {sheet && (
           <nav className="gs-nav" aria-label="Places on this page">
-            {NAV.map((n) => (
-              <div key={n.id}>
-                <button className="gs-nav-top" data-nav={n.id} onClick={() => go(n.id)}>{n.label}</button>
-                {n.sub?.map((x) => <button key={x.label} className="gs-nav-sub" data-nav={x.unfold ?? x.id} onClick={() => go(x.id, x.unfold)}>{x.label}</button>)}
-              </div>
-            ))}
+            {NAV.map((n) => {
+              const inside = here !== n.id && !!n.sub?.some((x) => (x.unfold ?? x.id) === here);
+              return (
+                <div key={n.id}>
+                  <button className={'gs-nav-top' + (inside ? ' inside' : '')} data-nav={n.id} aria-current={here === n.id ? 'location' : undefined} onClick={() => go(n.id, n.id)}>{n.label}</button>
+                  {n.sub?.map((x) => {
+                    const key = x.unfold ?? x.id;
+                    return (
+                      <button
+                        key={x.label}
+                        className="gs-nav-sub"
+                        data-nav={key}
+                        aria-current={here === key ? 'location' : undefined}
+                        aria-expanded={x.unfold ? isOpen(x.unfold) : undefined}
+                        title={x.unfold ? (isOpen(x.unfold) ? 'Open: click to fold' : 'Folded: click to go there and open') : undefined}
+                        onClick={() => go(key, x.id, x.unfold)}
+                      >
+                        {x.unfold && <span className="arrow" aria-hidden>{isOpen(x.unfold) ? '▾' : '▸'}</span>}
+                        {x.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
             <ReportProblem role="GM (Game settings)" />
           </nav>
         )}
@@ -183,7 +209,7 @@ export function GameSettings(p: Props) {
           {sheet && (
             <>
               <Card id="people" title="People" sub="Who is in this game and how they get in. Files of a person unfold from their row.">
-                <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} filesOpen={filesOpen} onSave={p.onSave} />
+                <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} open={filesOpen} onOpen={setFilesOpen} onSave={p.onSave} />
                 <Guests game={game} readOnly={readOnly} onSave={p.onSave} />
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
@@ -220,6 +246,58 @@ export function GameSettings(p: Props) {
       </div>
     </div>
   );
+}
+
+/**
+ * Which entry of the left list is "here" (GM, 2026-12-18 14:42: the list should highlight
+ * the part you are looking at). The window scrolls; the place whose top has passed nearest
+ * under the top of the window wins, and at the very bottom the last section wins, so a short
+ * last section can still be reached. A click pins its entry at once and holds it while the
+ * page glides there; the first scroll after the glide has stopped is the person's own, and
+ * the list follows the page again.
+ */
+function useHere(on: boolean): [string, (key: string) => void] {
+  const [here, setHere] = useState(NAV[0].id);
+  const pinned = useRef<{ key: string; settled: boolean } | null>(null);
+  const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settle = () => {
+    if (quiet.current) clearTimeout(quiet.current);
+    quiet.current = setTimeout(() => { if (pinned.current) pinned.current.settled = true; }, 180);
+  };
+  useEffect(() => {
+    if (!on) return;
+    // In page order: each section, and the shortcuts with a place of their own.
+    const keys = NAV.flatMap((n) => [n.id, ...(n.sub ?? []).filter((x) => !x.unfold || x.id !== n.id).map((x) => x.unfold ?? x.id)]);
+    const anchorOf = (key: string) => NAV.flatMap((n) => n.sub ?? []).find((x) => (x.unfold ?? x.id) === key)?.id ?? key;
+    const spy = () => {
+      if (pinned.current) {
+        if (!pinned.current.settled) return settle();
+        pinned.current = null;
+      }
+      const line = 90;
+      const doc = document.documentElement;
+      let now = keys[0];
+      if (window.scrollY + window.innerHeight >= doc.scrollHeight - 2 && window.scrollY > 0) now = NAV[NAV.length - 1].id;
+      else {
+        for (const k of keys) {
+          const el = document.querySelector(`[data-anchor="${anchorOf(k)}"]`);
+          if (el && el.getBoundingClientRect().top <= line) now = k;
+        }
+      }
+      setHere(now);
+    };
+    spy();
+    window.addEventListener('scroll', spy, { passive: true });
+    window.addEventListener('resize', spy);
+    return () => { window.removeEventListener('scroll', spy); window.removeEventListener('resize', spy); };
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (quiet.current) clearTimeout(quiet.current); }, []);
+  const pin = (key: string) => {
+    pinned.current = { key, settled: false };
+    setHere(key);
+    settle();
+  };
+  return [here, pin];
 }
 
 /** One section of the sheet. `badge` marks what only the GM has; the rest looks like a player's settings. */
@@ -441,12 +519,12 @@ function FileFold(p: { person: string; gameId: string; files: FileEntry[] | unde
   );
 }
 
-function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; filesOpen: number; onSave: (g: Game) => Promise<void> }) {
+function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; open: ReadonlySet<string>; onOpen: (open: ReadonlySet<string>) => void; onSave: (g: Game) => Promise<void> }) {
   const { game } = p;
   const [menu, setMenu] = useState<string | null>(null);
   const [adding, setAdding] = useState('');
   const [files, setFiles] = useState<Record<string, FileEntry[]>>({});
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const { open } = p;
   const [refresh, setRefresh] = useState(0);
   const set = (players: Player[]) => p.onSave({ ...game, players });
   const ids = [GM_FILES, ...game.players.map((x) => x.id)];
@@ -468,9 +546,6 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(read, [game.id, idKey, open.size, refresh]);
-  // The "Files" shortcut on the left opens everyone's list.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (p.filesOpen > 0) setOpen(new Set(ids)); }, [p.filesOpen]);
 
   const [notes, setNotes] = useState<Record<string, string>>({});
   /** Puts files into a person's folder. Never replaces a file: a taken name gets the next free one. */
@@ -514,12 +589,12 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
     }
   };
 
-  const toggle = (id: string) => setOpen((cur) => {
-    const next = new Set(cur);
+  const toggle = (id: string) => {
+    const next = new Set(open);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    return next;
-  });
+    p.onOpen(next);
+  };
   const filesButton = (id: string) => (
     <button className="quiet gs-files-btn" data-act="files" aria-expanded={open.has(id)} onClick={() => toggle(id)}>
       {open.has(id) ? '▾' : '▸'} Files · {files[id]?.length ?? '…'}

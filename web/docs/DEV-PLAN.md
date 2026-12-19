@@ -946,6 +946,21 @@ Decided: the 3.2 MB limit for a file a player sends stays (it is what one file c
 
 Also fixed with it: a player's files panel closed (with the open note) when the GM's page came back after being away, because for a moment the player was "waiting" to be let in again; the panel now stays, with the note, its text and caret, showing "The GM is not reachable" meanwhile. And the "📁 Files" heading in the side panel no longer wraps onto two lines.
 
+
+#### Game settings list shows where you are; shortcuts open and close (as built, 2026-12-19 night)
+
+From the GM's two notes above: "left content menu in Settings could highlight on which part you are looking at" (2026-12-18 14:42) and "when I click on files or some other expandable element from the contents list -> it should expand. When click second time -> close" (14:45). Reason: on one long sheet the list is the map, and a map should show where you are; and the control that opened something should also close it (one way to do one thing, nothing to guess).
+
+Built:
+- While the sheet scrolls, the entry of the place in view is marked in the left list (accent bar and colour, `aria-current`). The place whose top has passed nearest under the top of the window wins; at the very bottom of the page the last section wins, so a short last section can still be "here". A shortcut (Guest and spectator links, Theme, Separate streams, Game log) is marked when its own part is the one in view; its section entry is then marked lightly too.
+- A click on an entry marks it at once and keeps it marked while the page glides there; the list follows the scrolling again as soon as the person scrolls by themselves.
+- Files and Separate streams are toggles with an arrow (▸ closed, ▾ open) and `aria-expanded`. First click: scroll there and unfold. Second click: fold. The arrow follows the folds on the sheet too, because the open state now lives in one place for both.
+
+Claude's choices, open to change:
+- "Files" counts as open when ANY person's file list is open (also one opened by hand on their row); a click then folds all of them. Closed, a click unfolds everyone's list.
+- A click scrolls to the part also when it folds it, so the change is seen.
+- On a screen narrower than 900 px the list is still hidden, as before.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.
