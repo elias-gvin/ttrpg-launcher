@@ -201,7 +201,7 @@ export function GameSettings(p: Props) {
           )}
 
           {/* While a new game is being named, the current one is out of the picture (GM, 2026-12-17). */}
-          {creating && <div className="title-row"><h1>New game</h1></div>}
+          {creating && <div className="title-row"><h1>{games.length ? 'New game' : 'Welcome to TTRPG.Ninja'}</h1></div>}
 
           {creating && <NewGame first={games.length === 0} onCreate={create} onCancel={games.length ? () => setCreating(false) : undefined} />}
           {removing && game && (

@@ -6,6 +6,7 @@ describe('"Report a problem" (N8)', () => {
   const r = report('guest player', 'Mozilla/5.0 (X11) Chrome/131', new Date('2026-12-18T01:02:03Z'));
 
   it('the letter carries the version, the role, the browser and room for what happened', () => {
+    expect(r.subject).toContain('TTRPG.Ninja');
     expect(r.subject).toContain(APP_VERSION);
     expect(r.body.startsWith('What happened:\n')).toBe(true);
     expect(r.body).toContain(`App: ${APP_VERSION}`);

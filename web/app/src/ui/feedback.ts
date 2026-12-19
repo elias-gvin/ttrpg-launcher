@@ -20,7 +20,7 @@ export interface Report {
 export function report(role: string, userAgent: string, now = new Date(), what = ''): Report {
   const typed = what.trim();
   return {
-    subject: `Table: a problem (app ${APP_VERSION})`,
+    subject: `TTRPG.Ninja: a problem (app ${APP_VERSION})`,
     body: [
       'What happened:',
       ...(typed ? [typed, ''] : ['', '', '']),

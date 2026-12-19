@@ -677,7 +677,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
   return (
     <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-session={checking ? 'checking' : active ? 'active' : idle ? 'idle' : undefined} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
-        <span className="game">{link.game ?? 'Table'}</span>
+        <span className="game">{link.game ?? 'TTRPG.Ninja'}</span>
         {watchers > 0 && <details className="spectator-list" data-spectators={watchers}>
           <summary className="small" aria-label={`Show ${watchers} spectators`}>👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></summary>
           <div className="popover down"><b>Spectators</b>{session.spectators().map(p => <div key={p.id}>{p.name}</div>)}</div>

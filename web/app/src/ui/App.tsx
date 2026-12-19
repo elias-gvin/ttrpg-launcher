@@ -43,7 +43,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = link?.game ? `${link.game} · Table` : 'Table';
+    document.title = link?.game ? `${link.game} · TTRPG.Ninja` : 'TTRPG.Ninja';
   }, [link?.game]);
 
   // A link without a room is the GM's side: games and their settings.

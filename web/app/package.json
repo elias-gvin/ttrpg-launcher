@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "TTRPG web table (see ../docs/PRD.md, V1-SCOPE.md, DEV-PLAN.md)",
+  "description": "TTRPG.Ninja web table (see ../docs/PRD.md, V1-SCOPE.md, DEV-PLAN.md)",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
