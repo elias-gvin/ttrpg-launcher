@@ -516,10 +516,16 @@ try {
   });
 
   await check('the GM away: the table says what is paused; the chat says why; the note stays in view read only and is for writing again when the GM is back', async () => {
+    // Bob's page fresh, with the chat in front, so his files are first opened while the GM is away.
+    if ((await attr(bob, '[data-act=files-toggle]', 'aria-pressed')) === 'true') await click(bob, '[data-act=chat-toggle]');
+    await until('Bob\'s chat in front', async () => (await attr(bob, '[data-act=files-toggle]', 'aria-pressed')) !== 'true', 5000);
+    await bob.reload();
+    await view(bob);
+    await until('Bob in again', async () => (await phase(bob)) === 'in', 60000);
     await gm.close();
     await until('the notice', () => has(ann, '[data-gm-away]'), 15000);
     const notice = await text(ann, '[data-gm-away]');
-    for (const part of ['still see and hear each other', 'Paused until the GM is back', 'chat, dice, files, music and the shared screen', 'by itself']) if (!notice.includes(part)) throw new Error('the notice lacks "' + part + '": ' + notice);
+    for (const part of ['still see and hear each other', 'Paused until the GM is back', 'chat, dice, files, music and the shared screen', 'come back by themselves', 'when the GM shares it again']) if (!notice.includes(part)) throw new Error('the notice lacks "' + part + '": ' + notice);
     await click(ann, '[data-act=chat-toggle]');
     await until('the chat', () => has(ann, '[data-chat-input]'), 5000);
     const ph = await attr(ann, '[data-chat-input]', 'placeholder');
@@ -533,14 +539,21 @@ try {
     const listState = await attr(ann, '[data-files-list]', 'data-files-list');
     if (listState === 'loading') throw new Error('the list says it is loading');
     if (!(await text(ann, '[data-files-away]')).includes('paused until the GM is back')) throw new Error('the files sign: ' + (await text(ann, '[data-files-away]')));
+    await click(bob, '[data-act=files-toggle]');
+    await until('Bob\'s files open', () => has(bob, '[data-files]'), 5000);
+    await sleep(1000);
+    const bobList = await attr(bob, '[data-files-list]', 'data-files-list');
+    if (bobList !== 'paused') throw new Error('Bob\'s list, first opened while the GM is away: ' + bobList);
+    if (!(await text(bob, '[data-files-paused]')).includes('Paused until the GM is back')) throw new Error('Bob\'s list does not say it is paused');
     gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
     await view(gm);
     await until('the GM at the table again by itself', async () => (await phase(gm)) === 'in', 60000);
+    await until('Bob\'s list comes by itself', async () => !['paused', 'loading', null].includes(await attr(bob, '[data-files-list]', 'data-files-list')), 60000);
     await until('the note is for writing again', () => has(ann, 'textarea[data-file-text]'), 60000);
     if (await has(ann, '[data-file-paused]')) throw new Error('still marked paused');
     const t = await ann.evaluate(() => document.querySelector('[data-file-text]').value);
     if (!t.includes('while the GM was away')) throw new Error('another text: ' + t);
-    return 'list: ' + listState;
+    return 'Ann\'s list: ' + listState + ', Bob\'s first list while away: ' + bobList;
   });
 } catch (e) {
   console.log('STOPPED: ' + e.message);

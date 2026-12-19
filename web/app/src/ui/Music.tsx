@@ -24,10 +24,13 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
   // playing it again here would feed it back into itself.
   const [hear, setHear] = useState(false);
   const [label, setLabel] = useState<string | undefined>();
+  /** The music is sent but the browser holds its sound until a click on this page (a page opened again). */
+  const [held, setHeld] = useState(false);
 
   const close = () => {
     mix.current?.close();
     mix.current = null;
+    setHeld(false);
     setDeviceId(undefined);
     setLabel(undefined);
   };
@@ -72,6 +75,8 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     // The old mix's output was stopped by the room when the new stream took its place.
     mix.current?.close();
     mix.current = next;
+    next.onState = () => { if (mix.current === next) setHeld(!next.running); };
+    setHeld(!next.running);
     const name = input.getAudioTracks()[0]?.label ?? '';
     setLabel(source.kind === 'device' ? name : undefined);
     setHear(source.kind === 'device' && isMusicDevice(name));
@@ -99,7 +104,7 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     if (!session.musicOn && mix.current) close();
   });
 
-  return { level, setLevel, start, stop, deviceId, busy, hear, setHear, label };
+  return { level, setLevel, start, stop, deviceId, busy, hear, setHear, label, held };
 }
 
 export type GmMusic = ReturnType<typeof useGmMusic>;

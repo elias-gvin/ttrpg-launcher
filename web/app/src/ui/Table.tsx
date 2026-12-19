@@ -617,7 +617,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       {connected && phase === 'in' && !session.gmPresent && (
         // Says what goes on and what waits (the GM, 2026-12-19: what is happening must be obvious).
         <div className="banner" data-gm-away>
-          <b>⏸ The GM is not connected right now.</b> You still see and hear each other. Paused until the GM is back: chat, dice, files, music and the shared screen. It all comes back by itself when the GM returns, no reload needed; new people can join then too.
+          <b>⏸ The GM is not connected right now.</b> You still see and hear each other. Paused until the GM is back: chat, dice, files, music and the shared screen. Chat, dice, files and music come back by themselves when the GM returns, no reload needed; a shared screen comes back when the GM shares it again. New people can join then too.
         </div>
       )}
       {error && <div className="banner bad">{error} <button className="quiet" onClick={() => setError(undefined)}>Dismiss</button></div>}
@@ -626,6 +626,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
           Your share stopped when the page closed.{' '}
           <button className="quiet" data-act="share-again" onClick={() => { setLostShare(false); void session.startShare(); }}>Share again</button>{' '}
           <button className="quiet" onClick={() => setLostShare(false)}>Dismiss</button>
+        </div>
+      )}
+      {session.isGm && gmMusic.held && session.musicOn && (
+        // A click anywhere lets it play (MusicMix); this button is simply the obvious place to click.
+        <div className="banner" data-music-held>
+          🎵 Your music is back, but the players hear silence until you click on this page: the browser asks for a click after a page is opened.{' '}
+          <button className="quiet" data-act="music-play">Let it play</button>
         </div>
       )}
       {session.isGm && lostTabMusic && !session.musicOn && (

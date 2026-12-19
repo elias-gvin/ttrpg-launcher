@@ -157,9 +157,32 @@ export class MusicMix {
     dest.channelCountMode = 'explicit';
     this.src.connect(this.gain).connect(dest);
     this.output = dest.stream;
-    // Opened from a click, so it may run; a page that has not been clicked yet waits for one.
+    // Opened from a click, so it may run; a page that has not been clicked yet waits for one
+    // (music started again by itself after the GM's page was opened again, 2026-12-19):
+    // the first click or key on the page lets it run.
     void this.ctx.resume().catch(() => undefined);
+    this.ctx.onstatechange = () => this.onState?.();
+    if (typeof window !== 'undefined' && this.ctx.state !== 'running') {
+      const wake = () => {
+        void this.ctx.resume().then(() => {
+          if (this.ctx.state === 'running' || this.ctx.state === 'closed') {
+            window.removeEventListener('pointerdown', wake);
+            window.removeEventListener('keydown', wake);
+          }
+        }, () => undefined);
+      };
+      window.addEventListener('pointerdown', wake);
+      window.addEventListener('keydown', wake);
+    }
   }
+
+  /** False while the browser holds the sound back until a click on the page: the players then get silence. */
+  get running(): boolean {
+    return this.ctx.state === 'running';
+  }
+
+  /** Called when `running` may have changed. */
+  onState?: () => void;
 
   setLevel(v: number): void {
     // A short ramp: a jump in level clicks.

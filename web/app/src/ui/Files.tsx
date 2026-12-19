@@ -586,14 +586,15 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
   const [big, setBig] = useState(false);
   const [n, reload] = useState(0);
   const unsaved = unsavedOf(session);
-  // Bump when the GM's page is back after the note was shown paused: read again, as on first opening.
+  // Bump when the GM's page is back after a read failed because it was away: read again, as on first opening.
   const [again, readAgain] = useState(0);
+  const awayFail = useRef(false);
   /** The note could not be read because the GM's page is away: shown as last seen here, read only. */
   const [paused, setPaused] = useState<string | null>(null);
   const textKey = `${who ?? ''}/${entry.name}`;
   const reachable = session.filesReachable;
   useEffect(() => {
-    if (paused !== null && reachable) readAgain((x) => x + 1);
+    if (awayFail.current && reachable) readAgain((x) => x + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reachable]);
 
@@ -603,6 +604,7 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
     let url: string | undefined;
     setProblem(undefined);
     setPaused(null);
+    awayFail.current = false;
     // Read again ("Load theirs", ↻): nothing is shown until the new copy is here, so an editor never starts from the old text.
     setState(null);
     const own = !readOnly && kind === 'note';
@@ -623,13 +625,14 @@ function Opened({ session, entry, who, ownerName, readOnly, wide, leaving, onWid
       if (!alive) return;
       // The file went from the folder while text for it was kept here: the editor starts from that text and asks.
       const kept = own && n === 0 && codeOf(e) === 'missing' ? unsaved.take(entry.name) : undefined;
-      if (kept) setState({ text: '', at: 0, kept: { ...kept, stuck: 'missing' } });
-      else if (kind === 'note' && codeOf(e) === 'away') {
-        // The GM's page is away (2026-12-19): the note stays in view as last seen here, read only, until it is back.
-        const last = (own ? unsaved.notes.get(entry.name)?.text : undefined) ?? shownFiles(session).texts.get(textKey);
-        if (last !== undefined) setPaused(last);
-        else setProblem(words(e, entry.name));
-      } else setProblem(words(e, entry.name));
+      if (kept) return setState({ text: '', at: 0, kept: { ...kept, stuck: 'missing' } });
+      // The GM's page is away (2026-12-19): read again by itself when it is back, and meanwhile
+      // a note stays in view as last seen here, read only.
+      const away = codeOf(e) === 'away';
+      awayFail.current = away;
+      const last = away && kind === 'note' ? (own ? unsaved.notes.get(entry.name)?.text : undefined) ?? shownFiles(session).texts.get(textKey) : undefined;
+      if (last !== undefined) setPaused(last);
+      else setProblem(words(e, entry.name));
     });
     return () => {
       alive = false;
