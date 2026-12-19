@@ -72,7 +72,7 @@ Show the local collection size separately from any estimate of available browser
 
 If space is insufficient, pause incoming transfers, identify the pending file and offer retry. Preserve local originals and unsent edits. Distinguish a failed local save from pending sync. If no eligible peer is reachable, show that the latest changes are local. Never claim a backup until a second device acknowledges the write. A phone does not volunteer storage through these two controls.
 
-**Implementation boundary.** Today's browser already has a narrow layout, personal files and queued copies. Automatic replication, the phone controls above and their transfer policy remain proposals. Verify savings with actual inbound and outbound traffic. Merely hiding a video tile leaves its stream running.
+**Implementation boundary.** See [delivery notes](delivery.md) for the current phone controls, queued copies and opt-in per-seat replication. Verify savings with actual inbound and outbound traffic. Merely hiding a video tile leaves its stream running.
 
 ### Switching devices
 

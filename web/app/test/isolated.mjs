@@ -218,6 +218,29 @@ try {
   await page.waitForFunction(() => bob.copies.pending.length === 0);
   assert.ok(await page.evaluate(() => window.rtcParts > 1));
   assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
+  const beforeReplica = await page.evaluate(async () => {
+    const names = (await bob.fileList()).map(f => f.name);
+    if (ann.sync.flags.mine || bob.sync.flags.host) throw new Error('Unexpected opt-in');
+    bob.sync.set('host', true);
+    ann.sync.set('mine', true);
+    return names;
+  });
+  await page.waitForFunction(() => !!ann.sync.flags.last || ann.sync.error || bob.sync.error, { timeout: 12000 });
+  assert.equal(await page.evaluate(() => ann.sync.error || bob.sync.error), '');
+  assert.deepEqual(await page.evaluate(async () => (await bob.fileList()).map(f => f.name)), beforeReplica);
+  await page.evaluate(async () => {
+    await ann.fileDelete('Notes.md');
+    ann.sync.retry();
+  });
+  await page.waitForFunction(() => ann.sync.available.some(r => r.file.name === 'Notes.md'));
+  await page.evaluate(() => {
+    const { peer, file } = ann.sync.available.find(r => r.file.name === 'Notes.md');
+    ann.sync.restore(peer, file);
+  });
+  await page.waitForFunction(() => !ann.sync.busy);
+  assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
+  await page.evaluate(() => { ann.sync.set('mine', false); bob.sync.set('host', false); });
+  console.log('Optional replicas stay out of peer Files and restore original bytes over local WebRTC.');
   await page.evaluate(() => window.closeRTC());
   console.log('Bob sends a multipart Unicode copy back to Ann over local WebRTC without a GM.');
 

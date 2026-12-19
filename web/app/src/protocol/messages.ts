@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { validSync, type SyncBody } from '../state/replicas';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { isQuality, type Quality } from '../rtc/quality';
@@ -198,7 +199,8 @@ export type CopyBody =
   | { op: 'ack' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type Msg = SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type SyncMsg = Base & { t: 'sync' } & SyncBody;
+export type Msg = SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -223,6 +225,8 @@ export function parse(data: unknown): Parsed {
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
+    case 'sync':
+      return validSync(d as unknown as SyncBody) ? { ok: true, msg: d as unknown as SyncMsg } : bad;
     case 'spectators': {
       if (!positive(d.period) || typeof d.text !== 'string' || !d.text.trim() || d.text.length > MAX_TEXT ||
           typeof d.includeGm !== 'boolean' || typeof d.logged !== 'boolean') return bad;

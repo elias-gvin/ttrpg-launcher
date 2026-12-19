@@ -18,6 +18,7 @@ const root = createRoot(holder);
 
 const board = {
   isGm: true,
+  log() {},
   boardHost: { setScene() {}, setView() {} },
   subscribe: () => () => {},
   finishBoardLoad: Session.prototype.finishBoardLoad,
@@ -39,6 +40,7 @@ window.calls = [];
 window.showChat = (present, open = true) => {
   const session = {
     isGm: true, gmId: 'gm', phase: 'in', canSay: true, canAskGm: true, chatView: () => [], delayedHistory: new Map(),
+    watchers: () => 0,
     chatPeople: () => present ? [{ id: 'a', name: 'Ann' }] : [],
     say: (draft, to) => window.calls.push({ draft, to }),
     sayFile: () => window.calls.push('file'),

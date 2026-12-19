@@ -8,7 +8,7 @@ import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
-import type { ChatAckMsg, SpectatorMsg } from '../protocol/messages';
+import type { ChatAckMsg, SpectatorMsg, SyncMsg } from '../protocol/messages';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
@@ -21,6 +21,7 @@ import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { Copies } from './copies';
+import { Replicas } from './replicas';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
 import { allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
@@ -212,6 +213,26 @@ export class Session {
       }
     }
     if (this.filesHost || this.personal) {
+      const mobile = !!this.personal && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), mobile, {
+        ready: () => this.filesReachable && !this.personal?.busy,
+        savingData: () => this.saveData,
+        peers: () => this.copyRecipients().filter(p => p.online).map(p => p.id),
+        list: () => this.fileList(),
+        read: async name => (await this.fileRead(name)).blob,
+        save: async (name, blob) => {
+          const entry = await this.saveCopy(name, blob);
+          this.filesRevision++;
+          this.emit();
+          return entry.name;
+        },
+        send: (id, body) => {
+          const uuid = this.copyConnection(id);
+          return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 &&
+            this.room.trySend(make<SyncMsg>(opts.id, { t: 'sync', ...body }), uuid);
+        },
+        changed: () => this.emit(),
+      });
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
         online: id => !!this.copyConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
@@ -618,6 +639,7 @@ export class Session {
   async dataMode(on: boolean) {
     if (this.isGm) return;
     this.opts.saveData = on;
+    this.sync?.reset();
     this.allowScreen = this.allowMusic = false;
     this.syncScreen();
     this.emit();
@@ -646,6 +668,7 @@ export class Session {
   private readonly filesHost: FilesHost | null = null;
   readonly personal?: PersonalFiles;
   readonly copies?: Copies;
+  readonly sync?: Replicas;
   private openedFiles = false;
   filesRevision = 0;
   historyWarning = '';
@@ -1873,6 +1896,7 @@ export class Session {
     this.speech(new Set());
     this.delivery.reset();
     this.copies?.stop();
+    this.sync?.stop();
     this.seatsOffline?.stop();
     this.peerHistory.clear();
     this.offered.clear();
@@ -2107,6 +2131,7 @@ export class Session {
     if (this.awaitingEcho.size) this.checkEchoes(now);
     this.openFiles();
     this.copies?.tick();
+    this.sync?.tick();
     if (this.opts.gm) {
       if (this.ticks % 2 === 0) this.sendRoster();
       return;
@@ -2145,6 +2170,10 @@ export class Session {
       return;
     }
     if (msg.t === 'tableChat') return this.hearTableChat(msg, uuid);
+    if (msg.t === 'sync') {
+      if (this.copyConnection(msg.from) === uuid) this.sync?.receive(msg.from, msg);
+      return;
+    }
     if (msg.t === 'copy') {
       if (this.copyConnection(msg.from) !== uuid) return;
       if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {

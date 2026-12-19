@@ -1,5 +1,5 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
-import { ImportFiles, LocationChoice, Outbox, SendCopy } from './FileSharing';
+import { ImportFiles, LocationChoice, Outbox, SendCopy, SyncOptions } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
 import { download } from './download';
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -126,6 +126,7 @@ export function Files(props: FilesProps) {
   const [generation, reset] = useState(0);
   useEffect(() => session.subscribe(() => bump(x => x + 1)), [session]);
   const changed = () => {
+    session.sync?.reset();
     shownOf.delete(session);
     seenFiles.delete(session);
     session.filesMadeHere.clear();
@@ -420,6 +421,7 @@ function FilesPanel({ session, size, onSize, onClose, changed }: FilesProps & { 
         </form>
       )}
       <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
+        <SyncOptions session={session} />
         <Outbox session={session} />
         {session.lastCopy && files?.some(f => f.name === session.lastCopy) &&
           <div role="status" className="file-options">Received “{session.lastCopy}”</div>}

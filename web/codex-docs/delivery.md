@@ -27,3 +27,13 @@ Spectator commentary is excluded from the permanent seat feeds. A separate setti
 Save data starts on for touch phones up to 700 px wide on first join, and follows the saved choice afterwards. Rotation alone changes only layout. Players can change the setting before or during a call. It omits camera capture at entry, renegotiates audio-only subscriptions, stops camera publication and makes music and screen streams opt-in. The board remains available, including its scene assets. Disabling the mode never starts the local camera by itself. A compact phone view shows voices, a people toggle and recent public chat. Mute stays accessible in panels. Explicit copies show their size before download.
 
 Verified initial audio-only and renegotiated SDK requests, a late video track, explicit copy approval and a 390×844 simulated phone joining without a GM. Actual data savings and audio interruptions on changing network mode need device measurements.
+
+## 5. Optional P2P file sync
+
+The GM and permanent seats can independently opt into backing up personal files and keeping copies for others. Both switches default off. On phones only personal backup and recovery are available. Save data pauses automatic exchange, with a manual one-minute exception. Send a copy works independently.
+
+With the owner online, peers check for changes every 15 seconds. Only the first 100 eligible notes, images and PDFs within the sharing size limits are considered. No settings, links, game state, music, logs or recordings. Each participating host stores up to 100 MB per owner in separate browser storage. The UI lists copies only for their owner. A trusted host with access to the browser data can read the bytes.
+
+Every transfer is checked against its SHA-256 digest. Only the last agreed version can be updated. On another device, enable personal backup with the same seat and choose Restore while a host is online. Different versions stay separate. Restore never replaces a local file. Deleting a local file or disabling sync does not erase existing replicas. This first version has no automatic merge, deletion propagation or remote cleanup. Browser storage can be evicted. Keep an independent backup.
+
+Verified with two local WebRTC peers without a GM, including byte-for-byte recovery and isolation from the host's Files. Unit tests cover conflicting versions, Save data, lost blocks and corrupted transfers.

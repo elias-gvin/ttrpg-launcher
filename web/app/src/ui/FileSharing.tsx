@@ -151,3 +151,35 @@ export function Outbox({ session }: { session: Session }) {
     </>
   );
 }
+
+export function SyncOptions({ session }: { session: Session }) {
+  const sync = session.sync;
+  const [free, setFree] = useState<number>();
+  if (!sync) return null;
+  const { mine, host, last } = sync.flags;
+  return <details className="file-options sync-options" data-sync onToggle={e => {
+    if (e.currentTarget.open) void navigator.storage?.estimate?.().then(r => {
+      if (r.quota !== undefined) setFree(Math.max(0, r.quota - (r.usage ?? 0)));
+    }).catch(() => undefined);
+  }}>
+    <summary>Peer sync · {mine || host ? sync.paused ? 'paused' : 'on' : 'off'}</summary>
+    <p>Trusted permanent players and the GM can keep copies. Anyone with access to their browser storage could read them.</p>
+    <label><input type="checkbox" data-act="sync-mine" checked={mine} onChange={e => sync.set('mine', e.target.checked)} /> Sync my files</label>
+    <small>Notes, pictures and PDFs up to 3.2 MB each. Deletions stay local. Switching off leaves saved copies in place.</small>
+    {!sync.mobile && <label><input type="checkbox" data-act="sync-host" checked={host} onChange={e => sync.set('host', e.target.checked)} /> Store copies for others in this browser (100 MB per seat)</label>}
+    {free !== undefined && <div>Estimated browser space left · {sizeText(free)}</div>}
+    {(mine || host) && sync.paused && <div>Automatic sync paused by Save data.</div>}
+    {mine && <>
+      <div>{sizeText(sync.bytes)} eligible locally{sync.skipped ? ' · ' + sync.skipped + ' skipped' : ''}</div>
+      <div role="status">{sync.status}</div>
+      {last && <div>Last confirmation · {new Date(last).toLocaleString()}</div>}
+      {sync.available.map(({ peer, file, conflict }) => <button key={JSON.stringify([peer, file.name])}
+        data-recover={file.name} disabled={sync.busy || sync.paused} onClick={() => sync.restore(peer, file)}>
+        {conflict ? 'Keep both' : 'Restore'} · {file.name} · {sizeText(file.bytes)} · {new Date(file.at).toLocaleString()}
+        {' · '}{session.copyRecipients().find(p => p.id === peer)?.name ?? 'Peer'}
+      </button>)}
+      <button onClick={() => sync.retry()} data-act="sync-now">{sync.paused ? 'Sync for one minute' : 'Check now'}</button>
+    </>}
+    {sync.error && <div role="alert" className="bad-text">{sync.error}</div>}
+  </details>;
+}

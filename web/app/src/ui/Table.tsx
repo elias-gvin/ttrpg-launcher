@@ -553,7 +553,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, start,
 
   const [seenCopies, seen] = useState(0);
   useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
-  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.historyWarning;
+  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.sync?.error || session.historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
     : session.copies?.paused.length ? 'A file is waiting for download'
     : seenCopies < session.filesRevision ? 'New file received' : '');
