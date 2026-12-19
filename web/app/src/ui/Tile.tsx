@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers } from '../rtc/media';
+import { wantsLarge } from './avatar';
 
 /** A steady colour per name, so a person keeps theirs between sessions. */
 function hueOf(text: string): number {
@@ -8,9 +9,9 @@ function hueOf(text: string): number {
   return h;
 }
 
-export function Avatar({ name, image }: { name: string; image?: string }) {
+export function Avatar({ name, image, size }: { name: string; image?: string; size?: 'small' | 'large' }) {
   const initial = [...name.trim()][0]?.toUpperCase() ?? '?';
-  if (image) return <img className="avatar picture" src={image} alt="" />;
+  if (image) return <img className="avatar picture" src={image} alt="" data-pic={size} />;
   return (
     <div className="avatar" style={{ background: `hsl(${hueOf(name)} 25% 32%)` }} aria-hidden>
       {initial}
@@ -44,6 +45,13 @@ export interface TileProps {
   speaking?: boolean;
   /** The GM's switch: with the camera off the picture fills most of the tile. */
   big?: boolean;
+  /**
+   * The large version of `avatar`, once it is here (state/bigPicture.ts). Shown only while
+   * the picture is drawn bigger than the small one; until then the small one is shown.
+   */
+  avatarLarge?: string;
+  /** The picture is drawn bigger than the small one: fetch the large one. Called again while it is not here. */
+  onWantLarge?: () => void;
 }
 
 export function Tile(p: TileProps) {
@@ -54,6 +62,40 @@ export function Tile(p: TileProps) {
   const showVideo = hasVideo && p.cam;
   const silent = useRef(false);
   silent.current = !!(p.me || p.muted);
+
+  // Two sizes of the chosen picture (2026-12-19): a tile that draws it bigger than the small
+  // one has real pixels asks for the large one, and shows it once it is decoded, in the same
+  // box, so the swap neither flickers nor moves anything. Small tiles never ask.
+  const root = useRef<HTMLDivElement>(null);
+  const [wantFor, setWantFor] = useState<string>();
+  const want = !!p.avatar && wantFor === p.avatar;
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !p.avatar || showVideo || want) return;
+    const check = () => {
+      const img = el.querySelector<HTMLImageElement>('img.avatar.picture');
+      if (img && wantsLarge(img.getBoundingClientRect().width, window.devicePixelRatio)) setWantFor(p.avatar);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [p.avatar, showVideo, want, p.big]);
+  useEffect(() => {
+    if (want && !p.avatarLarge) p.onWantLarge?.();
+  });
+  const [ready, setReady] = useState<string>();
+  useEffect(() => {
+    const url = p.avatarLarge;
+    if (!want || !url || ready === url) return;
+    let live = true;
+    const img = new Image();
+    img.src = url;
+    img.decode().then(() => { if (live) setReady(url); }, () => undefined);
+    return () => { live = false; };
+  }, [want, p.avatarLarge, ready]);
+  const large = want && !!p.avatarLarge && ready === p.avatarLarge;
+  const picture = large ? p.avatarLarge : p.avatar;
 
   useEffect(() => {
     const el = video.current;
@@ -98,6 +140,7 @@ export function Tile(p: TileProps) {
 
   return (
     <div
+      ref={root}
       className={'tile' + (p.link === 'recovering' ? ' recovering' : '') + (p.speaking && p.mic ? ' speaking' : '')}
       data-speaking={p.speaking && p.mic ? '1' : undefined}
       data-big={p.big && !showVideo ? '1' : undefined}
@@ -111,7 +154,7 @@ export function Tile(p: TileProps) {
       {/* The element stays mounted with the camera off, because it also plays the sound. */}
       <video ref={video} autoPlay playsInline muted={p.me || p.muted} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
       {!showVideo && p.big && p.avatar && <img className="avatar-back" src={p.avatar} alt="" aria-hidden />}
-      {!showVideo && <Avatar name={p.name} image={p.avatar} />}
+      {!showVideo && <Avatar name={p.name} image={picture} size={p.avatar ? (large ? 'large' : 'small') : undefined} />}
       {p.link === 'recovering' && <div className="veil">reconnecting…</div>}
       {p.away && (
         <span className="away-badge" title={p.me ? 'You are away' : `${p.name} stepped away`}>

@@ -29,6 +29,8 @@ export interface Peer {
   name: string;
   /** Their picture for when the camera is off, if they chose one. */
   avatar?: string;
+  /** Their page has a large version of it, with this key (state/bigPicture.ts). */
+  pic?: string;
   stream: MediaStream;
   mic: boolean;
   cam: boolean;
@@ -48,6 +50,8 @@ export interface RoomOptions {
   id: string;
   name: string;
   avatar?: string;
+  /** The key of this page's large picture, if it has one. */
+  pic?: string;
   /** Watch-only: joins without sending camera or microphone. */
   watch?: boolean;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
@@ -359,14 +363,15 @@ export class Room {
 
   private mediaMsg(): MediaMsg {
     const { mic, cam, away } = this.media;
-    return make<MediaMsg>(this.opts.id, { t: 'media', mic, cam, name: this.opts.name, avatar: this.opts.avatar, ...(away ? { away: true as const } : {}) });
+    return make<MediaMsg>(this.opts.id, { t: 'media', mic, cam, name: this.opts.name, avatar: this.opts.avatar, ...(this.opts.avatar && this.opts.pic ? { pic: this.opts.pic } : {}), ...(away ? { away: true as const } : {}) });
   }
 
   /** This page's name or picture changed during the call: tell everyone at once. */
-  setProfile(name: string, avatar: string | undefined): void {
-    if (name === this.opts.name && avatar === this.opts.avatar) return;
+  setProfile(name: string, avatar: string | undefined, pic?: string): void {
+    if (name === this.opts.name && avatar === this.opts.avatar && pic === this.opts.pic) return;
     this.opts.name = name;
     this.opts.avatar = avatar;
+    this.opts.pic = pic;
     this.send(this.mediaMsg());
   }
 
@@ -559,9 +564,10 @@ export class Room {
       p.link = 'ok';
       if (msg.t === 'media') {
         const away = msg.away === true;
-        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name || p.avatar !== msg.avatar || p.away !== away;
+        changed ||= p.mic !== msg.mic || p.cam !== msg.cam || p.name !== msg.name || p.avatar !== msg.avatar || p.pic !== msg.pic || p.away !== away;
         p.away = away;
         p.avatar = msg.avatar;
+        p.pic = msg.pic;
         p.mic = msg.mic;
         p.cam = msg.cam;
         p.name = msg.name;

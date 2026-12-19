@@ -10,7 +10,7 @@
 // and writes their own client could still fetch the streams. Changing the room password
 // in Game settings shuts that door.
 
-import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
+import { make, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import type { Quality } from '../rtc/quality';
@@ -19,6 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
+import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
@@ -118,6 +119,9 @@ export type Phase =
   | 'removed'
   | 'ended';
 
+/** The key a page announces for its large picture: only when this browser has one for the small picture it shows. */
+const picOf = (avatar: string | undefined) => (avatar && largeFor(avatar) ? pictureKey(avatar) : undefined);
+
 export class Session {
   readonly room: Room;
   phase: Phase;
@@ -144,7 +148,7 @@ export class Session {
   private ticks = 0;
 
   constructor(private readonly opts: SessionOptions) {
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, watch: opts.watch, want: opts.want });
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want });
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
@@ -1277,6 +1281,36 @@ export class Session {
   selfName: string;
   selfAvatar: string | undefined;
 
+  /** The large version of this page's own picture, if this browser has it (state/bigPicture.ts). */
+  get selfAvatarLarge(): string | undefined {
+    return largeFor(this.selfAvatar);
+  }
+
+  /** Large pictures of the others, fetched only for tiles drawn big. */
+  private readonly pictures = new BigPictures({
+    ask: (peerId, key) => {
+      const uuid = this.room.peers.get(peerId)?.uuid;
+      if (!uuid) return false;
+      this.room.send(make<PicGetMsg>(this.opts.id, { t: 'pget', key }), uuid);
+      return true;
+    },
+    piece: (peerId, key, i, n, data) => {
+      const uuid = this.room.peers.get(peerId)?.uuid;
+      if (uuid) this.room.send(make<PicPartMsg>(this.opts.id, { t: 'ppart', key, i, n, data }), uuid);
+    },
+    changed: () => this.emit(),
+  });
+
+  /** A person's large picture, once it is here and still the one they show. */
+  bigPictureOf(peerId: string): string | undefined {
+    return this.pictures.of(peerId, this.room.peers.get(peerId)?.pic);
+  }
+
+  /** A tile of this person is drawn bigger than the small picture: fetch the large one (once). */
+  wantBigPicture(peerId: string): void {
+    this.pictures.want(peerId, this.room.peers.get(peerId)?.pic);
+  }
+
   /**
    * This page's name or picture changed during the session (Settings, or for the GM also
    * Game settings). Everyone sees it at once (GM, 2026-12-17); messages already in the
@@ -1289,7 +1323,7 @@ export class Session {
     this.selfName = name;
     this.selfAvatar = avatar;
     this.opts.name = name;
-    this.room.setProfile(name, avatar);
+    this.room.setProfile(name, avatar, picOf(avatar));
     if (this.opts.gm) {
       this.gmName = name;
       this.sendRoster();
@@ -1489,6 +1523,10 @@ export class Session {
   }
 
   private receive(msg: Msg, uuid: string): void {
+    // Large pictures go peer to peer, between any two pages (the small one does too); the
+    // room has checked that the message came over the sender's own connection.
+    if (msg.t === 'pget') return void this.pictures.serve(msg.from, msg.key, this.selfAvatar);
+    if (msg.t === 'ppart') return this.pictures.take(msg.from, msg.key, msg.i, msg.n, msg.data);
     const gm = this.opts.gm;
     if (gm) {
       if (msg.t === 'say') return void this.accept(msg);

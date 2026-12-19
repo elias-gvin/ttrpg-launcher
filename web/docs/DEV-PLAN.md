@@ -996,6 +996,33 @@ Claude's choices, open to change:
 - The typed text now goes into the letter under "What happened:" (before, the person typed into their mail program).
 - In Game settings on a screen narrower than 900 px the left list, and with it the line, is hidden, as before.
 
+
+#### Big pictures in two sizes (2026-12-19 night, written before the code)
+
+The GM, 2026-12-18 08:45: "when mod - where players show full pictures: I see low res pictures. You probably should save both: low and high res. And switch them when different mods." And 12:32, after trying again: "Also, I still get low qual image in the big screen". Reason: a picture shown big must be sharp, but a picture that travels to every page all the time must stay small; so two sizes, and each tile takes the one that fits how big it is drawn. Two causes, two parts, each its own commit.
+
+How it works today (read in the code before changing it):
+- The chosen picture (shown when the camera is off) is cropped to the middle square and saved as one 256 px JPEG data URL of at most 60,000 characters (ui/avatar.ts). It is kept as text: in the game file for the GM (`gmAvatar`), in this browser for a player (prefs, or the tab for a guest link). It travels inside every "media" message (sent on every microphone or camera change and to every new connection), peer to peer, to every page. "Big pictures" shows that 256 px square at 78 % of the tile height, so on a 1280×720 tile it is stretched about 2.2 times: soft.
+- The live camera: the camera is opened at 1280×720 (rtc/media.ts) and each page sends one copy per viewer (a mesh); rtc/quality.ts caps each copy (Low 250 kbps, Balanced 500, High 1000, Auto 2500 shared by the viewers, 250 to 800 each). The VDO.Ninja SDK 1.6.2 sets no picture size and no scale of its own (it only applies `scaleResolutionDownBy` when asked, vdoninja-sdk.js around line 4823). The measuring of 2026-12-19 found that the 720p camera arrives at about 480×270 to 640×360. The browser's encoder picks the picture size from the bitrate it may use: WebRTC keeps 1280×720 only from about 1.5 Mbps up, 960×540 from about 0.8, 640×360 from about 0.5 (its default resolution-for-bitrate table), so every cap we set today rules 720p out.
+
+Part A, the chosen picture:
+- At the moment a picture is chosen two versions are made from the same middle square: the small one as today (256 px, everything that uses it is unchanged: small tiles, chat, lists, the join screen) and a large one (up to 1280 px on a side, never enlarged; none when the source is not larger than the small one), JPEG, quality lowered until it is at most 400,000 characters (about 300 kB, far under the 3.2 MB that a file may be in the data channel).
+- The large one is found by the small one: it is kept in this browser under a short fingerprint of the small one. So everything that carries the small one today (the draft with Save and Cancel, the join screen, the guest tab, the game file) needs no change: whichever small picture is saved, its large one is there. At most 6 large pictures are kept; the one used least lately is dropped first.
+- It does not travel all the time: the "media" message only names its fingerprint. A tile drawn larger than the small one (on the screen's real pixels) asks the person's page for the large one, once, in pieces; it shows the small one at once and swaps when the large one is decoded (same square, same box: no jump). Small tiles never ask.
+- Old games and pictures chosen before keep working with the small one; they get a large one the next time the picture is chosen. Pages from before this change ignore the new field and the new messages (no protocol bump), so the small one is shown there.
+
+Part A as built (state/bigPicture.ts, ui/avatar.ts, ui/Tile.tsx; new messages "pget" and "ppart", a new optional `pic` in "media"):
+- Checked in the browser (test/pictures.mjs, 6 of 6): a 1600×1400 picture gives a small one of 256 px and a large one of 1280 px (352,000 characters, 23 pieces). With big pictures off, the GM's tile of the player draws it 120 px wide and shows the 256 px one, and no piece of the large one arrives. With big pictures on, the same tile (263 px wide at 1280×800) ends up showing the 1280 px one, about 0.1 s after the tile grew on one machine, in the same place and size. The player's own big tile shows the large one from her own browser, with nothing fetched. With the large one gone from her browser (a picture chosen before this change), the GM's big tile shows the small one, without errors. The older checks (test/gm.mjs, 26 of 26) still pass.
+
+Claude's choices, open to change:
+- The large picture is the same middle square as the small one (big pictures shows a square), not the whole uncropped picture.
+- It is kept in this browser only, also for the GM: the game file keeps only the small one, so it does not grow by 300 kB. On another computer the GM's tile shows the small one until the picture is chosen there again.
+- "Drawn bigger" counts real screen pixels (CSS width × the screen's pixel ratio), so on a sharp laptop screen a tile from about 130 CSS px up takes the large one.
+- Once a tile has taken the large picture it keeps it, also when it gets smaller again (it is already here; switching back would only flicker).
+- Any page may ask any other for its large picture, as every page already gets the small one; each page sends the same picture to the same page at most once in 20 s.
+
+Part B, the live camera in a big tile: to be measured first; the numbers and the choice follow below.
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

@@ -8,6 +8,7 @@
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
+import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
 import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
@@ -32,6 +33,11 @@ interface Base {
 export interface MediaMsg extends Base {
   t: 'media'; mic: boolean; cam: boolean; name: string;
   /** Small picture as a data URL, shown when the camera is off. */ avatar?: string;
+  /**
+   * This page has a large version of that picture, with this key (2026-12-19): a page that
+   * draws the tile big asks for it with "pget". An older page ignores it and shows the small one.
+   */
+  pic?: string;
   /** ☕ Away (N5): the person stepped away; every page shows it on their tile. */
   away?: true;
 }
@@ -146,10 +152,18 @@ export interface FileResMsg extends Base {
 }
 /** One piece of a file's bytes, as base64 text (N11): to the GM for a write, from the GM for a read. */
 export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
+/**
+ * To one person's page (2026-12-19): "send me the large version of your picture", named by
+ * the key from that page's "media" message. Any page may ask any other, peer to peer, as the
+ * small picture goes to every page too. An older page drops it, and the small one stays.
+ */
+export interface PicGetMsg extends Base { t: 'pget'; key: string }
+/** The answer to "pget": one piece of the large picture (a data URL cut into pieces). */
+export interface PicPartMsg extends Base { t: 'ppart'; key: string; i: number; n: number; data: string }
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; items: ChatItem[] }
 
-export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg;
+export type Msg = MediaMsg | ByeMsg | PingMsg | HelloMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg;
 type Body<M extends Msg> = Omit<M, 'app' | 'v' | 'from'>;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -176,6 +190,7 @@ export function parse(data: unknown): Parsed {
       // A picture that is too big or not an image is dropped; the rest still counts.
       if (d.avatar !== undefined && !validAvatar(d.avatar)) delete d.avatar;
       if (d.away !== true) delete d.away;
+      if (d.pic !== undefined && (!validKey(d.pic) || d.avatar === undefined)) delete d.pic;
       return { ok: true, msg: d as unknown as MediaMsg };
     case 'ring':
       if (d.all !== true) delete d.all;
@@ -320,6 +335,19 @@ export function parse(data: unknown): Parsed {
         && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
       if (!good) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'fpart', id: d.id as string, i, n, data: d.data as string } as FilePartMsg };
+    }
+    case 'pget':
+      if (!validKey(d.key)) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'pget', key: d.key } as PicGetMsg };
+    case 'ppart': {
+      const n = d.n;
+      const i = d.i;
+      const good = validKey(d.key)
+        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= LARGE_MAX_PARTS
+        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
+        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
+      if (!good) return { ok: false, reason: 'malformed' };
+      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'ppart', key: d.key as string, i, n, data: d.data as string } as PicPartMsg };
     }
     case 'chat':
       if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };

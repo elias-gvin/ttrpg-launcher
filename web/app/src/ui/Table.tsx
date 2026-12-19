@@ -635,13 +635,15 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         hint={hint && <div className="hint">{hint}</div>}
         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
         tiles={[
-          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
+          ...(watch ? [] : [<Tile key={id} id={id} name={session.selfName} avatar={session.selfAvatar} avatarLarge={session.selfAvatarLarge} stream={stream} mic={micOn && hasMic} cam={camOn && hasCam} speaking={voices.speaking.has(id)} big={session.bigAvatars} away={away} me />]),
           ...peers.map((p) => (
             <Tile
               key={p.id}
               id={p.id}
               name={p.name}
               avatar={p.avatar}
+              avatarLarge={session.bigPictureOf(p.id)}
+              onWantLarge={() => session.wantBigPicture(p.id)}
               stream={p.stream}
               mic={p.mic}
               away={p.away}
