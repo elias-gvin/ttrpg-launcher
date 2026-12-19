@@ -673,7 +673,11 @@ div.file-options { display: flex; flex-direction: column; gap: 8px; }
 .gs-nav button[aria-current] .arrow { color: inherit; }
 .gs-nav .report { margin-top: 14px; padding: 10px 10px 0; border-top: 1px solid var(--line); display: block; }
 .gs-nav .report button { color: var(--accent); padding: 0; }
-@media (max-width: 900px) { .gs-nav { display: none; } }
+.gs-mobile-report { display: none; }
+@media (max-width: 900px) {
+  .gs-nav { display: none; }
+  .gs-mobile-report { display: block; padding: 16px; }
+}
 .gs-card { display: flex; flex-direction: column; gap: 10px; background: var(--panel); border-radius: 12px; padding: 22px 32px; scroll-margin-top: 14px; }
 .gs-card-head { display: flex; align-items: center; gap: 10px; }
 .gs-card h2 { margin: 0; font-size: 21px; }

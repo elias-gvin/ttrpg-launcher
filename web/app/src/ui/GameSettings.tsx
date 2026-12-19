@@ -256,7 +256,7 @@ export function GameSettings(p: Props) {
               </Card>
             </>
           )}
-          {!sheet && <ReportProblem role="GM (Game settings)" />}
+          <div className={sheet ? "gs-mobile-report" : undefined}><ReportProblem role="GM (Game settings)" /></div>
         </main>
       </div>
     </div>

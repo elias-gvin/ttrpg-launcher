@@ -7,7 +7,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FEEDBACK_EMAIL, mailto, report } from './feedback';
+import { download } from './download';
+import { FEEDBACK_EMAIL, FEEDBACK_URL, screenshotType, mailto, report } from './feedback';
 
 /** What was typed, kept while the page is open, so closing the form by a slip loses nothing. */
 let typedSoFar = '';
@@ -29,7 +30,28 @@ export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?
   );
 }
 
+function Screenshot({ file, name, remove }: { file: File; name: string; remove: () => void }) {
+  const [src, show] = useState('');
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    show(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return <div className="row">
+    <img alt={name} width="80" height="52" style={{ objectFit: 'contain' }} src={src || undefined} />
+    <button className="quiet" onClick={() => download(file, name)}>Save {name}</button>
+    <button className="quiet" aria-label={'Remove ' + name} onClick={remove}>Remove</button>
+  </div>;
+}
+
 function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: () => void }) {
+  const [shots, setShots] = useState<File[]>([]);
+  const [warning, warn] = useState('');
+  const add = (files: FileList) => {
+    const accepted = Array.from(files).filter(screenshotType).slice(0, 4 - shots.length);
+    warn(accepted.length === files.length ? '' : 'Some files were skipped. Use up to four PNG, JPEG or WebP images, 10 MB each.');
+    setShots([...shots, ...accepted]);
+  };
   const [what, setWhat] = useState(typedSoFar);
   // 'yes' after a copy that worked; 'no' where the browser would not copy: the whole report is then shown selected.
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
@@ -71,11 +93,16 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
         aria-modal="true"
         aria-labelledby="report-title"
         data-report-box
+        onDragOver={e => e.preventDefault()}
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); }}
+        onPaste={e => {
+          if (e.clipboardData.files.length) { e.preventDefault(); e.stopPropagation(); add(e.clipboardData.files); }
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); return; }
           // Tab stays inside the form while it is open.
           if (e.key !== 'Tab' || !form.current) return;
-          const all = [...form.current.querySelectorAll<HTMLElement>('textarea, button:not([disabled])')];
+          const all = [...form.current.querySelectorAll<HTMLElement>('textarea, button:not([disabled]), a[href], input')];
           const first = all[0];
           const last = all[all.length - 1];
           if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -88,15 +115,25 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
           id="report-what"
           ref={box}
           data-report-text
-          rows={9}
+          rows={5}
           value={what}
           placeholder="For example: I pressed Share screen, the players saw a black picture for a minute."
           onChange={(e) => { setWhat(e.target.value); setCopied(null); setSent(false); }}
         />
+        <label className="stack small">Paste, drop or choose screenshots ({shots.length}/4)
+          <input type="file" multiple accept="image/png,image/jpeg,image/webp" style={{maxWidth:'100%'}}
+            onChange={e => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
+        </label>
+        {warning && <span role="alert">{warning}</span>}
+        {shots.map((file, i) => <Screenshot key={i} file={file} name={'screen-' + (i + 1) + '.' + screenshotType(file)}
+          remove={() => { setShots(shots.filter((_, n) => n !== i)); warn(''); }} />)}
+        {shots.length > 0 && <small>Check for invitation links and private messages. Attach images manually. Only text is copied or passed to email. Closing clears previews.</small>}
+        {FEEDBACK_URL && <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">Give feedback on {new URL(FEEDBACK_URL).hostname} ↗</a>}
         <div className="small dim" data-report-where>
           Goes with it: the app version, your browser, the time and your role: {role}.{' '}
           {to
             ? <>Send opens your mail program with the letter to <b>{to}</b> filled in; you see it there before it goes.</>
+            : FEEDBACK_URL ? <>Copy the report and paste it on the feedback page. Nothing is sent automatically.</>
             : <><b>No address for reports is set yet, so nothing is sent from here.</b> Copy report puts the whole report on the clipboard: paste it into a message to whoever looks after this app.</>}
         </div>
         {copied === 'yes' && <div className="small set-enforced" data-report-done>Copied ✓ Paste it into a message to whoever looks after this app.</div>}
@@ -109,6 +146,7 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
         )}
         <div className="row end">
           <button type="button" data-act="report-cancel" onClick={leave}>{done ? 'Close' : 'Cancel'}</button>
+          <button type="button" onClick={() => download(new Blob([asText()]), 'report.txt')}>Save text</button>
           <button type="button" className={to ? '' : 'primary'} data-act="report-copy" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : '⧉ Copy report'}</button>
           {to && <button type="button" className="primary" data-act="report-send" onClick={send}>✉ Send</button>}
         </div>

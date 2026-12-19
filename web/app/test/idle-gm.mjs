@@ -63,6 +63,15 @@ try {
   await add('[data-section=new-game] input', 'Disposable');
   await wait('[data-anchor=files] [data-sync]');
   assert.equal(await page.$('[data-gm-row] [data-act=files]'), null);
+  await (await wait('.gs-mobile-report [data-act=report-problem]')).click();
+  await page.$eval('[data-report-text]', el => {
+    const data = new DataTransfer();
+    data.items.add(new File(['fixture'], 'img.png', {type:'image/png'}));
+    el.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true}));
+  });
+  await (await wait('[aria-label="Remove screen-1.png"]')).click();
+  assert.equal(await page.$('[data-report-box] img'), null);
+  await act('report-cancel');
   await add('[aria-label="New player’s name"]', 'Ann');
   await wait('[data-act=workspace-change]:enabled');
   await page.evaluate(() => {

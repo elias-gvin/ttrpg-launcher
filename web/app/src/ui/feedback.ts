@@ -5,11 +5,25 @@
 import { PROTOCOL } from '../protocol/messages';
 import { APP_VERSION } from '../state/store';
 
-/**
- * Where reports go. Empty until the GM gives an address: the page then shows the same
- * text to copy instead of a mail link. Put the address between the quotes.
- */
-export const FEEDBACK_EMAIL = '';
+import { config } from '../config';
+
+export function destinations(input = config.feedback) {
+  let url = '';
+  try {
+    const target = new URL(input?.url ?? '');
+    if (target.protocol === 'https:' && !target.username && !target.password) url = target.href;
+  } catch { /* No website configured. */ }
+  const email = input?.email ?? '';
+  return { url, email: /^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(email) ? email : '' };
+}
+
+export const { email: FEEDBACK_EMAIL, url: FEEDBACK_URL } = destinations();
+
+export function screenshotType(file: Pick<File, 'type' | 'size'>) {
+  if (file.size < 1 || file.size > 10 * 1024 * 1024) return;
+  return file.type === 'image/png' ? 'png' : file.type === 'image/jpeg' ? 'jpg'
+    : file.type === 'image/webp' ? 'webp' : undefined;
+}
 
 export interface Report {
   subject: string;
