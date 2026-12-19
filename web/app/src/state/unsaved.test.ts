@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FileEntry, FileError } from './files';
-import { UnsavedNotes } from './unsaved';
+import { AUTOSAVE_MS, MAX_UNSAVED_MS, saveDelay, UnsavedNotes } from './unsaved';
 
 class Problem extends Error {
   constructor(readonly code: FileError) { super(code); }
@@ -18,11 +18,28 @@ describe('notes closed before they were saved (review of N11)', () => {
     }, (e) => (e as Problem).code, 20);
     notes.keep('Sheet.md', { text: 'HP 11', base: 3 });
     await wait(50);
-    expect(notes.notes.get('Sheet.md')).toEqual({ text: 'HP 11', base: 3 });
+    expect(notes.notes.get('Sheet.md')).toEqual({ text: 'HP 11', base: 3, failed: true });
+    expect(notes.anyTroubled).toBe(true);
+    expect(notes.troubled('Sheet.md')).toBe(true);
     up = true;
     await wait(50);
     expect(saved).toEqual(['Sheet.md:HP 11:3']);
     expect(notes.notes.size).toBe(0);
+  });
+
+  it('tries again after "denied" from a GM page that has just come back and not let this page in yet', async () => {
+    let tries = 0;
+    const notes = new UnsavedNotes(async (name, text) => {
+      if (++tries === 1) throw new Problem('denied');
+      return { name, bytes: text.length, at: 9 } as FileEntry;
+    }, (e) => (e as Problem).code, 20);
+    notes.keep('Sheet.md', { text: 'HP 11', base: 3 });
+    await wait(10);
+    expect(notes.anyTroubled).toBe(true);
+    await wait(50);
+    expect(tries).toBe(2);
+    expect(notes.notes.size).toBe(0);
+    expect(notes.anyTroubled).toBe(false);
   });
 
   it('stops trying when the file changed or went, and hands the text back to the editor', async () => {
@@ -35,7 +52,7 @@ describe('notes closed before they were saved (review of N11)', () => {
     await wait(60);
     expect(tries).toBe(1);
     await notes.settle();
-    expect(notes.take('a.md')).toEqual({ text: 'mine', base: 1, stuck: 'changed' });
+    expect(notes.take('a.md')).toEqual({ text: 'mine', base: 1, stuck: 'changed', failed: true });
     expect(notes.take('a.md')).toBeUndefined();
   });
 
@@ -46,5 +63,43 @@ describe('notes closed before they were saved (review of N11)', () => {
     await wait(30);
     expect(tries).toBe(0);
     expect(notes.notes.has('a.md')).toBe(true);
+  });
+});
+
+describe('when a note being written is saved (the GM, 2026-12-19)', () => {
+  it('saves a moment after the last key', () => {
+    expect(saveDelay(1000, 1000)).toBe(AUTOSAVE_MS);
+    expect(saveDelay(3000, 1000)).toBe(AUTOSAVE_MS);
+  });
+
+  it('saves at least every few seconds while typing goes on', () => {
+    // Typing since t=0: at t=4500 the next save is due at t=5000, not a second after the key.
+    expect(saveDelay(4500, 0)).toBe(MAX_UNSAVED_MS - 4500);
+    expect(saveDelay(4999, 0)).toBe(1);
+    expect(saveDelay(7000, 0)).toBe(0);
+  });
+});
+
+describe('the red marks for a note whose save failed', () => {
+  it('counts an open editor that says its save failed, and forgets it when it saves', () => {
+    const notes = new UnsavedNotes(async () => ({ name: 'a.md', bytes: 0, at: 1 }), () => undefined, 10);
+    let told = 0;
+    notes.subscribe(() => told++);
+    expect(notes.anyTroubled).toBe(false);
+    notes.failing('a.md', true);
+    notes.failing('a.md', true);
+    expect(notes.anyTroubled).toBe(true);
+    expect(notes.troubled('a.md')).toBe(true);
+    expect(notes.troubled('b.md')).toBe(false);
+    notes.failing('a.md', false);
+    expect(notes.anyTroubled).toBe(false);
+    expect(told).toBe(2);
+  });
+
+  it('does not count a note handed over that has not failed yet', () => {
+    const notes = new UnsavedNotes(() => new Promise<FileEntry>(() => undefined), () => undefined, 10);
+    notes.keep('a.md', { text: 'x' });
+    expect(notes.notes.size).toBe(1);
+    expect(notes.anyTroubled).toBe(false);
   });
 });

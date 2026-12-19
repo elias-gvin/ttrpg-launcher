@@ -132,6 +132,18 @@ const listed = (page) => page.evaluate(() => {
   return [...l.querySelectorAll('[data-file]')].map((r) => r.dataset.file);
 });
 const saveState = (page) => attr(page, '[data-file-save]', 'data-file-save');
+/**
+ * A note shown formatted. In the wide size the formatted note is always shown beside the
+ * text; in the side size (and for a note the GM reads) a switch shows one or the other.
+ */
+const showFormatted = async (page) => {
+  if ((await has(page, '[data-act=file-preview]')) && (await attr(page, '[data-act=file-preview]', 'aria-pressed')) !== 'true') await click(page, '[data-act=file-preview]');
+};
+/** A note's text box shown (the side size's switch back from the formatted note; nothing to do in the wide size). */
+const showEditor = async (page) => {
+  if ((await has(page, '[data-act=file-preview]')) && (await attr(page, '[data-act=file-preview]', 'aria-pressed')) === 'true') await click(page, '[data-act=file-preview]');
+};
+const textOf = (page) => page.evaluate(() => document.querySelector('[data-file-text]')?.value ?? null);
 /** Drops a file made in the page onto the files panel, as a person dragging one in would. */
 const dropFile = (page, name, kind) => page.evaluate(async (n, k) => {
   let blob;
@@ -247,7 +259,21 @@ try {
     const files = await folderFiles(`files/${annId}/Sheet.md`);
     const got = Object.values(files)[0];
     if (!got?.includes('HP **12**')) throw new Error('the folder has: ' + JSON.stringify(files));
-    await click(ann, '[data-act=file-preview]');
+    if (!(await has(ann, '[data-file-badge=yours]'))) throw new Error('no "yours" badge on her own note');
+    // Opened wide (nothing is shown in the middle); "To the side" keeps the open note and its text.
+    if ((await attr(ann, '[data-files]', 'data-files-size')) !== 'wide') throw new Error('the files did not open wide');
+    await click(ann, '[data-act=files-size]');
+    await until('the files at the side', async () => (await attr(ann, '[data-files]', 'data-files-size')) === 'side', 3000);
+    if (!(await has(ann, '[data-file-text]')) || !(await textOf(ann)).includes('HP **12**')) throw new Error('the open note was lost moving to the side');
+    await click(ann, '[data-act=files-size]');
+    await until('the files wide again', async () => (await attr(ann, '[data-files]', 'data-files-size')) === 'wide', 3000);
+    // Undo and redo, as buttons (the text was put in at once, so it is one step).
+    await click(ann, '[data-act=file-undo]');
+    await until('undone', async () => (await textOf(ann)) === '', 3000);
+    await click(ann, '[data-act=file-redo]');
+    await until('redone', async () => (await textOf(ann))?.includes('HP **12**'), 3000);
+    await until('saved again', async () => (await saveState(ann)) === 'saved', 15000);
+    await showFormatted(ann);
     await until('the preview', () => has(ann, '[data-file-md] strong'), 3000);
     if (await has(ann, '[data-file-md] b')) throw new Error('HTML in the note was made into HTML');
     return `saved within ${ms} ms of typing`;
@@ -265,15 +291,19 @@ try {
     await until('Ann\'s list on the GM page', async () => (await listed(gm))?.includes('Sheet.md'), 15000);
     if (await has(gm, '[data-act=file-new-note]') || await has(gm, '[data-act=file-delete]')) throw new Error('the GM can change a player\'s files in the app');
     if (!(await has(gm, '[data-files-readonly]'))) throw new Error('no "read only" line');
+    if (await has(gm, '[data-act=file-add]') || await has(gm, '[data-act=file-rename]')) throw new Error('editing buttons shown on a player\'s files');
     await click(gm, '[data-file="Sheet.md"] [data-act=file-open]');
     await until('the note, formatted', () => has(gm, '[data-file-md] h1'), 10000);
+    if (!(await has(gm, '[data-file-badge=readonly]'))) throw new Error('no "read only" badge on the open note');
     await click(gm, '[data-act=file-preview]');
-    if (!(await gm.evaluate(() => document.querySelector('[data-file-text]')?.readOnly))) throw new Error('the GM\'s view of the text is editable');
+    await until('the text', () => has(gm, '[data-file-text]'), 3000);
+    // Read only means no box to type in at all, not even a read-only one.
+    if (await gm.evaluate(() => !!document.querySelector('[data-file-open] textarea, [data-file-open] input:not([type=checkbox]), [data-file-open] [contenteditable=true]'))) throw new Error('the GM\'s view of the text has a box to type in');
     await click(gm, '[data-act=file-back]');
   });
 
   await check('a change made in the GM\'s folder is not written over without asking', async () => {
-    await click(ann, '[data-act=file-preview]');
+    await showEditor(ann);
     await until('Ann\'s editor', () => has(ann, '[data-file-text]'), 3000);
     await editInFolder(annId, 'Sheet.md', '# Ann\n\nHP 9 (the GM)');
     await sleep(100);
@@ -293,6 +323,7 @@ try {
     await until('the list', async () => (await listed(ann))?.length === 1, 15000);
     await dropFile(ann, 'map.png', 'png');
     await until('the picture in the list', async () => (await listed(ann))?.includes('map.png'), 20000);
+    await until('marked as on the GM\'s computer', () => has(ann, '[data-file="map.png"] [data-file-arrived]'), 3000);
     await click(ann, '[data-file="map.png"] [data-act=file-open]');
     await until('the picture shown', () => ann.evaluate(() => document.querySelector('[data-file-img]')?.naturalWidth === 300), 20000);
     await click(ann, '[data-act=file-back]');
@@ -369,9 +400,9 @@ try {
     await until('her editor', () => has(ann, '[data-file-text]'), 15000);
     await type(ann, '[data-file-text]', '# Ann\n\nHP 12, and a sword, and a lamp\n\n[mybank.com](https://example.org/x)');
     await until('saved', async () => (await saveState(ann)) === 'saved', 15000);
-    await click(ann, '[data-act=file-preview]');
+    await showFormatted(ann);
     await until('the real host', async () => (await text(ann, '[data-link-host]')).includes('example.org'), 3000);
-    await click(ann, '[data-act=file-preview]');
+    await showEditor(ann);
     await click(ann, '[data-act=file-back]');
   });
 

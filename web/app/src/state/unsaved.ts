@@ -8,6 +8,22 @@ import type { FileEntry, FileError } from './files';
 
 /** A save that failed because the GM's page was away is tried again after this long. */
 export const RETRY_MS = 5000;
+/** Autosave this long after the last key (N11). */
+export const AUTOSAVE_MS = 1000;
+/**
+ * ...and at least this often while typing goes on without a pause, so a long paragraph is
+ * never one big unsaved piece (the GM, 2026-12-19: "reduce situations when changes are not saved").
+ */
+export const MAX_UNSAVED_MS = 5000;
+
+/**
+ * How long to wait before saving, after a key at `now`, when the text has been changed
+ * and not sent since `dirtySince`: AUTOSAVE_MS after the last key, but never later than
+ * MAX_UNSAVED_MS after the first change not sent.
+ */
+export function saveDelay(now: number, dirtySince: number, autosave = AUTOSAVE_MS, most = MAX_UNSAVED_MS): number {
+  return Math.max(0, Math.min(autosave, dirtySince + most - now));
+}
 
 export interface Unsaved {
   text: string;
@@ -15,10 +31,16 @@ export interface Unsaved {
   base?: number;
   /** Set when trying again cannot help (the file changed or went in the folder, a name clash…): the editor asks. */
   stuck?: FileError;
+  /** A try to save it failed at least once (it is not merely waiting for its first try). */
+  failed?: true;
 }
 
-/** A failure worth trying again later: the GM's page away, slow or busy. */
-export const passing = (code: FileError | undefined) => code === 'away' || code === 'timeout' || code === 'failed' || code === 'busy';
+/**
+ * A failure worth trying again later: the GM's page away, slow or busy; or "denied" from a
+ * GM's page that has just come back and not let this page in again yet (a page really
+ * turned away leaves the table, and its tries with it).
+ */
+export const passing = (code: FileError | undefined) => code === 'away' || code === 'timeout' || code === 'failed' || code === 'busy' || code === 'denied';
 
 type Write = (name: string, text: string, base?: number) => Promise<FileEntry>;
 type Problem = (e: unknown) => FileError | undefined;
@@ -26,6 +48,8 @@ type Problem = (e: unknown) => FileError | undefined;
 export class UnsavedNotes {
   /** By file name (one person's own files). */
   readonly notes = new Map<string, Unsaved>();
+  /** Notes open in an editor whose last save failed (the editor says so with failing()). */
+  readonly failingOpen = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
@@ -46,6 +70,27 @@ export class UnsavedNotes {
     this.notes.set(name, { ...u });
     this.changed();
     if (!u.stuck) this.soon(0);
+  }
+
+  /** An open editor's save failed (true) or went through again (false). */
+  failing(name: string, yes: boolean): void {
+    if (yes === this.failingOpen.has(name)) return;
+    if (yes) this.failingOpen.add(name);
+    else this.failingOpen.delete(name);
+    this.changed();
+  }
+
+  /** Is this note not saved because saving it failed (open or not)? The list marks it in red. */
+  troubled(name: string): boolean {
+    const u = this.notes.get(name);
+    return this.failingOpen.has(name) || !!u?.failed || !!u?.stuck;
+  }
+
+  /** Is any note of this person not saved because saving it failed? The 📁 icon gets a red dot. */
+  get anyTroubled(): boolean {
+    if (this.failingOpen.size) return true;
+    for (const u of this.notes.values()) if (u.failed || u.stuck) return true;
+    return false;
   }
 
   /** Waits for a round of saves under way, so a read after it sees the file as saved. */
@@ -83,6 +128,7 @@ export class UnsavedNotes {
       } catch (e) {
         const code = this.problem(e);
         if (this.notes.get(name) !== u) continue;
+        u.failed = true;
         // Nothing to hope for: kept until the note is opened again (the editor asks) or the page closes.
         if (!passing(code)) u.stuck = code ?? 'failed';
       }

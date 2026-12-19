@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { buildLink, type JoinLink } from '../protocol/link';
 import { playBell, wakeBell } from '../rtc/bell';
 import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
@@ -8,7 +9,7 @@ import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { BoardSlot } from './BoardSlot';
 import { Chat } from './Chat';
-import { Files } from './Files';
+import { Files, unsavedOf, type FilesSize } from './Files';
 import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChatIcon, ChevronIcon, FilesIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, SettingsIcon, ShareIcon, StopShareIcon } from './icons';
 import type { JoinResult } from './JoinScreen';
 import type { LayoutPref } from './layout';
@@ -461,10 +462,42 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
     if (chatOpen) setChatSeen(chatCount);
   }, [chatOpen, chatCount]);
   const unread = chatOpen ? 0 : Math.max(0, chatCount - chatSeen);
+  // 📁 Files in two sizes (the GM, 2026-12-19): over the middle of the table, or in the side
+  // panel. The person's choice is kept per device; while a screen or the board is shown they
+  // open at the side, so what the table looks at is not covered without being asked.
+  const [filesWide, setFilesWide] = useState(() => (loadPrefs().filesSize ?? 'wide') === 'wide');
+  const showing = !!session.screenStream || session.boardOn;
+  const wasShowing = useRef(showing);
+  useEffect(() => {
+    // Something starts being shown (the GM opened a board file, a screen share began): the files step aside for it.
+    if (showing && !wasShowing.current) setFilesWide(false);
+    wasShowing.current = showing;
+  }, [showing]);
+  const filesOpen = panel === 'files' && session.hasFiles;
+  const wideFiles = filesOpen && filesWide && !phone;
+  // One element holds the files, moved between the middle and the side panel, so a size
+  // switch keeps the open note, its undo steps and its saving as they are (as the board does in Stage).
+  const [filesHome] = useState(() => {
+    const d = document.createElement('div');
+    d.className = 'files-home';
+    return d;
+  });
+  const holdFiles = useCallback((el: HTMLDivElement | null) => {
+    if (el && filesHome.parentNode !== el) el.appendChild(filesHome);
+  }, [filesHome]);
+  const filesSize = (s: FilesSize) => {
+    setFilesWide(s === 'wide');
+    savePrefs({ filesSize: s });
+  };
+  // A note whose save failed: a red dot on the 📁 icon, seen even with the files closed (the GM: failures louder).
+  const unsaved = unsavedOf(session);
+  const filesTrouble = useSyncExternalStore(useCallback((fn: () => void) => unsaved.subscribe(fn), [unsaved]), () => unsaved.anyTroubled);
+
   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
   const togglePanel = (name: PanelName) => {
     const next = panel === name ? null : name;
     localStorage.setItem('table.panel', next ?? 'none');
+    if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
     setPanel(next);
   };
   // On a phone an open panel covers the table (N13). The table behind it is then inert, so
@@ -504,7 +537,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         </button>
       )}
       {session.hasFiles && (
-        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={panel === 'files' ? 'Hide the files' : 'Files and notes'} aria-label={panel === 'files' ? 'Hide the files' : 'Files and notes'} onClick={() => togglePanel('files')}><FilesIcon /></button>
+        <button className={'rail-btn' + (panel === 'files' ? ' on' : '')} data-act="files-toggle" aria-pressed={panel === 'files'} title={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} aria-label={(panel === 'files' ? 'Hide the files' : 'Files and notes') + (filesTrouble ? ' · a note is NOT saved' : '')} onClick={() => togglePanel('files')}>
+          <FilesIcon />{filesTrouble && <span className="badge bad" data-files-trouble title="A note is NOT saved">!</span>}
+        </button>
       )}
       <span className="grow" />
       <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} aria-label={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}><SettingsIcon /></button>
@@ -588,6 +623,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
         speakerId={speakerId}
         layout={layout}
         phone={phone}
+        files={wideFiles ? holdFiles : undefined}
         big={bigId}
         hint={hint && <div className="hint">{hint}</div>}
         board={session.boardOn && (session.isGm || phase === 'in') ? <BoardSlot session={session} /> : undefined}
@@ -624,7 +660,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onSession, starte
       )}
       {chatOpen && <Chat session={session} me={id} watch={watch} />}
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
-      {panel === 'files' && session.hasFiles && <Files session={session} />}
+      {filesOpen && createPortal(<Files session={session} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
+      {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {panel === 'settings' && (
         <Settings
           watch={watch}

@@ -19,7 +19,7 @@ import { base64ToBlob, blobToBase64, HISTORY, MAX_FILE_BYTES, MAX_IMAGE_BYTES, P
 import { roll as rollDice } from './dice';
 import { admit, savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
-import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, MAX_PICTURE_BYTES, maxBytes, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
+import { allowed, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -510,19 +510,31 @@ export class Session {
   /**
    * Save one of this person's files. `base`: when it was last read or saved here (its
    * entry's `at`); absent for a new file. Throws FileProblem('changed') when the file
-   * changed on the GM's side meanwhile, unless `force`.
+   * changed on the GM's side meanwhile, unless `force`. `onProgress`: on a player's page,
+   * the share of the bytes handed to the connection so far (0 to 1), for the "going to the
+   * GM's computer" bar; the GM's own page writes to its disk and does not call it.
    */
-  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean): Promise<FileEntry> {
-    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob);
+  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean, onProgress?: (done: number) => void): Promise<FileEntry> {
+    const r = await this.fileAsk({ op: 'write', name, ...(base !== undefined ? { base } : {}), ...(force ? { force } : {}) }, undefined, blob, onProgress);
     if (!r.entry) throw new FileProblem('failed');
+    this.filesMadeHere.add(r.entry.name);
     return r.entry;
   }
 
   async fileRename(name: string, to: string): Promise<FileEntry> {
     const r = await this.fileAsk({ op: 'rename', name, to });
     if (!r.entry) throw new FileProblem('failed');
+    this.filesMadeHere.add(r.entry.name);
     return r.entry;
   }
+
+  /**
+   * Names of this person's files that this page wrote or renamed in this sitting (from the
+   * files panel, or "Save to my files" in the chat). A file in the list that is neither
+   * here nor was there when the list was first read was put there by the GM: the panel
+   * marks it "from the GM, new" (the GM, 2026-12-19: nothing to guess).
+   */
+  readonly filesMadeHere = new Set<string>();
 
   async fileDelete(name: string): Promise<void> {
     await this.fileAsk({ op: 'delete', name });
@@ -568,7 +580,7 @@ export class Session {
   }
 
   /** One request, answered here (the GM's page) or by the GM's page. Throws FileProblem when it did not go through. */
-  private async fileAsk(req: FileReq, person?: string, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
+  private async fileAsk(req: FileReq, person?: string, blob?: Blob, onProgress?: (done: number) => void): Promise<Extract<FileResult, { ok: true }>> {
     let r: FileResult;
     if (this.opts.gm) {
       const who = person ?? GM_FILES;
@@ -582,7 +594,7 @@ export class Session {
       // The GM's page checks again; a name it would refuse is not sent at all.
       if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
       if (req.op === 'write') {
-        const turn = this.fileWriteTail.then(() => this.fileRemote(req, blob));
+        const turn = this.fileWriteTail.then(() => this.fileRemote(req, blob, onProgress));
         this.fileWriteTail = turn.catch(() => undefined);
         r = await turn;
       } else r = await this.fileRemote(req, blob);
@@ -591,10 +603,10 @@ export class Session {
     return r;
   }
 
-  private async fileRemote(req: FileReq, blob?: Blob): Promise<FileResult> {
+  private async fileRemote(req: FileReq, blob?: Blob, onProgress?: (done: number) => void): Promise<FileResult> {
     const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
     if (!uuid || !this.canSay) return { ok: false, error: 'away' };
-    if (req.op === 'write' && (!blob || blob.size > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(req.name) ?? 'note')))) return { ok: false, error: 'big' };
+    if (req.op === 'write' && (!blob || blob.size > sentMax(kindOf(req.name) ?? 'note'))) return { ok: false, error: 'big' };
     const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
     const b64 = blob ? await blobToBase64(blob) : '';
     return new Promise<FileResult>((resolve) => {
@@ -619,7 +631,7 @@ export class Session {
         if (req.force) msg.force = true;
       }
       this.room.send(make<FileReqMsg>(this.opts.id, msg), uuid);
-      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, () => {
+      if (req.op === 'write' && b64) void this.sendFileParts(b64, id, uuid, onProgress, () => {
         // Sending a large picture takes a while: the wait for the answer starts when it is all sent.
         const w = this.fileWaits.get(id);
         if (!w) return;
@@ -630,12 +642,16 @@ export class Session {
   }
 
   /** A file's bytes in pieces, with a breath every few, as chat pictures go. */
-  private async sendFileParts(b64: string, id: string, uuid: string, sent?: () => void): Promise<void> {
+  private async sendFileParts(b64: string, id: string, uuid: string, progress?: (done: number) => void, sent?: () => void): Promise<void> {
     const n = Math.ceil(b64.length / PART_CHARS);
     for (let i = 0; i < n; i++) {
       this.room.send(make<FilePartMsg>(this.opts.id, { t: 'fpart', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
-      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
+      if (i % 8 === 7) {
+        progress?.((i + 1) / n);
+        await new Promise((r) => setTimeout(r, 10));
+      }
     }
+    progress?.(1);
     sent?.();
   }
 
@@ -696,7 +712,7 @@ export class Session {
       // Refused before any bytes come: a kind this person does not keep, or more than its kind may be.
       const kind = kindOf(msg.name!);
       if (!kind || !allowed(msg.name!, false)) return answer({ ok: false, error: 'kind' });
-      if (msg.bytes! > maxBytes(kind)) return answer({ ok: false, error: 'big' });
+      if (msg.bytes! > sentMax(kind)) return answer({ ok: false, error: 'big' });
       if ((this.fileQueues.get(msg.from)?.waiting ?? 0) >= MAX_QUEUED) return answer({ ok: false, error: 'busy' });
       const n = Math.ceil(Math.ceil(msg.bytes! / 3) * 4 / PART_CHARS);
       if (n > 0) {

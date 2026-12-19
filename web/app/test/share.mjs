@@ -749,7 +749,7 @@ try {
   await check('a player on a phone (N13): faces fill the screen, panels cover it with a ✕, the rail sits in the bottom bar', async () => {
     const phone = (page) => page.evaluate(() => document.querySelector('.table').classList.contains('phone'));
     const covers = (page) => page.evaluate(() => {
-      const r = document.querySelector('.middle > aside.chat')?.getBoundingClientRect();
+      const r = document.querySelector('.middle aside.chat')?.getBoundingClientRect();
       return !!r && r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight;
     });
     const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.bottombar').scrollWidth <= innerWidth);
@@ -772,7 +772,7 @@ try {
           await click(ann, `[data-act=${panel}-toggle]`);
           await until(panel + ' covers the table', () => covers(ann), 3000);
           await click(ann, '[data-act=panel-close]');
-          await until(panel + ' closed', async () => !(await has(ann, '.middle > aside.chat')), 3000);
+          await until(panel + ' closed', async () => !(await has(ann, '.middle aside.chat')), 3000);
         }
       }
       // A share on top of the faces when the phone is upright.

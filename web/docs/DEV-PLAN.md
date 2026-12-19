@@ -914,6 +914,24 @@ Claude's choices, open to change:
 - End session stays red and keeps its confirmation.
 - A button keeps a short word beside its icon only where the icon alone could be mistaken (principle: nothing to guess).
 
+#### Build order after the review, and the plan for files (2026-12-19 01:13)
+
+The GM: "let's swarm this shit" and "bult 1b1" (build one by one). So the remaining features are built one at a time, each reported and tried, helpers allowed. Order (Claude's): files at the table, big pictures in two sizes, one logic for all links, polish items; music and the board wait for his points.
+
+Files at the table, what is built (from the canvas rows F1 to F3 and his rules above):
+
+| Part | Built as | Whose call |
+|---|---|---|
+| Two sizes | The files open WIDE over the middle of the table (faces in a strip on top); "To the side" moves them into the right panel, "Open wide" back. Opened from the Files icon in the rail: wide first | Claude's (he did not answer wide or side) |
+| Yours or read only | "Yours, you can edit" notice and a YOURS badge; for the GM on a player's files a lock on each player's name, a READ ONLY badge and notice, a different background, and no editing buttons at all | His rule |
+| Kinds for players | .md notes, pictures, PDF; nothing else is offered | His rule |
+| PDF | Read inside the file view (the browser's own PDF viewer in a frame), never edited | His answer |
+| Writing a note | Wide: typed on the left, shown formatted on the right as you write. Side: one column with an Edit / Read switch | Claude's: true in-place formatting needs a large editor library and he distrusts extra packages; to ask before adding one |
+| Saving | A moment after typing stops, every few seconds while typing goes on, on closing the note or the panel, when the page is hidden; again by itself after a failure, text kept on the device | His "best practices", chosen by Claude |
+| Saving sign | One sign with a bar: Saving, Saved with the time, NOT SAVED in red with a countdown; a red bar above the text with "Try now" and "Copy my text"; a red mark on the file in the list; a red dot on the Files icon in the rail | His rule (failures louder) |
+| Adding a file | A row "Going to the GM's computer" with a progress bar, then "on the GM's computer"; a file the GM put there is tagged "From the GM, new" until opened | His answer |
+| Undo | Undo and redo arrows beside the saving sign, Ctrl+Z and Ctrl+Shift+Z | His answer |
+
 ### M5 · OBS link and room video quality → v1 done (rest of item 8)
 
 Recording link for OBS (choices: what it shows, names, sound; built as N2, no resolution or frame-rate options); Room video quality (Auto / Low / Balanced / High) set by the GM and sent to everyone. Then a **dress rehearsal**: the GM and at least two other people on real home connections for an hour.

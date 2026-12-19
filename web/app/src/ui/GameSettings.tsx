@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
-import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, MAX_FILES, maxBytes, type FileEntry } from '../state/files';
+import { allowed, cleanName, extsFor, freeName, GM_FILES, kindOf, limitFor, MAX_FILES, type FileEntry } from '../state/files';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
@@ -481,7 +481,8 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
       const clean = cleanName(file.name);
       const kind = allowed(clean, gm) ? kindOf(clean) : null;
       if (!kind) { said.push(`“${file.name}” is not a kind of file ${gm ? 'the app keeps' : 'a player keeps'}`); continue; }
-      if (file.size > maxBytes(kind)) { said.push(`“${file.name}” is too big (${kb(file.size)}, at most ${kb(maxBytes(kind))})`); continue; }
+      // A player's file travels to their page when they open it, so it is held to what can travel (MAX_SENT_BYTES).
+      if (file.size > limitFor(kind, gm)) { said.push(`“${file.name}” is too big (${kb(file.size)}, at most ${kb(limitFor(kind, gm))})`); continue; }
       if (taken.length >= MAX_FILES) { said.push(`the folder is full (${MAX_FILES} files)`); break; }
       const ext = extOf(clean);
       const name = freeName(clean.slice(0, clean.length - ext.length - 1), ext, taken);

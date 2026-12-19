@@ -37,6 +37,8 @@ export interface Prefs {
   musicId?: string;
   /** GM: the level sent to everyone, 0 to 1. Absent: 1. */
   musicLevel?: number;
+  /** 📁 Files over the middle of the table ("wide") or in the side panel. Absent: wide. Not on a phone. */
+  filesSize?: 'wide' | 'side';
 }
 
 const KEY = 'table.prefs.v1';

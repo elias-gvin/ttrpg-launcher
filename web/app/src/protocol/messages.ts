@@ -10,7 +10,7 @@ import { isQuality, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
-import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, maxBytes, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+import { FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
 
 // 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
 // chat messages with one in it, so it is told to reload instead.
@@ -279,7 +279,7 @@ export function parse(data: unknown): Parsed {
       if (op === 'write') {
         const bytes = d.bytes;
         // No more than the largest file that travels, and no more than its own kind may be (a note: 200 kB).
-        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > Math.min(MAX_PICTURE_BYTES, maxBytes(kindOf(out.name!)!))) return { ok: false, reason: 'malformed' };
+        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0 || bytes > sentMax(kindOf(out.name!)!)) return { ok: false, reason: 'malformed' };
         out.bytes = bytes;
         if (d.base !== undefined) {
           if (typeof d.base !== 'number' || !Number.isFinite(d.base) || d.base < 0) return { ok: false, reason: 'malformed' };

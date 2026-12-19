@@ -29,9 +29,17 @@ interface Props {
   board?: ReactNode;
   /** A player's page on a phone (N13): the faces fill the screen, a share sits on top of them. */
   phone?: boolean;
+  /**
+   * 📁 Files in the wide size (the GM, 2026-12-19): they take the middle, the faces go to a
+   * strip on top. Given as the place to hold them (Table moves one element in, as the board
+   * does here), so the open note keeps its state between the wide and the side size. A
+   * shared screen or the board stays mounted under them, hidden: the board keeps its undo
+   * and does not load again, and the shared tab's sound goes on.
+   */
+  files?: (el: HTMLDivElement | null) => void;
 }
 
-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone }: Props) {
+export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone, files }: Props) {
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
@@ -75,8 +83,19 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   const boardHere = !share && board ? createPortal(board, boardHome) : null;
 
   const shown = !!share || !!board;
+  const wide = !!files && !phone;
   const shareAspect = share ? aspect : board ? FILL : 16 / 9;
-  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect) : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
+  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect)
+    // The files take whatever room the strip of faces on top leaves.
+    : wide ? plan('top', true, tiles.length, size.w, size.h, FILL)
+    : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);
+  /**
+   * Where a shared screen or the board waits while the files are wide: laid out at the
+   * stage's size, still playing, out of sight and out of reach. Excalidraw sets some of its
+   * buttons visible and clickable itself, so hiding takes opacity and a place behind
+   * everything as well as "visibility".
+   */
+  const hidden: CSSProperties = { position: 'absolute', left: 0, top: 0, width: Math.max(1, size.w), height: Math.max(1, size.h), visibility: 'hidden', opacity: 0, pointerEvents: 'none', zIndex: -1, overflow: 'hidden' };
   /** The middle: the shared screen, or the place of the board. */
   const middle = (style?: CSSProperties, tile?: boolean) => share
     ? <ShareView stream={share} name={shareName} muted={shareMuted} speakerId={speakerId} onAspect={setAspect} style={style} tile={tile} />
@@ -92,8 +111,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
       r ? { left: r.x, top: r.y, width: r.w, height: r.h } : { display: 'none' };
     return (
       <main className="stage-area">
-        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
-          {shown && middle(rect(at.big))}
+        <section className={'stage-inner placed ' + p.mode + (moving ? ' moving' : '')} ref={box} data-layout={p.mode} data-speaker={p.speaker ? '1' : undefined} data-pair={p.pair} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
+          {shown && middle(wide ? hidden : rect(at.big))}
+          {wide && <div className="files-slot" style={rect(at.big)} ref={files} />}
           {tiles.map((t) => {
             const i = strip.indexOf(t);
             const isBig = t === bigTile;
@@ -106,7 +126,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     );
   }
 
-  const big = shown && p.share;
+  const big = (shown || wide) && p.share;
   const facesStyle = {
     width: p.faces.w,
     height: p.faces.h,
@@ -117,8 +137,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
 
   return (
     <main className="stage-area">
-      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined}>
-        {big && middle({ width: p.share!.w, height: p.share!.h })}
+      <section className={'stage-inner ' + p.mode + (phone ? ' phone' : '')} ref={box} data-layout={p.mode} data-cols={p.tile.cols} data-share={shown ? '1' : undefined} data-files-wide={wide ? '1' : undefined}>
+        {shown && big && middle(wide ? hidden : { width: p.share!.w, height: p.share!.h })}
+        {wide && big && <div className="files-slot" style={{ width: p.share!.w, height: p.share!.h }} ref={files} />}
         <div className="faces" style={facesStyle}>
           {shown && !big && middle(undefined, true)}
           {tiles}

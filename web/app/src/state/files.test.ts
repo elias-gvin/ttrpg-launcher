@@ -147,3 +147,27 @@ describe('more rules from review (N11)', () => {
     expect(r.ok && r.files!.length).toBe(MAX_LISTED);
   });
 });
+
+describe('PDFs (the GM, 2026-12-19: "Mostly: .md, images, .pdf")', () => {
+  it('players and the GM keep PDFs; a PDF that travels is held to the chat picture size', async () => {
+    const { allowed: ok, kindOf: k, limitFor, MAX_PDF_BYTES, MAX_SENT_BYTES, sentMax, typeOf, extsFor } = await import('./files');
+    expect(k('Rules.PDF')).toBe('pdf');
+    expect(typeOf('a.pdf')).toBe('application/pdf');
+    expect(ok('Rules.pdf', false)).toBe(true);
+    expect(ok('Rules.pdf', true)).toBe(true);
+    expect(extsFor(false)).toEqual(['md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf']);
+    expect(limitFor('pdf', true)).toBe(MAX_PDF_BYTES);
+    expect(limitFor('pdf', false)).toBe(MAX_SENT_BYTES);
+    expect(sentMax('note')).toBe(MAX_NOTE_BYTES);
+  });
+
+  it('a player\'s "PDF" must start as one; a big one is refused before it is read', async () => {
+    const host = new FilesHost(memoryDisk());
+    const pdf = new Blob(['%PDF-1.7\n...']);
+    expect(await host.serve('p_ann', false, { op: 'write', name: 'Rules.pdf' }, pdf)).toMatchObject({ ok: true });
+    expect(await host.serve('p_ann', false, { op: 'write', name: 'Fake.pdf' }, new Blob(['<html>']))).toEqual({ ok: false, error: 'kind' });
+    expect(await host.serve('p_ann', false, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toEqual({ ok: false, error: 'big' });
+    // The GM's own may be larger: it never travels.
+    expect(await host.serve('gm', true, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toMatchObject({ ok: true });
+  });
+});

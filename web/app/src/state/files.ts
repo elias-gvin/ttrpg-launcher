@@ -18,6 +18,20 @@ export const MAX_PICTURE_BYTES = MAX_IMAGE_BYTES;
  * folder itself), so their limits only keep the app from reading something huge into memory.
  */
 export const MAX_BOARD_BYTES = 50_000_000;
+/**
+ * A PDF (a rules summary, a handout). This is the most the GM's own page keeps; a PDF that
+ * travels between a player's page and the GM's is held to MAX_SENT_BYTES as well, see there.
+ */
+export const MAX_PDF_BYTES = 20_000_000;
+/**
+ * The most one file may be when it travels between a player's page and the GM's page: the
+ * same as a chat picture. The pieces go into the data channel as fast as the page makes
+ * them (a breath every 8 pieces), and the browser closes a channel whose send buffer
+ * overflows (about 16 MB in Chrome), which would cut the whole call's messages. 3.2 MB
+ * (4.3 MB as base64) stays well under that; a 20 MB PDF would not. Raising this needs a
+ * sender that waits for the buffer to drain first.
+ */
+export const MAX_SENT_BYTES = MAX_IMAGE_BYTES;
 export const MAX_MUSIC_BYTES = 500_000_000;
 /** Files one person may keep, so a page cannot fill the GM's disk. */
 export const MAX_FILES = 100;
@@ -28,17 +42,19 @@ export const MAX_NAME = 100;
 /** The folder of the GM's own files (players' folders are their player IDs, "p_..."). */
 export const GM_FILES = 'gm';
 
-export type FileKind = 'note' | 'picture' | 'board' | 'music';
+export type FileKind = 'note' | 'picture' | 'pdf' | 'board' | 'music';
 const EXTS: Record<FileKind, string[]> = {
   note: ['md'],
   // No SVG: it can carry scripts (as in the chat).
   picture: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+  // Read only, in the browser's own PDF viewer (the GM, 2026-12-19: "Mostly: .md, images, .pdf").
+  pdf: ['pdf'],
   board: ['excalidraw'],
   music: ['mp3', 'ogg', 'oga', 'opus', 'wav', 'flac', 'm4a', 'aac'],
 };
-/** What players keep: notes and pictures. The GM also keeps boards and music (item 77). */
-const PLAYER_KINDS: FileKind[] = ['note', 'picture'];
-const GM_KINDS: FileKind[] = ['note', 'picture', 'board', 'music'];
+/** What players keep: notes, pictures and PDFs, nothing else (the GM, 2026-12-19). The GM also keeps boards and music (item 77). */
+const PLAYER_KINDS: FileKind[] = ['note', 'picture', 'pdf'];
+const GM_KINDS: FileKind[] = ['note', 'picture', 'pdf', 'board', 'music'];
 
 /** The picture types the app shows, by extension. Never SVG. */
 const PICTURE_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
@@ -56,13 +72,20 @@ export function typeOf(name: string): string {
   const k = kindOf(name);
   if (k === 'picture') return PICTURE_TYPE[/\.([A-Za-z0-9]+)$/.exec(name)![1].toLowerCase()];
   if (k === 'note') return 'text/plain;charset=utf-8';
+  if (k === 'pdf') return 'application/pdf';
   return 'application/octet-stream';
 }
 
 /** The largest file of a kind. */
 export function maxBytes(kind: FileKind): number {
-  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
+  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'pdf' ? MAX_PDF_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
 }
+
+/** The largest file of a kind that travels between a player's page and the GM's (see MAX_SENT_BYTES). */
+export const sentMax = (kind: FileKind): number => Math.min(maxBytes(kind), MAX_SENT_BYTES);
+
+/** The largest file of a kind this person can keep in the app: the GM's own stay on the GM's disk, a player's travel. */
+export const limitFor = (kind: FileKind, gm: boolean): number => (gm ? maxBytes(kind) : sentMax(kind));
 
 /** The kinds a person keeps in the app. */
 export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KINDS);
@@ -148,7 +171,7 @@ export function errorText(e: FileError, name?: string): string {
   switch (e) {
     case 'name': return 'That name cannot be used for a file.';
     case 'kind': return 'This kind of file cannot be kept here.';
-    case 'big': return `${it} is too large (notes up to 200 kB, pictures up to 3.2 MB).`;
+    case 'big': return `${it} is too large (notes up to 200 kB, pictures and PDFs up to 3.2 MB).`;
     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
     case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
     case 'missing': return `${it} is not there any more.`;
@@ -201,6 +224,12 @@ export async function looksLikePicture(blob: Blob): Promise<boolean> {
     || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)); // WebP
 }
 
+/** Does this start as a PDF does ("%PDF-")? So a player cannot keep a web page named "rules.pdf". */
+export async function looksLikePdf(blob: Blob): Promise<boolean> {
+  const b = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+  return b.length === 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
+}
+
 /** Is this text a note can be: UTF-8, as a Markdown file is. */
 async function isText(blob: Blob): Promise<boolean> {
   try {
@@ -238,15 +267,16 @@ export class FilesHost {
           const got = await this.disk.read(person, req.name);
           if (!got) return fail('missing');
           // Music and boards are not sent anywhere; a note or picture over its limit (put there by hand) is not either.
-          if (!gm && got.entry.bytes > maxBytes(kindOf(req.name)!)) return fail('big', got.entry);
+          if (!gm && got.entry.bytes > sentMax(kindOf(req.name)!)) return fail('big', got.entry);
           return { ok: true, entry: got.entry, blob: got.blob };
         }
         case 'write': {
           if (!validName(req.name)) return fail('name');
           if (!allowed(req.name, gm)) return fail('kind');
           const kind = kindOf(req.name)!;
-          if (!blob || blob.size > maxBytes(kind)) return fail('big');
+          if (!blob || blob.size > limitFor(kind, gm)) return fail('big');
           if (kind === 'picture' && !(await looksLikePicture(blob))) return fail('picture');
+          if (kind === 'pdf' && !(await looksLikePdf(blob))) return fail('kind');
           if (kind === 'note' && !(await isText(blob))) return fail('kind');
           const list = await this.disk.list(person);
           const same = list.find((e) => sameName(e.name, req.name));
