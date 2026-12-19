@@ -215,7 +215,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
   const [muted, setMuted] = useState(() => loadPrefs().musicMuted === true);
   if (!session.musicOn) return null;
   const stream = session.musicStream;
-  // The GM playing a tab hears the tab itself; playing it here as well would double it.
+  // The local monitor plays the post-gain stream. Never feed it into the mix again.
   const fromTab = session.isGm && session.musicSource === 'tab';
   // The GM's page plays a device's sound only when asked (useGmMusic: feedback otherwise).
   const play = !session.isGm || !!p.music?.hear;
@@ -223,10 +223,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
   return (
     <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
       <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="wide-only"> Music</span></span>
-      {fromTab ? (
-        <span className="small dim" data-music-from-tab>from a tab · you hear the tab itself</span>
-      ) : (
-        <>
+      {fromTab && <span className="small dim" data-music-from-tab>{play ? "Tab · echo possible" : "Tab"}</span>}
           {play && (<>
           <input
             type="range"
@@ -257,12 +254,10 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
           </>)}
           {session.isGm && p.music && (
             <label className="small music-hear" title="Play what you send on this page too. Leave off when you already hear the source, or it loops back.">
-              <input type="checkbox" checked={p.music.hear} data-music-hear onChange={(e) => p.music!.setHear(e.target.checked)} /> Hear it here
+              <input type="checkbox" checked={p.music.hear} data-music-hear onChange={(e) => p.music!.setHear(e.target.checked)} /> {fromTab ? 'Monitor outgoing audio' : 'Hear it here'}
             </label>
           )}
           {stream && play && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
-        </>
-      )}
       {monitor && <span className="small warn" data-music-monitor-warning title={MONITOR_WARNING}>⚠ Players will hear themselves</span>}
       {session.isGm && p.music && (
         <>

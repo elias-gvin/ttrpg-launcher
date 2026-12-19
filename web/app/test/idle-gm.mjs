@@ -20,6 +20,7 @@ const server = await createServer({
             this.onTick();
             this.localTick = setInterval(() => this.onTick(), 1000);
           };
+          Room.prototype.shareMusic = async function (stream) { this.localMusic = stream; };
           const leave = Room.prototype.leave;
           Room.prototype.leave = async function () {
             clearInterval(this.localTick);
@@ -130,6 +131,15 @@ try {
   await wait('[data-chat-recovery]');
   await page.click('[data-chat-recovery] button');
   assert.equal(await page.$('[data-chat-recovery]'), null);
+  await act('music-menu');
+  await act('music-tab');
+  await wait('[data-music-from-tab]');
+  assert.equal(await page.$('audio[data-music-sound]'), null);
+  await page.click('[data-music-hear]');
+  await page.waitForFunction(() => document.querySelector('audio[data-music-sound]')?.srcObject === window.testRoom.localMusic);
+  await page.click('[data-music-hear]');
+  assert.equal(await page.$('audio[data-music-sound]'), null);
+  await act('music-stop-bar');
   await act('show-menu');
   await act('board-open');
   await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
