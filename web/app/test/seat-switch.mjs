@@ -1,8 +1,9 @@
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 // Opt-in live smoke test using VDO.Ninja signalling, generated media and a disposable game.
-// Run with node test/seat-switch.mjs http://127.0.0.1:5173/ against npm run preview.
-const site = process.argv[2] || 'http://127.0.0.1:5173/';
+// Pass a deployed URL to check a release, or serve the local production build.
+import { preview } from 'vite';
+let server;
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME || '/usr/bin/chromium',
   args: [
@@ -26,6 +27,8 @@ const add = async (page, selector, text) => {
 };
 
 try {
+  if (!process.argv[2]) server = await preview({ preview: { host: '127.0.0.1', port: 5463, strictPort: true } });
+  const site = process.argv[2] || server.resolvedUrls.local[0];
   const gm = await open(site + '#store=test&fake=1&auto=1');
   console.log('HTTP 200', await gm.$eval('script[type=module]', e => e.getAttribute('src')));
   await add(gm, '[data-section=new-game] input', 'Verification');
@@ -98,5 +101,6 @@ try {
   console.error(error.name, error.message.split('\n')[0].split('#')[0].slice(0, 120));
   process.exitCode = 1;
 } finally {
+  server?.httpServer.close();
   await browser.close();
 }

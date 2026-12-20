@@ -3,12 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "TTRPG.Ninja web table (see ../docs/PRD.md, V1-SCOPE.md, DEV-PLAN.md)",
+  "description": "TTRPG.Ninja browser table for online roleplaying games",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node test/idle-gm.mjs && node test/isolated.mjs && node test/media-profiles.mjs",
+    "test:live": "node test/seat-switch.mjs"
   },
   "dependencies": {
     "@dice-roller/rpg-dice-roller": "^5.5.4",

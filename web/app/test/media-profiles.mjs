@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import puppeteer from 'puppeteer-core';
 
-const server = await createServer({ server: { host:'127.0.0.1', port:5447, strictPort:true } });
+const server = await createServer({ server: { watch:null, hmr:false, host:'127.0.0.1', port:5447, strictPort:true } });
 let browser;
 try {
   await server.listen();

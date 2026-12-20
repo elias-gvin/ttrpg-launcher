@@ -15,6 +15,18 @@ The [GitHub repository](https://github.com/elias-gvin/ttrpg-ninja) connects dire
 2. Between games, advance `main` to the exact commit you checked on `test`. If development continued, use the tested commit ID. Check the stable URL after Pages reports success.
 3. If a build fails, check its log in Workers & Pages. The previous successful build stays live. Fix the issue in development and repeat the preview.
 
+### Checking a transport change
+
+After a successful preview build, run this separately from the Pages build in `web/app` with Chromium installed.
+
+```sh
+npm run test:live -- https://test.ttrpg-ninja.pages.dev/
+```
+
+The check uses real VDO.Ninja signalling with a disposable game, synthetic media and separate browser profiles. Verify guest approval, cancellation and confirmation of a seat move, retention of the old draft, and an attachment sent and deleted on the new device. Record the checked commit and any service interruption. Keeping this check separate lets local tests and builds run when signalling is unavailable. Run `npm run build && npm run test:live` for the same check on the local build.
+
+### Pages configuration
+
 Pages uses [branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) to limit automatic previews to `test`. The production branch is `main`. There is no separate release step through `production`.
 
 | Pages setting | Value |
