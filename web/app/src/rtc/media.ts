@@ -182,27 +182,59 @@ export async function captureScreen(fake = false): Promise<MediaStream> {
   return stream;
 }
 
-/** A short tone through the chosen speakers, so the person hears where sound will come from. */
-export async function playTestSound(speakerId?: string): Promise<void> {
+export type SoundTest = 'Left' | 'Right' | 'error' | undefined;
+
+/** Send a short tone to each output channel in turn, after the selected sink is ready. */
+export function playTestSound(speakerId: string | undefined, report: (state: SoundTest) => void): () => void {
   const ctx = new AudioContext();
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
   const out = ctx.createMediaStreamDestination();
-  osc.frequency.value = 660;
-  gain.gain.setValueAtTime(0, ctx.currentTime);
-  gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + 0.03);
-  gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.6);
-  osc.connect(gain).connect(out);
-  osc.start();
-  const el = new Audio() as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+  const stereo = ctx.createChannelMerger(2);
+  stereo.connect(out);
+  const el = new Audio();
   el.srcObject = out.stream;
-  if (speakerId && el.setSinkId) await el.setSinkId(speakerId).catch(() => undefined);
-  await el.play().catch(() => undefined);
-  setTimeout(() => {
-    osc.stop();
+  let closed = false;
+  function stop() {
+    if (closed) return;
+    closed = true;
+    el.pause();
     el.srcObject = null;
+    out.stream.getTracks().forEach(t => t.stop());
     void ctx.close();
-  }, 800);
+  }
+  async function start() {
+    await ctx.resume();
+    if (closed) return;
+    if (speakerId) await el.setSinkId(speakerId);
+    if (closed) return;
+    await el.play();
+    if (closed) return;
+
+    const now = ctx.currentTime;
+    report('Left');
+    for (const channel of [0, 1]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const at = now + channel * 0.85;
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(0.18, at + 0.03);
+      gain.gain.linearRampToValueAtTime(0, at + 0.65);
+      osc.connect(gain).connect(stereo, 0, channel);
+      osc.onended = () => {
+        if (closed) return;
+        if (channel === 0) report('Right');
+        else { stop(); report(undefined); }
+      };
+      osc.start(at);
+      osc.stop(at + 0.85);
+    }
+  }
+  void start().catch(() => {
+    if (closed) return;
+    stop();
+    report('error');
+  });
+  return stop;
 }
 
 export const canPickSpeakers = typeof HTMLMediaElement !== 'undefined'

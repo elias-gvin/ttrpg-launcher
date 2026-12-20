@@ -341,6 +341,7 @@ export function GmApp() {
         <div style={{ display: view === 'table' ? 'contents' : 'none' }}>
           {live.joined ? (
             <Table
+              visible={view === 'table'}
               link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake }}
               id={liveGame.gmId}
               joined={live.joined}

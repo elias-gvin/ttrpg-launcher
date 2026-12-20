@@ -1,5 +1,8 @@
 // Disposable GM workspace and real UI, with no external signalling or media devices.
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'vite';
 import puppeteer from 'puppeteer-core';
 
@@ -15,6 +18,7 @@ const server = await createServer({
           window.localRoom = true;
           Room.prototype.join = async function (stream) {
             window.testRoom = this;
+            window.joinedMic = stream.getAudioTracks()[0];
             window.joinedCamera = stream.getVideoTracks()[0];
             this.status = 'connected';
             this.onChange();
@@ -32,6 +36,7 @@ const server = await createServer({
     },
   }],
 });
+const tmp = await mkdtemp(join(tmpdir(), 'table-settings-'));
 let browser;
 try {
   await server.listen();
@@ -80,6 +85,61 @@ try {
     assert.equal(await target.evaluate(() => window.joinedCamera.readyState), 'live');
     assert.equal(await target.evaluate(() => window.joinedCamera.enabled), enabled);
   };
+  const checkProfile = async (target, action) => {
+    const button = '[data-act=' + action + ']';
+    const fixture = join(tmp, 'avatar.png');
+    await (await target.waitForSelector(button)).screenshot({ path: fixture });
+    const [chooser] = await Promise.all([target.waitForFileChooser(), target.click(button)]);
+    await chooser.accept([fixture]);
+    await target.waitForSelector(button + ' img');
+    await target.click('[data-act=profile-save]');
+    await target.waitForSelector('[data-profile-draft]', { hidden: true });
+    await target.click(button);
+    await target.keyboard.press('Escape');
+    assert.equal(await target.$('.avatar-picker .popover'), null);
+    await target.click(button);
+    await target.click('[data-act=' + action + '-remove]');
+    assert.equal(await target.$(button + ' img'), null);
+    await target.click('[data-act=profile-cancel]');
+    assert.ok(await target.$(button + ' img'));
+    await target.click(button);
+    await target.click('[data-act=' + action + '-remove]');
+    await target.click('[data-act=profile-save]');
+    await target.waitForSelector('[data-profile-draft]', { hidden: true });
+    assert.equal(await target.$(button + ' img'), null);
+  };
+  const checkMutedMic = async (target, container) => {
+    const check = container + ' [data-act=check-level]';
+    const meter = container + ' [data-set-level] > div';
+    const toggle = () => target.$eval('[data-kind=mic] .split-main', el => el.click());
+    const wasOn = await target.evaluate(() => window.joinedMic.enabled);
+    if (wasOn) await toggle();
+    await target.waitForSelector(check);
+    await target.evaluate(() => {
+      const mic = window.joinedMic;
+      mic.clone = () => window.privateMic = MediaStreamTrack.prototype.clone.call(mic);
+    });
+    await target.click(check);
+    await target.waitForFunction(sel => parseFloat(document.querySelector(sel).style.width) > 0, {}, meter);
+    assert.deepEqual(await target.evaluate(() => [window.joinedMic.enabled, window.privateMic.enabled]), [false, true]);
+    await target.click(check);
+    await target.waitForFunction(sel => window.privateMic.readyState === 'ended' &&
+      document.querySelector(sel).style.width === '0%', {}, meter);
+    assert.equal(await target.evaluate(() => window.joinedMic.enabled), false);
+    await target.click(check);
+    await target.waitForFunction(() => window.privateMic.readyState === 'live');
+    const sheet = target === page;
+    await target.click(sheet ? '[data-act=go-table]' : '[data-act=settings-toggle]');
+    await target.waitForFunction(() => window.privateMic.readyState === 'ended' && !window.joinedMic.enabled);
+    await target.click(sheet ? '[data-act=open-settings]' : '[data-act=settings-toggle]');
+    await (await target.waitForSelector(check, { visible: true })).click();
+    await target.waitForFunction(() => window.privateMic.readyState === 'live');
+    await toggle();
+    await target.waitForFunction(() => window.privateMic.readyState === 'ended' && window.joinedMic.enabled);
+    assert.equal(await target.$(check), null);
+    await target.evaluate(() => { delete window.joinedMic.clone; });
+    if (!wasOn) await toggle();
+  };
   await page.goto(base + '#store=test&fake=1');
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
@@ -108,6 +168,39 @@ try {
   assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
   assert.ok(await page.$('[data-rec-quality=best]'));
   assert.ok(await page.$('[data-set=cam] select[aria-label="Camera resolution"]'));
+  await checkProfile(page, 'gm-avatar');
+  // Measure both channels of the actual stream sent to the speakers.
+  await page.evaluate(() => {
+    const play = HTMLAudioElement.prototype.play;
+    HTMLAudioElement.prototype.play = function () {
+      delete HTMLAudioElement.prototype.play;
+      window.soundTrack = this.srcObject.getAudioTracks()[0];
+      const ctx = window.soundContext = new AudioContext();
+      const splitter = ctx.createChannelSplitter(2);
+      ctx.createMediaStreamSource(this.srcObject).connect(splitter);
+      window.peaks = [0, 1].map(channel => {
+        const meter = ctx.createAnalyser();
+        splitter.connect(meter, channel);
+        const samples = new Float32Array(meter.fftSize);
+        return () => {
+          meter.getFloatTimeDomainData(samples);
+          return Math.max(...samples);
+        };
+      });
+      return play.call(this);
+    };
+  });
+  await act('test-sound');
+  for (const [channel, name] of ['Left', 'Right'].entries()) {
+    await page.waitForFunction((channel, name) =>
+      document.querySelector('[data-act=test-sound]').innerText === name &&
+      window.peaks[channel]() > 0.02 && window.peaks[1 - channel]() < 0.001,
+      { timeout: 5000 }, channel, name);
+  }
+  await wait('[data-act=test-sound]:enabled');
+  assert.equal(await page.evaluate(() => window.soundTrack.readyState), 'ended');
+  await page.evaluate(() => window.soundContext.close());
+  console.log('The speaker test plays only the named channel, left then right.');
   // Before joining, only request video. Close also releases a late permission grant.
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async constraints => {
@@ -143,7 +236,22 @@ try {
   await act('preview-camera');
   await wait('.camera-preview [role=alert]');
   await page.click('.camera-preview button');
-  await page.evaluate(() => { delete navigator.mediaDevices.getUserMedia; });
+  await act('check-level');
+  await wait('[data-set=mic] [role=alert]');
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { window.grantMic = resolve; });
+  });
+  await act('check-level');
+  await page.waitForFunction(() => window.grantMic);
+  await act('check-level');
+  await page.evaluate(() => {
+    const out = new AudioContext().createMediaStreamDestination();
+    window.lateMic = out.stream.getAudioTracks()[0];
+    window.grantMic(out.stream);
+    void out.context.close();
+    delete navigator.mediaDevices.getUserMedia;
+  });
+  await page.waitForFunction(() => window.lateMic.readyState === 'ended');
   assert.ok(await page.$('[data-card=devices] details.media-options:not([open])'));
   assert.ok(await page.$('input[name=audio-quality][value=auto]:checked'));
   await page.click('input[name=audio-quality][value=voice]');
@@ -254,6 +362,7 @@ try {
   assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
   assert.ok(await page.$(gmSync + ' [data-act=sync-mine]:not(:checked)'));
   await previewLiveCamera(page, '[data-card=devices]');
+  await checkMutedMic(page, '[data-card=devices]');
   await page.click('input[name=audio-quality][value=high]');
   await page.waitForFunction(() => window.testRoom.audioQuality === 'high');
   await page.click('input[name=audio-quality][value=auto]');
@@ -502,6 +611,9 @@ try {
   assert.ok(await desktop.$('[data-settings] [data-set=cam] select[aria-label="Camera resolution"]'));
   assert.equal(await desktop.evaluate(() => window.joinedCamera.enabled), false);
   await previewLiveCamera(desktop, '[data-settings]');
+  await checkMutedMic(desktop, '[data-settings]');
+  await checkProfile(desktop, 'set-avatar');
+  console.log('Both roles can edit a photo and check a muted microphone privately.');
   assert.ok(await desktop.$('[data-settings] [data-act=sync-mine]:checked'));
   assert.ok(await desktop.$('[data-settings] [data-act=sync-host]:not(:checked)'));
   console.log('The GM and player can preview locally without changing the camera sent to the table.');
@@ -686,4 +798,5 @@ try {
 } finally {
   await browser?.close();
   await server.close();
+  await rm(tmp, { recursive: true, force: true });
 }

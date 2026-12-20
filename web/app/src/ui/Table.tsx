@@ -34,6 +34,8 @@ interface Props {
   gm?: GmSide;
   /** The GM's page puts its Table / Game settings switch here. */
   topSlot?: ReactNode;
+  /** The GM can keep the call running behind the game settings sheet. */
+  visible?: boolean;
   onFileSettings?: () => void;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;
@@ -79,7 +81,7 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
@@ -510,7 +512,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
       {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings', true))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
-      {panel === 'settings' && (
+      {visible && panel === 'settings' && (
         <Settings
           media={<MediaSettings session={session} watch={watch} />}
           files={session.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}

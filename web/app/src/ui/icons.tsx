@@ -32,6 +32,13 @@ export const MicOffIcon = ({ size }: P) => (
   </Svg>
 );
 
+export const PhotoIcon = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+    <circle cx="12" cy="13" r="4" />
+  </Svg>
+);
+
 export const CameraIcon = ({ size }: P) => (
   <Svg size={size}>
     <rect x="2.5" y="6" width="13" height="12" rx="2" />

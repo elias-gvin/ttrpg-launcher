@@ -15,9 +15,9 @@ export function Avatar({ name, image, size }: { name: string; image?: string; si
   const initial = [...name.trim()][0]?.toUpperCase() ?? '?';
   if (image) return <img className="avatar picture" src={image} alt="" data-pic={size} />;
   return (
-    <div className="avatar" style={{ background: `hsl(${hueOf(name)} 25% 32%)` }} aria-hidden>
+    <span className="avatar" style={{ background: `hsl(${hueOf(name)} 25% 32%)` }} aria-hidden>
       {initial}
-    </div>
+    </span>
   );
 }
 

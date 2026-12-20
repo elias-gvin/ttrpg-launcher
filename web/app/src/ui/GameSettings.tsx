@@ -9,13 +9,13 @@ import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
 import { SyncOptions } from './FileSharing';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { audioOnlySource, buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
-import { listDevices, openTrack, type Devices } from '../rtc/media';
+import { listDevices, type Devices } from '../rtc/media';
 import { AUDIO_KBPS, audioQuality, BIG_TILE_PX, bigTileFull, QUALITIES, RECORDING_QUALITIES, type RecordingQuality, type AudioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import type { Session } from '../state/session';
 import { folderAccessSupported, type Store } from '../state/store';
@@ -206,7 +206,7 @@ export function GameSettings(p: Props) {
               </Card>
 
               <Card id="devices" sub="This device">
-                <DevicesCard live={liveHere} />
+                <DevicesCard key={game.id} live={liveHere} />
                 <MediaSettings session={liveHere ? p.session : null} />
               </Card>
 
@@ -1028,65 +1028,37 @@ function DevicesCard(p: { live: boolean }) {
   const live = p.live ? getLive() : null;
   const [prefs, setPrefs] = useState(loadPrefs);
   const [devices, setDevices] = useState<Devices>(NO_DEVICES);
-  const [track, setTrack] = useState<MediaStreamTrack>();
-  const [problem, setProblem] = useState<string>();
-  const trackRef = useRef<MediaStreamTrack | undefined>(undefined);
   const change = (c: Parameters<typeof savePrefs>[0]) => setPrefs(savePrefs(c));
-
-  useEffect(() => {
-    let gone = false;
-    const read = () => void listDevices().then((d) => { if (!gone) setDevices(d); }).catch(() => undefined);
-    read();
-    navigator.mediaDevices?.addEventListener?.('devicechange', read);
-    return () => { gone = true; navigator.mediaDevices?.removeEventListener?.('devicechange', read); };
+  const refresh = useCallback(() => {
+    void listDevices().then(setDevices).catch(() => undefined);
   }, []);
-
-  const stop = () => {
-    trackRef.current?.stop();
-    trackRef.current = undefined;
-    setTrack(undefined);
-  };
-  // The microphone must not stay open after the page is left, or when the table takes over.
-  useEffect(() => stop, []);
-  useEffect(() => { if (live) stop(); }, [!!live]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const open = async (micId: string | undefined, cleanup: boolean) => {
-    stop();
-    setProblem(undefined);
-    try {
-      const t = await openTrack('audio', micId, cleanup);
-      trackRef.current = t;
-      setTrack(t);
-      // Names of devices are given only after the microphone was allowed once.
-      setDevices(await listDevices());
-    } catch (e) {
-      setProblem(`Could not open the microphone: ${(e as Error)?.message || String(e)}`);
-    }
-  };
+  useEffect(() => {
+    if (live) return;
+    refresh();
+    navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
+  }, [!!live, refresh]);
 
   if (live) return <div className="gs-rows"><DeviceSettings {...live} /></div>;
   const cleanup = prefs.cleanup !== false;
   return (
     <div className="gs-rows">
       <DeviceSettings
+        key="preflight"
         devices={devices}
-        micId={prefs.micId && devices.mics.some((d) => d.deviceId === prefs.micId) ? prefs.micId : devices.mics[0]?.deviceId}
+        micId={devices.mics.find(d => d.deviceId === prefs.micId)?.deviceId}
         camId={prefs.camId && devices.cameras.some((d) => d.deviceId === prefs.camId) ? prefs.camId : devices.cameras[0]?.deviceId}
         hasMic={devices.mics.length > 0}
         hasCam={devices.cameras.length > 0}
-        onDevice={(kind, deviceId) => {
-          change(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
-          if (kind === 'mic' && trackRef.current) void open(deviceId, cleanup);
-        }}
-        micTrack={track}
-        micOn
+        onDevice={(kind, deviceId) => change(kind === 'mic' ? { micId: deviceId } : { camId: deviceId })}
+        micOn={false}
+        onMicOpened={refresh}
         cleanup={cleanup}
-        onCleanup={(on) => { change({ cleanup: on }); if (trackRef.current) void open(prefs.micId, on); }}
+        onCleanup={(on) => change({ cleanup: on })}
         gate={prefs.gate}
         onGate={(level) => change({ gate: level })}
         speakerId={prefs.speakerId}
         onSpeaker={(deviceId) => change({ speakerId: deviceId })}
-        check={{ on: !!track, toggle: () => (track ? stop() : void open(prefs.micId, cleanup)), problem }}
         soundNote="Used the next time you join the table."
       />
     </div>

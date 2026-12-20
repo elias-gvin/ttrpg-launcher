@@ -9,7 +9,7 @@ import type { LayoutPref } from './layout';
 import type { DeviceProps } from './Pickers';
 import type { FontId, ThemePref } from './theme';
 
-export interface LiveDevices extends Omit<DeviceProps, 'check' | 'camNote' | 'soundNote'> {
+export interface LiveDevices extends Omit<DeviceProps, 'onMicOpened' | 'soundNote'> {
   layout: LayoutPref;
   onLayout: (l: LayoutPref) => void;
   theme: ThemePref;

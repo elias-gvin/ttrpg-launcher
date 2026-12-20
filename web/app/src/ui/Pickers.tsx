@@ -3,8 +3,8 @@
 // behave the same (GM, 2026-12-18: "GM picture, name, camera and so on must look the same
 // as the players' settings", and the layout drawings and theme cards go to both).
 
-import { useEffect, useId, useState, type CSSProperties } from 'react';
-import { canPickSpeakers, playTestSound, watchLevel, type Devices } from '../rtc/media';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { canPickSpeakers, explainMediaError, openTrack, playTestSound, watchLevel, type Devices, type SoundTest } from '../rtc/media';
 import { CameraPreview } from './CameraPreview';
 import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
 import { GRID_SHARE_SPAN, LAYOUTS, type LayoutPref } from './layout';
@@ -208,47 +208,90 @@ export interface DeviceProps {
   onGate: (level: number | undefined) => void;
   speakerId?: string;
   onSpeaker: (deviceId: string) => void;
-  /**
-   * Where no call is running (Game settings before Start session): the microphone is
-   * opened only while the level is being checked, with this button.
-   */
-  check?: { on: boolean; toggle: () => void; problem?: string };
+  /** Refresh device names after the first permission grant before joining. */
+  onMicOpened?: () => void;
   /** Under the test sound button. */
   soundNote?: string;
 }
 
 const DEFAULT_GATE = 0.12;
 
+/** Only the local meter ever receives the test track. The call owns micTrack. */
+function useMicLevel({ micOn, micTrack, micId, cleanup, onMicOpened }: DeviceProps) {
+  const [checking, setChecking] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    setLevel(0);
+    if (micOn) {
+      setChecking(false);
+      setProblem('');
+      if (micTrack) return watchLevel(new MediaStream([micTrack]), setLevel);
+      return;
+    }
+    if (!checking) return;
+
+    let closed = false;
+    let local: MediaStreamTrack | undefined;
+    let stopMeter: (() => void) | undefined;
+    const ended = () => {
+      setProblem('The microphone stopped. Try again.');
+      setChecking(false);
+    };
+    async function start() {
+      setProblem('');
+      try {
+        if (micTrack?.readyState === 'live') {
+          local = micTrack.clone();
+          local.enabled = true;
+        } else {
+          local = await openTrack('audio', micId, cleanup);
+          if (closed) return local.stop();
+          onMicOpened?.();
+        }
+        local.addEventListener('ended', ended);
+        stopMeter = watchLevel(new MediaStream([local]), setLevel);
+      } catch (error) {
+        if (closed) return;
+        setProblem(explainMediaError(error, 'microphone'));
+        setChecking(false);
+      }
+    }
+    void start();
+    return () => {
+      closed = true;
+      stopMeter?.();
+      local?.removeEventListener('ended', ended);
+      local?.stop();
+    };
+  }, [micOn, micTrack, micId, cleanup, checking, onMicOpened]);
+  return { checking, level, problem, toggle: () => setChecking(!checking) };
+}
+
 /** Microphone, camera and sound: three blocks, the same wherever they are shown. */
 export function DeviceSettings(p: DeviceProps) {
+  const microphoneId = useId();
   const cameraId = useId();
   const [preview, setPreview] = useState<{ track?: MediaStreamTrack; deviceId?: string }>();
-  const [level, setLevel] = useState(0);
-  useEffect(() => {
-    if (!p.micTrack) return setLevel(0);
-    return watchLevel(new MediaStream([p.micTrack]), setLevel);
-  }, [p.micTrack]);
-  const shown = p.micOn && p.micTrack ? level : 0;
+  const { checking, level: shown, problem, toggle } = useMicLevel(p);
   const manual = p.gate !== undefined;
   const speakers = p.devices.speakers;
   return (
     <>
       <section className="set" data-set="mic">
-        <div className="set-title">Microphone</div>
-        <label className="set-row">
-          <span className="set-label grow">Device</span>
-          <select data-set-mic value={p.micId ?? ''} disabled={p.devices.mics.length === 0} onChange={(e) => p.onDevice('mic', e.target.value)}>
+        <div className="set-title">Microphone{checking && <span role="status"> · Local test</span>}</div>
+        <div className="set-row device-row">
+          <label htmlFor={microphoneId} className="set-label grow">Device</label>
+          <select id={microphoneId} data-set-mic value={p.micId ?? ''} disabled={p.devices.mics.length === 0} onChange={(e) => p.onDevice('mic', e.target.value)}>
             {p.devices.mics.length === 0 && <option value="">{p.hasMic ? 'Default microphone' : 'No microphone'}</option>}
             {p.devices.mics.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
           </select>
-        </label>
+          {!p.micOn && <button type="button" className="set-step" data-act="check-level" onClick={toggle}
+            title={checking ? 'Stop microphone test' : 'Check your level without sending sound to the table'}>{checking ? 'Stop' : 'Check mic'}</button>}
+        </div>
         {/* One row, one bar (GM, 2026-12-17: "why two sliders?"): the level, and on the same scale the handle of the threshold. */}
         <div className="set-row">
-          <span className="set-label grow">
-            Sensitivity
-            {p.check?.on && <span className="faint"> · speak now</span>}
-            {!p.check && !p.micOn && p.hasMic && <span className="faint"> · mic off</span>}
-          </span>
+          <span className="set-label grow">Sensitivity</span>
           <div className={'gate-bar' + (manual ? ' manual' : '')}>
             <div className={'meter big' + (manual && shown < p.gate! ? ' closed' : '')} data-set-level>
               <div style={{ width: `${Math.round(shown * 100)}%` }} />
@@ -271,9 +314,8 @@ export function DeviceSettings(p: DeviceProps) {
             <option value="auto">Auto</option>
             <option value="hand">Manual</option>
           </select>
-          {p.check && <button type="button" className="set-step" data-act="check-level" onClick={p.check.toggle}>{p.check.on ? 'Stop' : 'Check mic'}</button>}
         </div>
-        {p.check?.problem && <div className="small warn-text">{p.check.problem}</div>}
+        {problem && <div role="alert" className="small warn-text">{problem}</div>}
         {manual && <div className="faint small">Drag the mark just below your speaking level. Quieter sounds stay muted.</div>}
         <label className="set-row">
           <span className="set-label grow">Noise suppression and echo cancellation</span>
@@ -283,7 +325,7 @@ export function DeviceSettings(p: DeviceProps) {
 
       <section className="set" data-set="cam">
         <div className="set-title">Camera</div>
-        <div className="set-row">
+        <div className="set-row device-row">
           <label htmlFor={cameraId} className="set-label grow">Device</label>
           <select id={cameraId} data-set-cam value={p.camId ?? ''} disabled={p.devices.cameras.length === 0} onChange={(e) => p.onDevice('cam', e.target.value)}>
             {p.devices.cameras.length === 0 && <option value="">{p.hasCam ? 'Default camera' : 'No camera'}</option>}
@@ -303,22 +345,35 @@ export function DeviceSettings(p: DeviceProps) {
 
 /** Where the sound plays; on its own because spectators get this block only. */
 export function SoundSettings(p: { speakers: MediaDeviceInfo[]; speakerId?: string; onSpeaker: (deviceId: string) => void; note?: string }) {
+  const outputId = useId();
+  const selectable = canPickSpeakers && p.speakers.length > 0;
+  const sink = selectable ? p.speakers.find(d => d.deviceId === p.speakerId)?.deviceId ?? p.speakers[0].deviceId : undefined;
+  const stop = useRef<() => void>(undefined);
+  const [test, setTest] = useState<SoundTest | 'Starting'>();
+  useEffect(() => {
+    setTest(undefined);
+    return () => stop.current?.();
+  }, [sink]);
+  const playing = !!test && test !== 'error';
   return (
     <section className="set" data-set="sound">
       <div className="set-title">Sound</div>
-      <label className="set-row">
-        <span className="set-label grow">Speakers</span>
-        {canPickSpeakers && p.speakers.length > 0 ? (
-          <select data-set-speaker value={p.speakerId ?? p.speakers[0]?.deviceId ?? ''} onChange={(e) => p.onSpeaker(e.target.value)}>
+      <div className="set-row device-row">
+        {selectable ? <>
+          <label htmlFor={outputId} className="set-label grow">Speakers</label>
+          <select id={outputId} data-set-speaker value={sink} onChange={(e) => p.onSpeaker(e.target.value)}>
             {p.speakers.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Speakers ${i + 1}`}</option>)}
           </select>
-        ) : (
-          <span className="faint small">System default{!canPickSpeakers && ' · device selection unavailable'}</span>
+        </> : (
+          <span className="set-label grow">Speakers · System default</span>
         )}
-      </label>
-      <div className="set-row">
-        <button type="button" className="set-step" data-act="test-sound" onClick={() => void playTestSound(p.speakerId)}>Test sound</button>
+        <button type="button" className="set-step" data-act="test-sound" disabled={playing}
+          aria-live="polite" title="Play a tone on the left, then the right" onClick={() => {
+            setTest('Starting');
+            stop.current = playTestSound(sink, setTest);
+          }}>{playing ? test : 'Test sound'}</button>
       </div>
+      {test === 'error' && <div role="alert" className="small warn-text">Could not play audio on these speakers.</div>}
       <div className="faint small">{p.note ?? "Each person's volume is in the ⋮ menu on their tile."}</div>
     </section>
   );

@@ -3,16 +3,15 @@
 // game" (name, picture) and "this device" (microphone, camera, sound, layout, theme).
 // The GM's two other groups, the game and the workspace, are on the Game settings page.
 
-import type { Devices } from '../rtc/media';
 import { BASES } from './colors';
 import { ReportProblem } from './Report';
 import type { LayoutPref } from './layout';
 import { usePanelWidth } from './Panel';
-import { AccentPicker, accentOfTheme, BackgroundPicker, DeviceSettings, FontPicker, LayoutPicker, ResetLook, ScaleRow, SoundSettings, ThemePicker } from './Pickers';
+import { AccentPicker, accentOfTheme, BackgroundPicker, DeviceSettings, type DeviceProps, FontPicker, LayoutPicker, ResetLook, ScaleRow, SoundSettings, ThemePicker } from './Pickers';
 import { baseFor, type FontId, type ThemePref } from './theme';
 import { ProfileBlock } from './Profile';
 
-export interface SettingsProps {
+export interface SettingsProps extends DeviceProps {
   files?: React.ReactNode;
   media?: React.ReactNode;
   /** Spectators send nothing: they get sound, layout and theme only. */
@@ -23,23 +22,6 @@ export interface SettingsProps {
   onProfile: (name: string, avatar: string | undefined) => void;
   /** Whose draft of name and picture this is (state/profileDraft.ts); the GM's is shared with Game settings. */
   profileKey: string;
-  devices: Devices;
-  micId?: string;
-  camId?: string;
-  hasMic: boolean;
-  hasCam: boolean;
-  onDevice: (kind: 'mic' | 'cam', deviceId: string) => void;
-  /** The microphone as it comes from the device, for the level bar. */
-  micTrack?: MediaStreamTrack;
-  camTrack?: MediaStreamTrack;
-  micOn: boolean;
-  cleanup: boolean;
-  onCleanup: (on: boolean) => void;
-  /** Sensitivity set by hand, 0 to 1 on the level bar; undefined: auto. */
-  gate?: number;
-  onGate: (level: number | undefined) => void;
-  speakerId?: string;
-  onSpeaker: (deviceId: string) => void;
   layout: LayoutPref;
   onLayout: (l: LayoutPref) => void;
   theme: ThemePref;
@@ -98,23 +80,7 @@ export function Settings(p: SettingsProps) {
         {p.watch ? (
           <SoundSettings speakers={p.devices.speakers} speakerId={p.speakerId} onSpeaker={p.onSpeaker} />
         ) : (
-          <DeviceSettings
-            devices={p.devices}
-            micId={p.micId}
-            camId={p.camId}
-            hasMic={p.hasMic}
-            hasCam={p.hasCam}
-            onDevice={p.onDevice}
-            micTrack={p.micTrack}
-            camTrack={p.camTrack}
-            micOn={p.micOn}
-            cleanup={p.cleanup}
-            onCleanup={p.onCleanup}
-            gate={p.gate}
-            onGate={p.onGate}
-            speakerId={p.speakerId}
-            onSpeaker={p.onSpeaker}
-          />
+          <DeviceSettings {...p} />
         )}
 
         {p.media}

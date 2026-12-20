@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { JoinLink } from '../protocol/link';
 import { canPickSpeakers, capture, fakeCapture, listDevices, watchLevel, type Devices } from '../rtc/media';
 import { loadPrefs, savePrefs } from '../state/prefs';
-import { pickAvatar } from './avatar';
+import { AvatarPicker } from './Profile';
 import { usePhoneLayout } from './phone';
 import { Avatar } from './Tile';
 
@@ -50,8 +50,8 @@ export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
   };
   const [ownAvatar, setOwnAvatar] = useState(shared ? tab.avatar : prefs.avatar);
   const avatar = fixedAvatar !== undefined ? fixedAvatar ?? undefined : ownAvatar;
-  const chooseAvatar = async (remove = false) => {
-    const next = remove ? undefined : (await pickAvatar()) ?? ownAvatar;
+  const chooseAvatar = (image: string | null) => {
+    const next = image ?? undefined;
     setOwnAvatar(next);
     if (shared) saveTab({ avatar: next });
     else savePrefs({ avatar: next });
@@ -164,21 +164,18 @@ export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
               Mic level
               <div className="meter"><div style={{ width: `${Math.round((micOn ? level : 0) * 100)}%` }} /></div>
             </div>
-            {fixedAvatar === undefined && (
-              <div className="avatar-row dim small">
-                <Avatar name={name} image={avatar} />
-                <span className="grow">Avatar</span>
-                <button type="button" className="quiet" data-act="avatar" onClick={() => void chooseAvatar()}>{avatar ? 'Change…' : 'Choose…'}</button>
-                {avatar && <button type="button" className="quiet dimmed" onClick={() => void chooseAvatar(true)}>Remove</button>}
-              </div>
-            )}
           </div>}
           <div className="join-fields">
-            <label>{watch ? 'Name (optional)' : 'Name'}
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder={watch ? 'Leave blank for a generated name' : 'How others see you'} />
-              {link.guest && !watch && <span className="faint small">Shown as “{name.trim() || 'Guest'} (Guest)”.</span>}
-              {watch && <span className="faint small">Your name is visible to everyone. Your mic and camera stay off.</span>}
-            </label>
+            <div className="set-you">
+              {!watch && fixedAvatar === undefined && (
+                <AvatarPicker name={name} image={avatar} action="avatar" onChange={chooseAvatar} />
+              )}
+              <label className="set-col">{watch ? 'Name (optional)' : 'Name'}
+                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder={watch ? 'Leave blank for a generated name' : 'How others see you'} />
+                {link.guest && !watch && <span className="faint small">Shown as “{name.trim() || 'Guest'} (Guest)”.</span>}
+                {watch && <span className="faint small">Your name is visible to everyone. Your mic and camera stay off.</span>}
+              </label>
+            </div>
             {needsPassword && (
               <label>Room password
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
