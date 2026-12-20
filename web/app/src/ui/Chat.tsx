@@ -334,7 +334,9 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           ? <div key={it.id} className="chat-boundary small dim" data-session-boundary={it.boundary}>
               {it.boundary === 'start' ? 'Session started' : 'Session ended'} · {new Date(it.at).toLocaleTimeString()}
             </div>
-          : <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm && it.roll?.blind && session.chat.some(row => row.id === it.id) ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
+          : <Item key={it.id} it={it} me={me} gmId={gmId}
+              onDelete={session.canDelete(it) ? () => session.deleteMessage(it) : undefined}
+              onReveal={isGm && it.roll?.blind && session.chat.some(row => row.id === it.id) ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
       </div>
       {commenting ? (
         <form className="chat-foot" onSubmit={e => {
@@ -463,7 +465,18 @@ function Lightbox({ it, media, onRetry, onClose, onKeep }: { it: ChatItem; media
   );
 }
 
-function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; me: string; gmId?: string; onReveal?: () => void; onView?: () => void; media?: MediaState; onGet?: () => void }) {
+function DeleteAction({ remove }: {remove: () => boolean}) {
+  const [confirm, setConfirm] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!confirm) return <button type="button" className="quiet delete-action" aria-label="Delete my message" onClick={()=>setConfirm(true)}>Delete</button>;
+  return <div className="delete-confirm">
+    <span>{failed ? 'Could not reach the GM. Try again.' : 'Delete from chat? Saved logs and downloads will remain.'}</span>
+    <button type="button" className="quiet" onClick={()=>setConfirm(false)}>Cancel</button>
+    <button type="button" className="quiet danger" onClick={()=>{ if (remove()) setConfirm(false); else setFailed(true); }}>Delete</button>
+  </div>;
+}
+
+function Item({ it, me, gmId, onDelete, onReveal, onView, media, onGet }: { it: ChatItem; onDelete?: () => boolean; me: string; gmId?: string; onReveal?: () => void; onView?: () => void; media?: MediaState; onGet?: () => void }) {
   if (it.error) return <div className="chat-item error" data-chat-item="error">{it.text}</div>;
   const mine = it.from === me;
   const who = mine ? 'You' : it.name;
@@ -480,9 +493,14 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
   ) : null;
   const head = (
     <div className="chat-meta">
-      <b>{who}</b>{lock}<span className="grow" /><span className="faint">{time(it.at)}</span>
+      <b>{who}</b>{lock}<span className="grow" />
+      {onDelete && <DeleteAction remove={onDelete} />}
+      <span className="faint">{time(it.at)}</span>
     </div>
   );
+  if (it.deleted) return <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="deleted">
+    {head}<em className="small dim">Message deleted</em>
+  </div>;
   if (it.image) {
     return (
       <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="image" data-from={it.name}>

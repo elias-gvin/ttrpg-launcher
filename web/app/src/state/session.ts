@@ -11,7 +11,7 @@ import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { ChatDelivery } from './chatDelivery';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
-import type { ChatAckMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
+import type { ChatAckMsg, DeleteMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
 import { Capture } from './capture';
 import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
@@ -404,7 +404,7 @@ export class Session {
     const { from, name, at } = item;
     this.room.send(make<SpectatorMsg>(this.opts.id, {
       t: 'spectators', period: this.startedAt, text: item.text!, includeGm: item.spectators === 'gm',
-      logged: this.logsSpectators, post: { id: item.id, from, name, at },
+      logged: this.logsSpectators, post: { id: item.id, from, name, at, deleted:item.deleted },
     }), uuid);
   }
 
@@ -418,8 +418,8 @@ export class Session {
     }
     if (!this.opts.watch || msg.from !== this.gmId || this.rosterUuid !== uuid || !msg.post || this.roster.get(this.opts.id)?.rec) return;
     const { id, from, name, at } = msg.post;
-    if (this.commentary.some(e => e.id === id)) return;
-    this.commentary.push({ id, from, name, at, text: msg.text, spectators: msg.includeGm ? 'gm' : 'only' });
+    this.commentary = upsert(this.commentary, [{id, from, name, at, text:msg.text,
+      deleted:msg.post.deleted === true ? true : undefined, spectators:msg.includeGm ? 'gm' : 'only'}]);
     this.emit();
   }
 
@@ -1305,7 +1305,13 @@ export class Session {
       if (item.to && item.to !== this.opts.id && item.from !== this.opts.id) continue;
       if (item.roll?.blind && !item.roll.revealed && item.roll.total !== undefined) continue;
       const previous = this.chat.find(it => it.id === item.id);
-      if (previous && !(previous.roll?.blind && !previous.roll.revealed && item.roll?.revealed)) continue;
+      if (item.deleted) {
+        // Only a direct copy from the original author can retract an existing row.
+        if (msg.from !== item.from || previous?.deleted || previous?.roll || previous?.error
+            || (previous && (previous.to !== item.to || previous.from !== item.from))) continue;
+        this.clearAttachment(item.id);
+      }
+      if (!item.deleted && previous && !(previous.roll?.blind && !previous.roll.revealed && item.roll?.revealed)) continue;
       ids.add(item.id);
       if (this.isGm) {
         this.log({ type: 'chat', item, recovered: true });
@@ -1340,7 +1346,7 @@ export class Session {
 
   private rememberOffers(items: ChatItem[], uuid: string): void {
     for (const item of items) {
-      if (!attached(item)) continue;
+      if (!attached(item) || this.chat.some(row => row.id === item.id && row.deleted)) continue;
       const offer = this.offered.get(item.id) ?? { item, viewers: new Set<string>() };
       offer.viewers.add(uuid);
       this.offered.set(item.id, offer);
@@ -1517,7 +1523,7 @@ export class Session {
 
   private haveMedia(itemId: string, blob: Blob): void {
     const item = this.visibleAttachment(itemId);
-    if (!item) return;
+    if (!item || item.deleted) return;
     this.forget(itemId);
     if (item.image) {
       this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
@@ -1591,9 +1597,58 @@ export class Session {
     const b64 = await blobToBase64(blob);
     const n = Math.ceil(b64.length / PART_CHARS);
     for (let i = 0; i < n; i++) {
+      if (this.visibleAttachment(item.id)?.deleted) return gone();
       this.room.send(make<PartMsg>(this.opts.id, { t: 'part', id: item.id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
       if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
     }
+  }
+
+  canDelete(item: ChatItem): boolean {
+    return (this.canAskGm || (this.canSay && !item.spectators)) && item.from === this.opts.id && !item.deleted && !item.error && !item.roll &&
+      (item.spectators ? this.commentary : this.chat).includes(item);
+  }
+
+  deleteMessage(item: ChatItem): boolean {
+    if (!this.canDelete(item)) return false;
+    if (this.isGm || !this.canAskGm) return this.erase(item.id, this.opts.id);
+    return !!this.rosterUuid && this.room.trySend(make<DeleteMsg>(this.opts.id, {
+      t:'deleteChat', period:this.clock.period, id:item.id,
+    }), this.rosterUuid);
+  }
+
+  // The GM obtains author, audience and timestamp from the original message.
+  // The requester never supplies replacement content or a list of recipients.
+  private erase(id: string, author: string): boolean {
+    const item = this.chat.find(it=>it.id === id) ?? this.commentary.find(it=>it.id === id);
+    if (!item || item.from !== author || item.deleted || item.roll || item.error) return false;
+    const next: ChatItem = {id, from:author, at:item.at, name:item.name, to:item.to, toName:item.toName,
+      gmSees:item.gmSees, spectators:item.spectators, deleted:true, text:'Message deleted'};
+    if (item.spectators) {
+      this.commentary = upsert(this.commentary, [next]);
+      for (const p of this.spectators()) this.sendComment(next,p.id);
+      if (this.logsSpectators) this.log({type:'spectators',item:next});
+    } else {
+      this.clearAttachment(id);
+      this.chat = upsert(this.chat, [next]);
+      this.log({type:'chat',item:next});
+      if (this.isGm) this.deliver(next);
+      else {
+        const packet = make<TableChatMsg>(author,{t:'tableChat',period:this.clock.period,items:[next]});
+        for (const p of this.chatPeople()) {
+          if (item.to && item.to !== p.id) continue;
+          const uuid = this.copyConnection(p.id);
+          if (uuid) this.delivery.live(p.id,uuid,packet);
+        }
+      }
+    }
+    this.emit();
+    return true;
+  }
+
+  private clearAttachment(id: string) {
+    this.offered.delete(id);
+    this.downloads.delete(id);
+    this.forget(id);
   }
 
   /** GM: show everyone the result of a blind or secret roll. */
@@ -2333,6 +2388,10 @@ export class Session {
     }
     const gm = this.opts.gm;
     if (gm) {
+      if (msg.t === 'deleteChat') {
+        if (msg.period === this.clock.period && this.chatConnection(msg.from) === uuid) this.erase(msg.id, msg.from);
+        return;
+      }
       if (msg.t === 'say') {
         if (msg.period !== this.clock.period || this.admittedConnections.get(msg.from) !== uuid) return;
         return void this.accept(msg);
@@ -2513,6 +2572,7 @@ export class Session {
       else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
       if (this.phase !== 'in' || uuid !== this.rosterUuid || msg.period !== this.clock.period) return;
+      for (const item of msg.items) if (item.deleted) this.clearAttachment(item.id);
       this.chat = upsert(this.chat, msg.items);
       this.received(msg.items);
       this.acknowledge(msg, uuid);

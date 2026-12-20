@@ -281,7 +281,13 @@ img.avatar.picture { object-fit: cover; display: block; }
 .chat-item { font-size: 14px; line-height: 1.4; }
 .chat-item.private { background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
 .chat-item.error { color: var(--bad-text); font-size: 13px; }
-.chat-meta { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.chat-meta { display: flex; align-items: baseline; gap: 6px; font-size: 13px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.chat-meta .delete-action { padding:2px; font-size:12px; }
+@media (hover:hover) and (pointer:fine) {
+  .chat-item:not(:hover):not(:focus-within) .delete-action { opacity:0; }
+}
+.delete-confirm { flex-basis:100%; display:flex; flex-wrap:wrap; justify-content:flex-end; }
+.delete-confirm span { flex-basis:100%; }
 .chat-meta .faint { color: var(--faint); font-size: 11px; }
 .chat-private { color: var(--accent); font-size: 12px; }
 /* "The GM can read private messages at this table" (N9). */

@@ -115,9 +115,10 @@ export interface TableChatMsg extends Base { t: 'tableChat'; period: number; ite
 export interface ChatAckMsg extends Base { t: 'chatAck'; period: number; receipt: number }
 import { validRecord, type RecordLine } from '../state/archive';
 export interface ArchiveMsg extends Base { t: 'archive'; line: RecordLine }
+export interface DeleteMsg extends Base { t:'deleteChat'; period:number; id:string }
 export interface SpectatorMsg extends Base {
   t: 'spectators'; period: number; text: string; includeGm: boolean; logged: boolean;
-  post?: { id: string; from: string; name: string; at: number };
+  post?: { id: string; from: string; name: string; at: number; deleted?:true };
 }
 /**
  * GM to everyone, or to one page (N5): play the bell. Pages act on it only when it comes
@@ -215,7 +216,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -252,6 +253,8 @@ export function parse(data: unknown): Parsed {
       return validCapture(d as unknown as CaptureBody) ? { ok: true, msg: d as unknown as CaptureMsg } : bad;
     case 'sync':
       return validSync(d as unknown as SyncBody) ? { ok: true, msg: d as unknown as SyncMsg } : bad;
+    case 'deleteChat':
+      return Number.isSafeInteger(d.period) && typeof d.id === 'string' && d.id.length <= 120 ? {ok:true,msg:d as unknown as DeleteMsg} : bad;
     case 'spectators': {
       if (!positive(d.period) || typeof d.text !== 'string' || !d.text.trim() || d.text.length > MAX_TEXT ||
           typeof d.includeGm !== 'boolean' || typeof d.logged !== 'boolean') return bad;

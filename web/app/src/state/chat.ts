@@ -151,6 +151,7 @@ export interface ChatItem {
   to?: string;
   toName?: string;
   text?: string;
+  deleted?: true;
   roll?: Roll;
   image?: ChatImage;
   /** A file that is not a picture (N4): shown as a chip, only ever downloaded. */
@@ -243,7 +244,7 @@ export function upsert(list: ChatItem[], items: ChatItem[]): ChatItem[] {
     if (i === undefined) {
       index.set(it.id, out.length);
       out.push(it);
-    } else if (!out[i].roll?.revealed || it.roll?.revealed) {
+    } else if (!out[i].deleted && (!out[i].roll?.revealed || it.roll?.revealed)) {
       // A late history batch must not hide a result that has already been revealed.
       out[i] = it;
     }
@@ -260,6 +261,8 @@ export function validItem(v: unknown): v is ChatItem {
   if (it.boundary !== undefined || it.spectators !== undefined) return false;
   if (!str(it.id, 120) || typeof it.at !== 'number' || !str(it.from, 120) || !str(it.name, 120)) return false;
   if (!opt(it.to, 120) || !opt(it.toName, 120) || !opt(it.text, MAX_TEXT + 200)) return false;
+  if (it.deleted !== undefined && (it.deleted !== true || it.text !== 'Message deleted'
+    || it.file || it.image || it.roll || it.error)) return false;
   if (it.error !== undefined && typeof it.error !== 'boolean') return false;
   if (it.gmSees !== undefined && it.gmSees !== true) return false;
   if (it.roll !== undefined) {

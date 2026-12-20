@@ -15,7 +15,7 @@ export function recordLine(period: number, actor: string, event: LogEvent, now =
   const item = event.type === 'chat' || event.type === 'spectators' ? event.item : undefined;
   const time = item && Math.abs(item.at) <= 8.64e15 ? item.at : now;
   return { ...event, schema: 1, period, actor: item?.from ?? actor,
-    eventId: item ? 'chat:' + item.id : crypto.randomUUID(),
+    eventId: item ? (item.deleted ? 'delete:' : 'chat:') + item.id : crypto.randomUUID(),
     at: new Date(time).toISOString(), offsetMs: time - period,
     audience: item?.spectators ? 'spectators' : item?.to ? 'direct' : item?.roll?.blind && !item.roll.revealed ? 'gm' : 'table' };
 }

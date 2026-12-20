@@ -85,7 +85,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -99,7 +99,7 @@ vi.mock('../rtc/room', () => {
 
 import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
-import { PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
+import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { prepareAccess } from './access';
 import { parseLink } from '../protocol/link';
 import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
@@ -142,6 +142,49 @@ function folder(gm: Session): Map<string, Blob> {
   });
   return saved;
 }
+it('deletes only an author’s own current messages and preserves audience and history markers', async () => {
+  const {a,b,gm,w,bob} = await table();
+  a.say({kind:'text',text:'private'},bob.id);
+  await settle();
+  const original = a.chat[0];
+  expect(b.deleteMessage(b.chat[0])).toBe(false);
+  b.room.send(make(bob.id,{t:'deleteChat',period:gm.startedAt!,id:original.id}));
+  await settle();
+  expect(a.chat[0].text).toBe('private');
+  expect(a.deleteMessage(original)).toBe(true);
+  await settle();
+  expect(texts(b)).toEqual(['Message deleted']);
+  expect(texts(a)).toEqual(texts(b));
+  expect(texts(gm)).toEqual([]);
+  expect(texts(w)).toEqual([]);
+  expect(a.chat[0].deleted).toBe(true);
+  expect(a.deleteMessage(original)).toBe(false);
+  w.comment('comment',true);
+  await settle();
+  expect(w.deleteMessage(w.chatView()[0])).toBe(true);
+  await settle();
+  expect(texts(gm)).toEqual(['Message deleted']);
+  expect(texts(w)).toEqual(['Message deleted']);
+  gm.say({kind:'roll',expr:'1d6',blind:false});
+  await settle();
+  expect(gm.deleteMessage(gm.chat.at(-1)!)).toBe(false);
+});
+
+it('deletes an attachment with its caption, including from the history replayed after reload', async () => {
+  const {a,b,gm} = await table();
+  gm.sayFile(new Blob(['hello']), 'note.txt', undefined, 'caption');
+  await settle();
+  expect(a.chat[0].text).toBe('caption');
+  expect(gm.deleteMessage(gm.chat[0])).toBe(true);
+  await settle();
+  expect(b.chat[0].file).toBeUndefined();
+  expect(b.chat[0].text).toBe('Message deleted');
+  expect(gm.mediaOf(gm.chat[0].id)).toBeUndefined();
+  const recovered = chatFromLog(log.map(e=>JSON.stringify(e)).join('\n'));
+  expect(recovered[0].deleted).toBe(true);
+  expect(upsert(recovered,[{...recovered[0],deleted:undefined,text:'old'}])[0].deleted).toBe(true);
+});
+
 const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:${i.roll?.total ?? 'hidden'}`);
 
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
@@ -2002,6 +2045,8 @@ describe('one table across sessions', () => {
     await discover(a, b, late);
     expect(b.say({ kind: 'text', text: 'for Ann' }, game.players[0].id)).toBe(true);
     expect(a.chat.at(-1)?.text).toBe('for Ann');
+    expect(b.deleteMessage(b.chat.at(-1)!)).toBe(true);
+    expect(a.chat.at(-1)?.text).toBe('Message deleted');
     expect(late.chatView()).toEqual([]);
   });
 
