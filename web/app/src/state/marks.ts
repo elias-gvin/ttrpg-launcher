@@ -1,3 +1,5 @@
+import { MAX_POINTS } from './pen';
+
 /** Ephemeral tabletop ink. Only the GM assigns authors and accepts edits. */
 export type Point = [number, number];
 export interface Stroke { points: Point[]; label: string; arrow: boolean }
@@ -8,7 +10,7 @@ export const emptyLayer = (): Layer => ({scene:'',marks:[]});
 const key = (v: unknown) => typeof v === 'string' && /^[a-z0-9_]{1,80}$/i.test(v);
 const label = (v: unknown) => typeof v === 'string' && v.length <= 48;
 export function validStroke(s: Stroke) {
-  return !!s && Array.isArray(s.points) && s.points.length > 0 && s.points.length <= 24
+  return !!s && Array.isArray(s.points) && s.points.length > 0 && s.points.length <= MAX_POINTS
     && s.points.every(p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isSafeInteger(n) && Math.abs(n) <= 1e6))
     && label(s.label) && typeof s.arrow === 'boolean';
 }

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { AppState } from '@excalidraw/excalidraw/types';
 import type { Session } from '../state/session';
+import { fitStroke } from '../state/pen';
 import type { Point, Stroke } from '../state/marks';
 
 type Camera = Pick<AppState,'scrollX'|'scrollY'|'zoom'|'width'|'height'>;
@@ -57,15 +58,18 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
   const point = (e:PointerEvent<HTMLCanvasElement>): Point => {
     const {left,top} = e.currentTarget.getBoundingClientRect();
     const a = camera.current!;
-    return [Math.round((e.clientX-left)/a.zoom.value-a.scrollX), Math.round((e.clientY-top)/a.zoom.value-a.scrollY)];
+    const rect = e.currentTarget.getBoundingClientRect();
+    return [Math.round((e.clientX-left)*a.width/rect.width/a.zoom.value-a.scrollX),
+      Math.round((e.clientY-top)*a.height/rect.height/a.zoom.value-a.scrollY)];
   };
   function extend(e:PointerEvent<HTMLCanvasElement>) {
     const s = draft.current;
     if (!e.isPrimary || !s || tool === 'Pin') return;
     if (s.arrow) s.points[1] = point(e);
     else {
-      if (s.points.length >= 24) s.points = s.points.filter((_,i) => i%2 === 0);
-      s.points.push(point(e));
+      const p = point(e);
+      const last = s.points.at(-1)!;
+      if (p[0] !== last[0] || p[1] !== last[1]) s.points.push(p);
     }
     paint();
   }
@@ -83,6 +87,7 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
         if (!e.isPrimary || !draft.current) return;
         extend(e);
         const add = draft.current;
+        add.points = fitStroke(add.points, camera.current!.zoom.value);
         draft.current = undefined;
         if (active) session.annotate({add});
         paint();
