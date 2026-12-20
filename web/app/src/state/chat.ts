@@ -151,6 +151,8 @@ export interface ChatItem {
   to?: string;
   toName?: string;
   text?: string;
+  /** Sent directly between seats during a GM outage. The GM has no copy to retract. */
+  peerOnly?: true;
   deleted?: true;
   roll?: Roll;
   image?: ChatImage;
@@ -261,6 +263,7 @@ export function validItem(v: unknown): v is ChatItem {
   if (it.boundary !== undefined || it.spectators !== undefined) return false;
   if (!str(it.id, 120) || typeof it.at !== 'number' || !str(it.from, 120) || !str(it.name, 120)) return false;
   if (!opt(it.to, 120) || !opt(it.toName, 120) || !opt(it.text, MAX_TEXT + 200)) return false;
+  if (it.peerOnly !== undefined && (it.peerOnly !== true || !it.to || it.file || it.image || it.roll)) return false;
   if (it.deleted !== undefined && (it.deleted !== true || it.text !== 'Message deleted'
     || it.file || it.image || it.roll || it.error)) return false;
   if (it.error !== undefined && typeof it.error !== 'boolean') return false;

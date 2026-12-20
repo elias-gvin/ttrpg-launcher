@@ -2115,6 +2115,27 @@ describe('one table across sessions', () => {
     expect(late.chatView()).toEqual([]);
   });
 
+  it('deletes a peer-to-peer DM through its original route after the GM returns', async () => {
+    const { seat, host } = await setup();
+    const gm = host(), a = seat(0), b = seat(1);
+    await join(gm, a, b);
+    await discover(a, b);
+    gm.start();
+    const started = gm.startedAt!;
+    await gm.close();
+    expect(a.say({ kind: 'text', text: 'during outage' }, game.players[1].id)).toBe(true);
+    expect(b.chat.map(it => it.text)).toEqual(['during outage']);
+    const back = host(started, Date.now());
+    await join(back);
+    tick(a, b);
+    expect(a.canAskGm).toBe(true);
+    expect(a.deleteMessage(a.chat.at(-1)!)).toBe(true);
+    await settle();
+    expect(b.chat.map(it => it.text)).toEqual(['Message deleted']);
+    expect(a.chat.map(it => it.text)).toEqual(['Message deleted']);
+    expect(texts(back)).toEqual([]);
+  });
+
   it('recovers current public events without the GM, skips idle and direct messages, then rejects stale presence', async () => {
     const { seat, host } = await setup();
     const gm = host(), a = seat(0), b = seat(1);

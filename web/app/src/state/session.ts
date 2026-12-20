@@ -1252,6 +1252,7 @@ export class Session {
     if (msg.to) {
       item.to = msg.to;
       item.toName = people[0].name;
+      item.peerOnly = true;
     }
     const publish = () => {
       if (period !== this.clock.period || this.phase !== 'in') return false;
@@ -1613,7 +1614,7 @@ export class Session {
 
   deleteMessage(item: ChatItem): boolean {
     if (!this.canDelete(item)) return false;
-    if (this.isGm || !this.canAskGm) return this.erase(item.id, this.opts.id);
+    if (this.isGm || !this.canAskGm || item.peerOnly) return this.erase(item.id, this.opts.id);
     return !!this.rosterUuid && this.room.trySend(make<DeleteMsg>(this.opts.id, {
       t:'deleteChat', period:this.clock.period, id:item.id,
     }), this.rosterUuid);
@@ -1625,7 +1626,7 @@ export class Session {
     const item = this.chat.find(it=>it.id === id) ?? this.commentary.find(it=>it.id === id);
     if (!item || item.from !== author || item.deleted || item.roll || item.error) return false;
     const next: ChatItem = {id, from:author, at:item.at, name:item.name, to:item.to, toName:item.toName,
-      gmSees:item.gmSees, spectators:item.spectators, deleted:true, text:'Message deleted'};
+      gmSees:item.gmSees, spectators:item.spectators, peerOnly:item.peerOnly, deleted:true, text:'Message deleted'};
     if (item.spectators) {
       this.commentary = upsert(this.commentary, [next]);
       for (const p of this.spectators()) this.sendComment(next,p.id);
