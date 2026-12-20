@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { buildLink, type JoinLink } from '../protocol/link';
-import { playBell, wakeBell } from '../rtc/bell';
-import { listDevices, MicGate, openTrack, type Devices } from '../rtc/media';
-import { Voices } from '../rtc/voices';
+import { wakeBell } from '../rtc/bell';
+import { ChatIcon, FilesIcon, MicIcon, MicOffIcon, SettingsIcon } from './icons';
+import { TableControls, type TableMenu } from './TableControls';
+import { useTableSettings } from './useTableSettings';
+import { useCallMedia } from './useCallMedia';
 import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
@@ -12,17 +14,13 @@ import { MediaSettings } from './MediaSettings';
 import { BoardSlot } from './BoardSlot';
 import { Chat, ChatDeliveryNotice } from './Chat';
 import { Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
-import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChatIcon, ChevronIcon, FilesIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, SettingsIcon, ShareIcon, StopShareIcon } from './icons';
 import type { JoinResult } from './JoinScreen';
-import type { LayoutPref } from './layout';
-import { MusicBar, MusicMenu, useGmMusic } from './Music';
+import { MusicBar, useGmMusic } from './Music';
 import { Settings } from './Settings';
 import { CaptureControls } from './CaptureControls';
 import { Stage } from './Stage';
 import { usePhoneLayout } from './phone';
 import { useSpeaker } from './speaker';
-import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, type ThemePref } from './theme';
-import { setLiveDevices, type LiveDevices } from './liveDevices';
 import { Tile } from './Tile';
 
 export type LeftReason = 'left' | 'declined' | 'denied' | 'removed' | 'ended';
@@ -98,166 +96,25 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const draftRecovery = useRef('');
   const moved = room.seatStatus === 'moved';
   const watch = link.role === 'watch';
-  const [micOn, setMicOn] = useState(joined.micOn);
-  const [switchingData, setSwitchingData] = useState(false);
   const [showPeople, setShowPeople] = useState(false);
-  const [camOn, setCamOn] = useState(joined.camOn);
-  const [error, setError] = useState<string>();
-  const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
-  const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
-  const [open, setOpen] = useState<'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null>(null);
+  const [open, setOpen] = useState<TableMenu>(null);
   const [copied, setCopied] = useState(false);
-  const [, bump] = useState(0);
   // On a phone a panel covers the whole table (N13), so a player there starts at the table.
   const phone = usePhoneLayout() && !gm;
   const [panel, setPanel] = useState<PanelName | null>(() => phone ? null : savedPanel());
   const [chatSeen, setChatSeen] = useState(0);
-  const [speakerId, setSpeakerId] = useState(joined.speakerId);
-  const [layout, setLayout] = useState<LayoutPref>(() => loadPrefs().layout ?? 'auto');
-  const [theme, setTheme] = useState<ThemePref>(() => loadPrefs().theme ?? 'system');
-  const [scale, setScale] = useState(() => clampScale(loadPrefs().scale ?? 1));
-  const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
-  const [gate, setGate] = useState(() => loadPrefs().gate);
-  const stream = joined.stream;
-  // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
-  // `beforeAway` is what "I'm back" gives back.
-  const [away, setAwayState] = useState(false);
-  const beforeAway = useRef({ mic: joined.micOn, cam: joined.camOn });
-  /** The GM turned this page's microphone off (N5): a short note until dismissed or the mic is on again. */
-  const [gmMuted, setGmMuted] = useState(false);
-  /** GM: just back from Away, so the app offers to call everyone back (N5). */
-  const [offerCallBack, setOfferCallBack] = useState(false);
-  /**
-   * The GM's bell rang (review of N5): a banner that says so, until clicked or until the
-   * person comes back from Away. Shown on every ring, because the sound may not play: a page
-   * reloaded and not clicked since may not make sound at all. A click on it lets the sound
-   * engine start, so the next ring is heard.
-   */
-  const [bellBanner, setBellBanner] = useState<'all' | 'you' | null>(null);
-
-  // The microphone as the device gives it: what the level bar and the speaking outline
-  // listen to. Without a sensitivity threshold this is also the track that is sent. With
-  // one, the gate's track is sent, and this is the gate's own feed.
-  const rawMic = useRef<MediaStreamTrack | undefined>(stream.getAudioTracks()[0]);
-  const gateRef = useRef<MicGate | null>(null);
-  /** True once the gate's track is the one being sent. */
-  const gateLive = useRef(false);
-  const micOnRef = useRef(joined.micOn);
-
-  /** Turn the sensitivity threshold on (a level), change it, or off (undefined). */
-  const applyGate = async (level: number | undefined) => {
-    const had = gateRef.current;
-    if (level === undefined) {
-      if (!had) return;
-      gateRef.current = null;
-      if (gateLive.current) {
-        gateLive.current = false;
-        // Back to the plain microphone. The gate's feed dies with the gate, so send a clone of it.
-        const plain = had.feed.clone();
-        plain.enabled = micOnRef.current;
-        await room.replaceTrack(had.track, plain);
-        rawMic.current = plain;
-      }
-      had.close();
-      bump((n) => n + 1);
-      return;
-    }
-    if (had) return had.setThreshold(level);
-    const sent = rawMic.current;
-    if (!sent) return;
-    // The gate listens to its own clone: the SDK stops the track that was sent before
-    // when another takes its place, and the microphone must stay open.
-    const feed = sent.clone();
-    feed.enabled = true;
-    let g: MicGate;
-    try {
-      g = await MicGate.create(feed, level);
-    } catch (err) {
-      feed.stop();
-      throw err;
-    }
-    if (gateRef.current || rawMic.current !== sent) return g.close();
-    gateRef.current = g;
-    const swap = async () => {
-      const now = rawMic.current;
-      if (gateRef.current !== g || gateLive.current || !now) return;
-      gateLive.current = true;
-      g.track.enabled = micOnRef.current;
-      g.feed.enabled = micOnRef.current;
-      rawMic.current = g.feed;
-      await room.replaceTrack(now, g.track);
-      bump((n) => n + 1);
-    };
-    if (g.running) return swap();
-    // A freshly reloaded page: the browser holds the sound engine back until a click.
-    // Until then the plain microphone keeps going out, so nobody goes silent.
-    const onClick = async () => {
-      if (gateRef.current !== g) return window.removeEventListener('pointerdown', onClick);
-      if (await g.resume()) {
-        window.removeEventListener('pointerdown', onClick);
-        await swap();
-      }
-    };
-    window.addEventListener('pointerdown', onClick);
-  };
-
-  useEffect(() => {
-    let alive = true;
-    onSession?.(session);
-    room.join(stream, { mic: joined.micOn, cam: joined.camOn }).then(() => {
-      if (alive && gate !== undefined) void applyGate(gate).catch(() => undefined);
-    }).catch((err: unknown) => {
-      if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
-    });
-    const refresh = () => { if (!watch) void listDevices().then((d) => alive && setDevices(d)); };
-    refresh();
-    navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => {
-      alive = false;
-      navigator.mediaDevices.removeEventListener('devicechange', refresh);
-      onSession?.(null);
-      session.dispose();
-      void room.leave();
-      stream.getTracks().forEach((t) => t.stop());
-      rawMic.current?.stop();
-      gateRef.current?.close();
-      enforceTheme(undefined);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!moved) return;
-    stream.getTracks().forEach(t => t.stop());
-    rawMic.current?.stop();
-    gateRef.current?.close();
-    gateRef.current = null;
-    session.dispose();
-  }, [moved, session, stream]);
-
-  // Who is speaking: measured here, from the sound this page receives.
-  const voices = useMemo(() => new Voices(), []);
-  useEffect(() => {
-    voices.onChange = () => bump((n) => n + 1);
-    return () => voices.close();
-  }, [voices]);
-
-  // The GM set one theme for everyone at this table.
-  const enforced = session.enforcedTheme;
-  const custom = session.customTheme;
-  const customKey = custom ? `${custom.accent}${custom.tint}` : '';
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => enforceTheme(enforced, custom), [enforced, customKey]);
-  const [accent, setAccent] = useState(() => loadPrefs().accent);
-  // The person's own background, kept per base, and font (2026-12-19).
-  const [background, setBackground] = useState(() => loadPrefs().background);
-  const [font, setFont] = useState(() => fontOf(loadPrefs().font));
+  const media = useCallMedia({ session, joined, watch, phone, onSession, closeMenu: () => setOpen(null) });
+  const deviceSide = useTableSettings(session, media);
+  const { layout, speakerId } = deviceSide;
+  const { error, setError, stream, volumes, setVolume, hasMic, hasCam, micOn, camOn, changeData, switchingData,
+    toggle, away, peers, voices, gmMuted, setGmMuted, gmStoppedCamera, setGmStoppedCamera,
+    bellBanner, setBellBanner, offerCallBack, setOfferCallBack } = media;
 
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
   useEffect(() => {
     if (phase === 'declined' || phase === 'denied' || phase === 'removed' || phase === 'ended') {
-      stream.getTracks().forEach((t) => t.stop());
+      media.release();
       onLeft(phase);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -270,168 +127,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     return () => window.removeEventListener('click', close);
   }, [open]);
 
-  const hasMic = stream.getAudioTracks().length > 0;
-  const hasCam = stream.getVideoTracks().length > 0;
-
-  /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
-  const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean, save: boolean) => {
-    stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
-    stream.getVideoTracks().forEach((t) => (t.enabled = next.cam));
-    if (rawMic.current) rawMic.current.enabled = next.mic;
-    micOnRef.current = next.mic;
-    setMicOn(next.mic);
-    setCamOn(next.cam);
-    // Going away and coming back is not a choice of devices: a reload while away comes back
-    // with the mic and camera as they were before.
-    if (save) savePrefs({ micOn: next.mic, camOn: next.cam });
-    room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam, away: isAway });
-  };
-
-  const switchBandwidth = useCallback(async (next: boolean) => {
-    setSwitchingData(true);
-    try { await session.dataMode(next); }
-    catch { setError('Could not update all media connections. Rejoin to apply the change.'); }
-    finally { setSwitchingData(false); }
-  }, [session]);
-
-  // Don't leave the table in a mode the desktop layout can't turn off. Keep the
-  // saved phone preference and never restart a camera on resize.
-  useEffect(() => {
-    if (!phone && session.saveData && !switchingData) void switchBandwidth(false);
-  }, [phone, session, switchingData, switchBandwidth]);
-
-  const changeData = () => {
-    const next = !session.saveData;
-    setOpen(null);
-    if (next) {
-      beforeAway.current.cam = false;
-      applyMedia({ mic: micOn, cam: false }, away, false);
-    }
-    savePrefs({ saveData: next, camOn: false });
-    void switchBandwidth(next);
-  };
-
-  const enableCamera = async () => {
-    if (session.saveData || away || switchingData) return;
-    try {
-      const track = await openTrack('video', loadPrefs().camId);
-      if (session.saveData) { track.stop(); return; }
-      await room.replaceTrack(undefined, track);
-      setCamOn(true);
-      room.setMedia({ mic: micOn && hasMic, cam: true });
-    } catch { setError('Could not start the camera. Check camera access.'); }
-  };
-
-  const toggle = (kind: 'mic' | 'cam') => {
-    const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
-    if (next.mic) setGmMuted(false);
-    if (next.cam) setGmStoppedCamera(false);
-    applyMedia(next, false, true);
-  };
-
-  const goAway = (on: boolean) => {
-    setOpen(null);
-    if (on === away) return;
-    if (on) {
-      beforeAway.current = { mic: micOn, cam: camOn };
-      applyMedia({ mic: false, cam: false }, true, false);
-      setOfferCallBack(false);
-    } else {
-      applyMedia(beforeAway.current, false, false);
-      if (beforeAway.current.mic) setGmMuted(false);
-      setBellBanner(null);
-      // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
-      if (session.isGm) setOfferCallBack(true);
-    }
-    setAwayState(on);
-  };
-
-  // The GM's bell rang for this page (N5): play it, also while away. Every ring after this
-  // screen was made counts once.
-  const rang = useRef(session.rang);
-  useEffect(() => {
-    if (session.rang === rang.current) return;
-    rang.current = session.rang;
-    void playBell(speakerId);
-    // The GM's own page rang because the GM rang: no banner there.
-    if (!session.isGm) setBellBanner(session.rangAll ? 'all' : 'you');
-  });
-
-  // The GM can only turn tracks off. One update handles simultaneous commands.
-  const mutes = useRef(session.mutedByGm);
-  const cameraStops = useRef(session.cameraStoppedByGm);
-  const [gmStoppedCamera, setGmStoppedCamera] = useState(false);
-  useEffect(() => {
-    const mute = session.mutedByGm !== mutes.current;
-    const stop = session.cameraStoppedByGm !== cameraStops.current;
-    if (!mute && !stop) return;
-    mutes.current = session.mutedByGm;
-    cameraStops.current = session.cameraStoppedByGm;
-    if (mute) setGmMuted(true);
-    if (stop) setGmStoppedCamera(true);
-    if (away) {
-      if (mute) beforeAway.current.mic = false;
-      if (stop) beforeAway.current.cam = false;
-    } else applyMedia({mic: !mute && micOn, cam: !stop && camOn}, false, false);
-  });
-
-  /** Open a microphone and put it where the old one was. */
-  const useMic = async (deviceId: string | undefined, clean: boolean) => {
-    const track = await openTrack('audio', deviceId, clean);
-    track.enabled = micOnRef.current;
-    const gateNow = gateRef.current;
-    if (gateNow && gateLive.current) {
-      // The gate's track stays the one that is sent; only what it listens to changes.
-      gateNow.setSource(track);
-    } else {
-      await room.replaceTrack(rawMic.current, track);
-      if (gateNow) {
-        // The gate is waiting for a click before it takes over: let it listen to the new microphone.
-        const feed = track.clone();
-        feed.enabled = true;
-        gateNow.setSource(feed);
-      }
-    }
-    rawMic.current = track;
-  };
-
-  const switchDevice = async (kind: 'mic' | 'cam', deviceId: string) => {
-    setOpen(null);
-    if (kind === 'cam' && session.saveData) return;
-    try {
-      if (kind === 'mic') {
-        await useMic(deviceId, cleanup);
-      } else {
-        const track = await openTrack('video', deviceId);
-        if (session.saveData) { track.stop(); return; }
-        track.enabled = camOn;
-        await room.replaceTrack(stream.getVideoTracks()[0], track);
-      }
-      savePrefs(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
-      bump((n) => n + 1);
-    } catch (err) {
-      setError(`Could not switch the ${kind === 'mic' ? 'microphone' : 'camera'}: ${(err as Error).message}`);
-    }
-  };
-
-  const changeCleanup = async (on: boolean) => {
-    setCleanup(on);
-    savePrefs({ cleanup: on });
-    try {
-      // The browser applies these when the microphone is opened, so open it again.
-      await useMic(rawMic.current?.getSettings().deviceId, on);
-      bump((n) => n + 1);
-    } catch (err) {
-      setError(`Could not reopen the microphone: ${(err as Error)?.message || String(err)}`);
-    }
-  };
-
-  const changeGate = (level: number | undefined) => {
-    setGate(level);
-    savePrefs({ gate: level });
-    void applyGate(level).catch((err: unknown) => setError(`Could not set the microphone sensitivity: ${(err as Error)?.message || String(err)}`));
-  };
-
   const changeProfile = (name: string, avatar: string | undefined) => {
     // The GM's name and picture live with the game; a player's with their link or browser.
     if (onProfile) onProfile(name, avatar);
@@ -439,12 +134,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       session.setProfile(name, avatar);
       saveIdentity(link, name, avatar);
     }
-  };
-
-  const setVolume = (peerId: string, v: number) => {
-    const next = { ...volumes, [peerId]: v };
-    setVolumes(next);
-    savePrefs({ volumes: next });
   };
 
   const copyInvite = async () => {
@@ -455,73 +144,10 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   };
 
   const leave = () => {
-    void room.leave();
-    stream.getTracks().forEach((t) => t.stop());
+    media.release();
     onLeft('left');
   };
 
-  const peers = session.visible().sort((a, b) =>
-    a.id === session.gmId ? -1 : b.id === session.gmId ? 1 : a.name.localeCompare(b.name));
-  // After every render: listen to exactly the people shown, and to this page's own microphone.
-  useEffect(() => {
-    const tracks = new Map<string, MediaStreamTrack>();
-    // Own outline: what the others actually receive. With a threshold set by hand that is
-    // the sound after the threshold, not the microphone itself (GM, 2026-12-18).
-    const sent = gateLive.current && gateRef.current ? gateRef.current.track : rawMic.current;
-    if (!watch && micOn && sent) tracks.set(id, sent);
-    for (const p of peers) {
-      const t = p.mic ? p.stream.getAudioTracks()[0] : undefined;
-      if (t) tracks.set(p.id, t);
-    }
-    voices.sync(tracks);
-    session.speech(voices.speaking);
-  });
-  const currentMic = rawMic.current?.getSettings().deviceId;
-  const camTrack = stream.getVideoTracks()[0];
-  const currentCam = camTrack?.getSettings().deviceId;
-  // The device settings and the ways to change them: for the settings panel here, and for
-  // the GM's Game settings sheet, which shows the same rows (ui/liveDevices.ts).
-  const deviceSide: LiveDevices = {
-    devices,
-    micId: currentMic,
-    camId: currentCam,
-    hasMic,
-    hasCam,
-    onDevice: (kind, deviceId) => void switchDevice(kind, deviceId),
-    micTrack: rawMic.current,
-    camTrack,
-    micOn,
-    cleanup,
-    onCleanup: (on) => void changeCleanup(on),
-    gate,
-    onGate: changeGate,
-    speakerId,
-    onSpeaker: (deviceId) => { setSpeakerId(deviceId); savePrefs({ speakerId: deviceId }); },
-    layout,
-    onLayout: (l) => { setLayout(l); savePrefs({ layout: l }); },
-    theme,
-    onTheme: (t) => { setTheme(t); savePrefs({ theme: t }); applyTheme(); },
-    scale,
-    onScale: (v) => { const next = clampScale(v); setScale(next); savePrefs({ scale: next }); applyTheme(); },
-    accent,
-    onAccent: (a) => { setAccent(a); savePrefs({ accent: a }); applyTheme(); },
-    background: ownBackground(background, baseFor(theme)),
-    onBackground: (v) => { const next = { ...loadPrefs().background, [baseFor(theme)]: v }; setBackground(next); savePrefs({ background: next }); applyTheme(); },
-    font,
-    onFont: (f) => { setFont(f); savePrefs({ font: f === 'default' ? undefined : f }); applyTheme(); },
-    // Under the GM's theme only the font is the person's to put back (the rows of the others are greyed).
-    onResetLook: () => {
-      setFont('default');
-      if (enforced) savePrefs({ font: undefined });
-      else { setAccent(undefined); setBackground(undefined); savePrefs({ font: undefined, accent: undefined, background: undefined }); }
-      applyTheme();
-    },
-  };
-  const isGmTable = session.isGm;
-  useEffect(() => {
-    if (isGmTable) setLiveDevices(deviceSide);
-  });
-  useEffect(() => () => { if (isGmTable) setLiveDevices(null); }, [isGmTable]);
   const watchers = session.watchers();
   const connected = room.status === 'connected';
 
@@ -645,12 +271,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide my settings' : 'My settings'} aria-label={panel === 'settings' ? 'Hide my settings' : 'My settings'} onClick={() => togglePanel('settings')}><SettingsIcon /></button>
     </nav>
   );
-
-  const showName = session.screenOn
-    ? 'Your screen is shared with the players. Click to change what they see'
-    : session.boardOn
-      ? 'The players see the board. Click to change what they see'
-      : 'Show the players the board or a screen';
 
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
@@ -848,7 +468,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
             <b>☕ You're away</b>
             <span>Mic and camera are off. Everything is silent except the GM's 🔔 bell. You can still read and write in the chat.</span>
             {session.isGm && share && <span>Your screen share stays on, without its sound, until you are back.</span>}
-            <button className="primary" data-act="back" onClick={() => goAway(false)}>I'm back</button>
+            <button className="primary" data-act="back" onClick={() => media.goAway(false)}>I'm back</button>
             <span className="small dim">Mic and camera return to how they were.</span>
           </div>
         </div>
@@ -901,172 +521,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
           onProfile={changeProfile}
           profileKey={'profile:' + id}
           {...deviceSide}
-          enforcedTheme={enforced}
-          enforcedCustom={custom}
+          enforcedTheme={session.enforcedTheme}
+          enforcedCustom={session.customTheme}
           role={session.isGm ? 'GM' : watch ? 'spectator' : link.guest ? 'guest player' : link.gm ? 'player' : 'free room (no GM)'}
         />
       )}
       {!phone && rail}
       </div>
 
-      <footer className="bottombar" inert={!!phonePanel}>
-        <span className="side">
-          {watch && <span className="spectator" title="Everyone can see your name. You can text other spectators and the GM.">👁<span className="wide-only"> Spectator · name visible, mic and camera off</span></span>}
-        </span>
-        {!watch && (
-          <DeviceButton
-            icon={micOn && hasMic ? <MicIcon /> : <MicOffIcon />}
-            name={!hasMic ? 'No microphone found' : away ? 'Microphone is off while you are away' : micOn ? 'Microphone is on. Click to mute' : 'Microphone is off. Click to unmute'}
-            pick="Choose the microphone"
-            on={micOn && hasMic}
-            disabled={!hasMic || away}
-            onToggle={() => toggle('mic')}
-            open={open === 'mic'}
-            onOpen={() => setOpen(open === 'mic' ? null : 'mic')}
-            list={devices.mics}
-            current={currentMic}
-            onPick={(d) => void switchDevice('mic', d)}
-            kind="mic"
-          />
-        )}
-        {!watch && !session.saveData && !hasCam && !gm && <button className="ico" data-act="enable-camera" aria-label="Start camera" disabled={away || switchingData} onClick={() => void enableCamera()}><CameraOffIcon /></button>}
-        {!watch && !session.saveData && (hasCam || !!gm) && (
-          <DeviceButton
-            icon={camOn && hasCam ? <CameraIcon /> : <CameraOffIcon />}
-            name={!hasCam ? 'No camera found' : away ? 'Camera is off while you are away' : camOn ? 'Camera is on. Click to turn it off' : 'Camera is off. Click to turn it on'}
-            pick="Choose the camera"
-            on={camOn && hasCam}
-            disabled={!hasCam || away}
-            onToggle={() => toggle('cam')}
-            open={open === 'cam'}
-            onOpen={() => setOpen(open === 'cam' ? null : 'cam')}
-            list={devices.cameras}
-            current={currentCam}
-            onPick={(d) => void switchDevice('cam', d)}
-            kind="cam"
-          />
-        )}
-        {!watch && phase !== 'free' && (session.isGm ? (
-          <div className={'split' + (away ? ' on' : '')} data-kind="away" onClick={(e) => e.stopPropagation()}>
-            <button className="split-main ico" data-act="away" aria-pressed={away} title={away ? 'You are away. Click to come back' : 'Step away for a moment'} aria-label={away ? 'You are away. Click to come back' : 'Step away for a moment'} onClick={() => goAway(!away)}><AwayIcon /></button>
-            <button className="split-arrow" data-act="away-menu" aria-label="Break options" title="Break options" onClick={() => setOpen(open === 'away' ? null : 'away')}><ChevronIcon /></button>
-            {open === 'away' && (
-              <div className="popover up away-menu">
-                <button className="item" data-act="step-away" onClick={() => goAway(!away)}><AwayIcon size={18} />{away ? "I'm back" : 'Step away'}</button>
-                <button className="item" data-act="call-back" onClick={() => { setOpen(null); setOfferCallBack(false); session.callEveryoneBack(); }}><BellIcon size={18} />Break's over: call everyone back</button>
-                <span className="small dim">Posts in the chat and plays a sound for everyone, even people who are away.</span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <button className={'away-btn ico' + (away ? ' on' : '')} data-act="away" aria-pressed={away} title={away ? 'You are away. Click to come back' : 'Step away for a moment'} aria-label={away ? 'You are away. Click to come back' : 'Step away for a moment'} onClick={() => goAway(!away)}><AwayIcon /></button>
-        ))}
-        {active && session.isGm && (
-          // What the players see in the middle (item 73): the board, a shared screen, or nothing.
-          <div className="split show" onClick={(e) => e.stopPropagation()}>
-            <button
-              className={'share-btn ico menu' + (session.screenOn || session.boardOn ? ' on' : '')}
-              data-act="show-menu"
-              data-showing={session.screenOn ? 'screen' : session.boardOn ? 'board' : 'nothing'}
-              aria-haspopup="menu"
-              aria-expanded={open === 'show'}
-              title={showName}
-              aria-label={showName}
-              onClick={() => setOpen(open === 'show' ? null : 'show')}
-            >
-              {session.boardOn && !session.screenOn ? <BoardIcon /> : <ShareIcon />}<span className="caret"><ChevronIcon size={12} /></span>
-            </button>
-            {open === 'show' && (
-              <div className="popover up show-menu" data-menu="show" role="menu">
-                <button className={'item' + (session.boardOn ? ' current' : '')} data-act="board-open" role="menuitemradio" aria-checked={session.boardOn} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>
-                <button
-                  className={'item' + (session.screenOn ? ' current' : '')}
-                  data-act="share"
-                  role="menuitemradio"
-                  aria-checked={session.screenOn}
-                  aria-pressed={session.screenOn}
-                  title={session.screenOn ? 'Stop sharing your screen' : 'Share a screen, a window or a tab with everyone'}
-                  onClick={() => { setOpen(null); void (session.screenOn ? session.stopShare() : session.startShare()); }}
-                >{session.screenOn ? <><StopShareIcon size={18} />Stop sharing the screen</> : <><ShareIcon size={18} />Share screen</>}</button>
-                <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}><NothingIcon size={18} />Nothing</button>
-                {session.layer.scene && <span className="small dim">Player annotations on</span>}
-              </div>
-            )}
-          </div>
-        )}
-        {active && session.isGm && (
-          <MusicMenu session={session} music={gmMusic} inputs={devices.mics} open={open === 'music'} onOpen={() => setOpen(open === 'music' ? null : 'music')} onClose={() => setOpen(null)} />
-        )}
-        {active && session.isGm ? (
-          <div className="split" onClick={(e) => e.stopPropagation()}>
-            <button className="leave ico wide" data-act="end" title="End the session for everyone…" aria-label="End the session for everyone…" aria-haspopup="dialog" aria-expanded={open === 'end'} onClick={() => setOpen(open === 'end' ? null : 'end')}><PowerIcon /><span>End session</span></button>
-            {open === 'end' && (
-              <div className="popover up confirm">
-                End the session? Regular players stay at the table.
-                <div className="row">
-                  <button className="item danger" data-act="end-yes" onClick={() => { setOpen(null); void session.end(); }}>End session</button>
-                  <button className="item" onClick={() => setOpen(null)}>Cancel</button>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {phone && rail}
-            {session.isGm ? (
-              <button className="leave ico wide" data-act="table-leave" disabled={checking} onClick={() => void session.close()}><LeaveIcon />Leave table</button>
-            ) : (
-              <button className="leave ico" title="Leave the table" aria-label="Leave the table" onClick={leave}><LeaveIcon /></button>
-            )}
-          </>
-        )}
-        <span className="side right">{active && session.startedAt !== null && <Timer since={session.startedAt} />}</span>
-      </footer>
-    </div>
-  );
-}
-
-/** How long the session has been going. It never pauses (GM's decision, OPEN-QUESTIONS 50). */
-function Timer({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const s = Math.max(0, Math.floor((now - since) / 1000));
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return <span className="timer" title="Session time">⏱ {Math.floor(s / 3600)}:{pad(Math.floor(s / 60) % 60)}:{pad(s % 60)}</span>;
-}
-
-function DeviceButton(p: {
-  icon: ReactNode;
-  /** The full state in words ("Microphone is off. Click to unmute"): the tooltip and the label. */
-  name: string;
-  /** The words for the arrow that lists the devices. */
-  pick: string;
-  on: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-  open: boolean;
-  onOpen: () => void;
-  list: MediaDeviceInfo[];
-  current?: string;
-  onPick: (deviceId: string) => void;
-  kind: 'mic' | 'cam';
-}) {
-  return (
-    <div className={'split' + (p.on ? '' : ' off')} data-kind={p.kind} onClick={(e) => e.stopPropagation()}>
-      <button className="split-main ico" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.icon}</button>
-      <button className="split-arrow" onClick={p.onOpen} disabled={p.list.length === 0} aria-label={p.pick} title={p.pick}><ChevronIcon /></button>
-      {p.open && (
-        <div className="popover up">
-          {p.list.map((d, i) => (
-            <button key={d.deviceId || i} className={'item' + (d.deviceId === p.current ? ' current' : '')} onClick={() => p.onPick(d.deviceId)}>
-              {d.label || `Device ${i + 1}`}{d.deviceId === p.current ? ' ✓' : ''}
-            </button>
-          ))}
-        </div>
-      )}
+      <TableControls session={session} media={media} gmMusic={gmMusic} watch={watch} covered={!!phonePanel}
+        active={active} checking={checking} open={open} setOpen={setOpen} leave={leave} rail={phone && rail} />
     </div>
   );
 }

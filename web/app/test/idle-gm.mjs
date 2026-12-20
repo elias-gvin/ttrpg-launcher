@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import puppeteer from 'puppeteer-core';
 
 const server = await createServer({
-  server: { host: '127.0.0.1', port: 5438, strictPort: true },
+  server: { watch: null, hmr: false, host: '127.0.0.1', port: 5438, strictPort: true },
   plugins: [{
     name: 'local-table',
     transformIndexHtml() {

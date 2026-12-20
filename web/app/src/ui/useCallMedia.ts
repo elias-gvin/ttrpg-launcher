@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { playBell } from '../rtc/bell';
+import { listDevices, openTrack, type Devices } from '../rtc/media';
+import { Voices } from '../rtc/voices';
+import { loadPrefs, savePrefs } from '../state/prefs';
+import type { Session } from '../state/session';
+import type { JoinResult } from './JoinScreen';
+import { useMicrophone } from './useMicrophone';
+
+interface Call {
+  session: Session;
+  joined: JoinResult;
+  watch: boolean;
+  phone: boolean;
+  closeMenu(): void;
+  onSession?: (session: Session | null) => void;
+}
+
+export function useCallMedia({ session, joined, watch, phone, closeMenu, onSession }: Call) {
+  const room = session.room;
+  const id = session.author;
+  const moved = room.seatStatus === 'moved';
+  const [micOn, setMicOn] = useState(joined.micOn);
+  const [switchingData, setSwitchingData] = useState(false);
+  const [camOn, setCamOn] = useState(joined.camOn);
+  const [error, setError] = useState<string>();
+  const [volumes, setVolumes] = useState(() => loadPrefs().volumes);
+  const [devices, setDevices] = useState<Devices>({ cameras: [], mics: [], speakers: [] });
+  const [, bump] = useState(0);
+  const [speakerId, setSpeakerId] = useState(joined.speakerId);
+  const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
+  const [gate, setGate] = useState(() => loadPrefs().gate);
+  const stream = joined.stream;
+  // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
+  // `beforeAway` is what "I'm back" gives back.
+  const [away, setAwayState] = useState(false);
+  const beforeAway = useRef({ mic: joined.micOn, cam: joined.camOn });
+  /** The GM turned this page's microphone off (N5): a short note until dismissed or the mic is on again. */
+  const [gmMuted, setGmMuted] = useState(false);
+  /** GM: just back from Away, so the app offers to call everyone back (N5). */
+  const [offerCallBack, setOfferCallBack] = useState(false);
+  /**
+   * The GM's bell rang (review of N5): a banner that says so, until clicked or until the
+   * person comes back from Away. Shown on every ring, because the sound may not play: a page
+   * reloaded and not clicked since may not make sound at all. A click on it lets the sound
+   * engine start, so the next ring is heard.
+   */
+  const [bellBanner, setBellBanner] = useState<'all' | 'you' | null>(null);
+
+  const mic = useMicrophone(room, joined, () => bump(n => n + 1));
+  const closed = useRef(false);
+  const release = () => {
+    if (closed.current) return;
+    closed.current = true;
+    mic.close();
+    stream.getTracks().forEach(track => track.stop());
+    session.dispose();
+  };
+
+  useEffect(() => {
+    let alive = true;
+    onSession?.(session);
+    room.join(stream, { mic: joined.micOn, cam: joined.camOn }).then(() => {
+      if (alive && !closed.current && gate !== undefined) void mic.applyGate(gate).catch(() => undefined);
+    }).catch((err: unknown) => {
+      if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
+    });
+    const refresh = () => { if (!watch) void listDevices().then((d) => alive && setDevices(d)); };
+    refresh();
+    navigator.mediaDevices.addEventListener('devicechange', refresh);
+    return () => {
+      alive = false;
+      navigator.mediaDevices.removeEventListener('devicechange', refresh);
+      onSession?.(null);
+      release();
+      void room.leave();
+    };
+  }, []);
+
+  useEffect(() => { if (moved) release(); }, [moved]);
+
+  // Who is speaking: measured here, from the sound this page receives.
+  const voices = useMemo(() => new Voices(), []);
+  useEffect(() => {
+    voices.onChange = () => bump((n) => n + 1);
+    return () => voices.close();
+  }, [voices]);
+
+  const hasMic = stream.getAudioTracks().length > 0;
+  const hasCam = stream.getVideoTracks().length > 0;
+
+  /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
+  const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean, save: boolean) => {
+    stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
+    stream.getVideoTracks().forEach((t) => (t.enabled = next.cam));
+    mic.setEnabled(next.mic);
+    setMicOn(next.mic);
+    setCamOn(next.cam);
+    // Going away and coming back is not a choice of devices: a reload while away comes back
+    // with the mic and camera as they were before.
+    if (save) savePrefs({ micOn: next.mic, camOn: next.cam });
+    room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam, away: isAway });
+  };
+
+  const switchBandwidth = useCallback(async (next: boolean) => {
+    setSwitchingData(true);
+    try { await session.dataMode(next); }
+    catch { setError('Could not update all media connections. Rejoin to apply the change.'); }
+    finally { setSwitchingData(false); }
+  }, [session]);
+
+  // Don't leave the table in a mode the desktop layout can't turn off. Keep the
+  // saved phone preference and never restart a camera on resize.
+  useEffect(() => {
+    if (!phone && session.saveData && !switchingData) void switchBandwidth(false);
+  }, [phone, session, switchingData, switchBandwidth]);
+
+  const changeData = () => {
+    const next = !session.saveData;
+    closeMenu();
+    if (next) {
+      beforeAway.current.cam = false;
+      applyMedia({ mic: micOn, cam: false }, away, false);
+    }
+    savePrefs({ saveData: next, camOn: false });
+    void switchBandwidth(next);
+  };
+
+  // Opening the permission prompt can outlive a mute, a break or the whole call.
+  const camera = useRef({ enabled: camOn, away, mic: micOn });
+  camera.current = { enabled: camOn, away, mic: micOn };
+  const replaceCamera = async (deviceId: string | undefined, start: boolean) => {
+    const stopped = session.cameraStoppedByGm;
+    const track = await openTrack('video', deviceId);
+    const cancelled = () => closed.current || session.saveData || camera.current.away || session.cameraStoppedByGm !== stopped;
+    if (cancelled()) { track.stop(); return false; }
+    track.enabled = start || camera.current.enabled;
+    try { await room.replaceTrack(stream.getVideoTracks()[0], track); }
+    catch (error) { track.stop(); throw error; }
+    if (cancelled()) { track.enabled = false; if (closed.current) track.stop(); return false; }
+    if (!start) track.enabled = camera.current.enabled;
+    return true;
+  };
+
+  const enableCamera = async () => {
+    if (session.saveData || away || switchingData) return;
+    try {
+      if (!await replaceCamera(loadPrefs().camId, true)) return;
+      setCamOn(true);
+      room.setMedia({ mic: camera.current.mic && hasMic, cam: true });
+    } catch { setError('Could not start the camera. Check camera access.'); }
+  };
+
+  const toggle = (kind: 'mic' | 'cam') => {
+    const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
+    if (next.mic) setGmMuted(false);
+    if (next.cam) setGmStoppedCamera(false);
+    applyMedia(next, false, true);
+  };
+
+  const goAway = (on: boolean) => {
+    closeMenu();
+    if (on === away) return;
+    if (on) {
+      beforeAway.current = { mic: micOn, cam: camOn };
+      applyMedia({ mic: false, cam: false }, true, false);
+      setOfferCallBack(false);
+    } else {
+      applyMedia(beforeAway.current, false, false);
+      if (beforeAway.current.mic) setGmMuted(false);
+      setBellBanner(null);
+      // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
+      if (session.isGm) setOfferCallBack(true);
+    }
+    setAwayState(on);
+  };
+
+  // The GM's bell rang for this page (N5): play it, also while away. Every ring after this
+  // screen was made counts once.
+  const rang = useRef(session.rang);
+  useEffect(() => {
+    if (session.rang === rang.current) return;
+    rang.current = session.rang;
+    void playBell(speakerId);
+    // The GM's own page rang because the GM rang: no banner there.
+    if (!session.isGm) setBellBanner(session.rangAll ? 'all' : 'you');
+  });
+
+  // The GM can only turn tracks off. One update handles simultaneous commands.
+  const mutes = useRef(session.mutedByGm);
+  const cameraStops = useRef(session.cameraStoppedByGm);
+  const [gmStoppedCamera, setGmStoppedCamera] = useState(false);
+  useEffect(() => {
+    const mute = session.mutedByGm !== mutes.current;
+    const stop = session.cameraStoppedByGm !== cameraStops.current;
+    if (!mute && !stop) return;
+    mutes.current = session.mutedByGm;
+    cameraStops.current = session.cameraStoppedByGm;
+    if (mute) setGmMuted(true);
+    if (stop) setGmStoppedCamera(true);
+    if (away) {
+      if (mute) beforeAway.current.mic = false;
+      if (stop) beforeAway.current.cam = false;
+    } else applyMedia({mic: !mute && micOn, cam: !stop && camOn}, false, false);
+  });
+
+  const switchDevice = async (kind: 'mic' | 'cam', deviceId: string) => {
+    closeMenu();
+    if (kind === 'cam' && session.saveData) return;
+    try {
+      if (kind === 'mic') {
+        await mic.replace(deviceId, cleanup);
+      } else if (!await replaceCamera(deviceId, false)) return;
+      savePrefs(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
+      bump((n) => n + 1);
+    } catch (err) {
+      setError(`Could not switch the ${kind === 'mic' ? 'microphone' : 'camera'}: ${(err as Error).message}`);
+    }
+  };
+
+  const changeCleanup = async (on: boolean) => {
+    setCleanup(on);
+    savePrefs({ cleanup: on });
+    try {
+      // The browser applies these when the microphone is opened, so open it again.
+      await mic.replace(mic.raw?.getSettings().deviceId, on);
+      bump((n) => n + 1);
+    } catch (err) {
+      setError(`Could not reopen the microphone: ${(err as Error)?.message || String(err)}`);
+    }
+  };
+
+  const changeGate = (level: number | undefined) => {
+    setGate(level);
+    savePrefs({ gate: level });
+    void mic.applyGate(level).catch((err: unknown) => setError(`Could not set the microphone sensitivity: ${(err as Error)?.message || String(err)}`));
+  };
+
+  const setVolume = (peerId: string, v: number) => {
+    const next = { ...volumes, [peerId]: v };
+    setVolumes(next);
+    savePrefs({ volumes: next });
+  };
+
+  const peers = session.visible().sort((a, b) =>
+    a.id === session.gmId ? -1 : b.id === session.gmId ? 1 : a.name.localeCompare(b.name));
+  // After every render: listen to exactly the people shown, and to this page's own microphone.
+  useEffect(() => {
+    const tracks = new Map<string, MediaStreamTrack>();
+    // Own outline: what the others actually receive. With a threshold set by hand that is
+    // the sound after the threshold, not the microphone itself (GM, 2026-12-18).
+    const sent = mic.sent;
+    if (!watch && micOn && sent) tracks.set(id, sent);
+    for (const p of peers) {
+      const t = p.mic ? p.stream.getAudioTracks()[0] : undefined;
+      if (t) tracks.set(p.id, t);
+    }
+    voices.sync(tracks);
+    session.speech(voices.speaking);
+  });
+  const currentMic = mic.raw?.getSettings().deviceId;
+  const camTrack = stream.getVideoTracks()[0];
+  const currentCam = camTrack?.getSettings().deviceId;
+
+  return {
+    release, error, setError, stream, volumes, setVolume, devices, speakerId, setSpeakerId,
+    hasMic, hasCam, micOn, camOn, currentMic, currentCam, camTrack, micTrack: mic.raw,
+    cleanup, changeCleanup, gate, changeGate, changeData, switchingData, switchDevice,
+    toggle, enableCamera, goAway, away, peers, voices, gmMuted, setGmMuted,
+    gmStoppedCamera, setGmStoppedCamera, bellBanner, setBellBanner, offerCallBack, setOfferCallBack,
+  };
+}
+
+export type CallMedia = ReturnType<typeof useCallMedia>;
