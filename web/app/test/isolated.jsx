@@ -188,7 +188,7 @@ window.showFiles = session => root.render(<Files key={session === window.ann ? '
 window.recordMusic = () => {
   window.music = new MediaStream();
   Room.prototype.join = async function () {
-    this.peers.set('gm', { id: 'gm', name: 'GM', stream: new MediaStream() });
+    this.peers.set('gm', { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream() });
     this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', music: true, screen: true,
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
   };

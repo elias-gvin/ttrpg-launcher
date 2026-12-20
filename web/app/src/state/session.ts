@@ -1,28 +1,37 @@
-import { Membership } from './membership';
-import type { JoinRequest } from './guestApproval';
 // One connection to a game table can span multiple play sessions. A live GM
 // admits players, guests and recording pages. In the GM's absence, permanent
 // players can also verify each other's signed personal invitations. Access
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
+import { Membership } from './membership';
+import type { JoinRequest } from './guestApproval';
+import { make } from '../protocol/messages';
+import type {
+  AccessMsg, ApprovalMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
+  ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg, FilePartMsg, FileReqMsg, FileResMsg, GetMsg, GoneMsg,
+  HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PartMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
+  RingMsg, RosterMsg, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
+} from '../protocol/messages';
 import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
-import type { RelayMsg, MarksMsg, EditMsg, InkRequest } from '../protocol/messages';
 import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
+import { historyPackets, peerUpdates, retraction, recipients } from './chatRouting';
 import { ChatDelivery } from './chatDelivery';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
-import type { ChatAckMsg, DeleteMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
 import { Capture } from './capture';
 import type { SeatRule } from './access';
 import { BoardSaves } from './boardSaves';
-import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardAckMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
-import { MAX_TEXT, base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
+import {
+  MAX_TEXT, base64ToBlob, blobToBase64, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt,
+  safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft,
+  type LogEvent,
+} from './chat';
 import { roll as rollDice } from './dice';
 import { savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
@@ -32,13 +41,15 @@ import { features } from '../config';
 import { Replicas } from './replicas';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
-import { allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type FileDisk, type FileEntry, type FileError, type FileReq, type FileResult } from './files';
+import {
+  allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type
+  FileDisk, type FileEntry, type FileError, type FileReq, type FileResult,
+} from './files';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
 /** The GM's custom theme colours (N7), only with a base theme to go over. */
 const customOf = (game: Game | undefined) => (game?.theme && game.themeCustom ? { accent: game.themeCustom.accent, tint: game.themeCustom.tint } : undefined);
-/** An error in words, also when it is not an Error object. */
 /** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
 export const MEDIA_TIMEOUT_MS = 20_000;
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
@@ -1293,7 +1304,7 @@ export class Session {
     const period = this.startedAt;
     if (period === null || this.peerHistory.get(uuid) === period) return;
     this.peerHistory.set(uuid, period);
-    this.delivery.history(id, uuid, this.historyPackets(id, period, this.chat));
+    this.delivery.history(id, uuid, historyPackets(this.opts.id, this.gmId!, id, period, this.chat));
   }
 
   private hearTableChat(msg: TableChatMsg, uuid: string): void {
@@ -1302,28 +1313,11 @@ export class Session {
       if (!msg.history || this.members.permanent(msg.from) !== uuid) return;
     } else if (this.copyConnection(msg.from) !== uuid || msg.from === this.gmId) return;
     if (msg.history && this.startedAt === null) return;
-    const updates: ChatItem[] = [];
-    const ids = new Set<string>();
-    for (const item of msg.items) {
-      if (item.error || item.boundary || !item.id.startsWith(item.from + ':') || ids.has(item.id)) continue;
-      if (!msg.history && (item.from !== msg.from || item.roll?.blind || attached(item))) continue;
-      if (this.isGm && (item.to || item.roll?.blind || attached(item))) continue;
-      if (item.to && item.to !== this.opts.id && item.from !== this.opts.id) continue;
-      if (item.roll?.blind && !item.roll.revealed && item.roll.total !== undefined) continue;
-      const previous = this.chat.find(it => it.id === item.id);
-      if (item.deleted) {
-        // Only a direct copy from the original author can retract an existing row.
-        if (msg.from !== item.from || previous?.deleted || previous?.roll || previous?.error
-            || (previous && (previous.to !== item.to || previous.from !== item.from))) continue;
-        this.clearAttachment(item.id);
-      }
-      if (!item.deleted && previous && !(previous.roll?.blind && !previous.roll.revealed && item.roll?.revealed)) continue;
-      ids.add(item.id);
-      if (this.isGm) {
-        this.log({ type: 'chat', item, recovered: true });
-        this.deliver(item);
-      } else this.log({ type: 'chat', item, recovered: true });
-      updates.push(item);
+    const updates = peerUpdates(msg, this.chat, this.opts.id, this.isGm);
+    for (const item of updates) {
+      if (item.deleted) this.clearAttachment(item.id);
+      this.log({ type: 'chat', item, recovered: true });
+      if (this.isGm) this.deliver(item);
     }
     this.chat = upsert(this.chat, updates);
     this.received(updates);
@@ -1626,9 +1620,9 @@ export class Session {
   // The requester never supplies replacement content or a list of recipients.
   private erase(id: string, author: string): boolean {
     const item = this.chat.find(it=>it.id === id) ?? this.commentary.find(it=>it.id === id);
-    if (!item || item.from !== author || item.deleted || item.roll || item.error) return false;
-    const next: ChatItem = {id, from:author, at:item.at, name:item.name, to:item.to, toName:item.toName,
-      gmSees:item.gmSees, spectators:item.spectators, peerOnly:item.peerOnly, deleted:true, text:'Message deleted'};
+    if (!item) return false;
+    const next = retraction(item, author);
+    if (!next) return false;
     if (item.spectators) {
       this.commentary = upsert(this.commentary, [next]);
       for (const p of this.spectators()) this.sendComment(next,p.id);
@@ -1780,13 +1774,7 @@ export class Session {
 
   /** GM: pass a message on to every admitted page that may see it. */
   private deliver(item: ChatItem): void {
-    const me = this.opts.id;
-    for (const [id, entry] of this.roster) {
-      // A recording page shows no chat.
-      if (entry.rec) continue;
-      const view = viewFor(item, id, me);
-      if (view) this.sendItems([view], id);
-    }
+    for (const [id, view] of recipients(item, this.roster.values(), this.opts.id)) this.sendItems([view], id);
   }
 
   /** Live traffic need not wait for history to drain. */
@@ -1820,16 +1808,6 @@ export class Session {
     if (msg.receipt && msg.period > 0) this.room.send(make<ChatAckMsg>(this.opts.id, {
       t: 'chatAck', period: msg.period, receipt: msg.receipt,
     }), uuid);
-  }
-
-  /** upsert replaces the array, so later live traffic cannot change this snapshot. */
-  private *historyPackets(id: string, period: number, snapshot: ChatItem[]) {
-    const gm = this.gmId!;
-    const visible = id === gm ? snapshot.filter(it => !it.to && !it.roll?.blind && !attached(it)) : snapshot;
-    for (const items of historyBatches(visible, id, gm)) {
-      yield this.isGm ? make<ChatMsg>(this.opts.id, { t: 'chat', items, period })
-        : make<TableChatMsg>(this.opts.id, { t: 'tableChat', items, period, history: true });
-    }
   }
 
   /** How this page shows itself; both can change while the table is open. */
@@ -1951,7 +1929,7 @@ export class Session {
     this.sendRoster();
     if (this.startedAt !== null && !result.rec) {
       if (result.role === 'watch') for (const item of this.commentary) this.sendComment(item, msg.from);
-      this.delivery.history(msg.from, uuid, this.historyPackets(msg.from, this.startedAt, this.chat));
+      this.delivery.history(msg.from, uuid, historyPackets(this.opts.id, this.opts.id, msg.from, this.startedAt, this.chat));
     }
     this.emit();
   }
@@ -2421,56 +2399,133 @@ export class Session {
       this.copies?.receive(msg);
       return;
     }
-    const gm = this.opts.gm;
-    if (gm) {
-      if (msg.t === 'hello') return this.onHello(msg, uuid);
-      if (this.members.connection(msg.from) !== uuid) return;
-      if (msg.t === 'deleteChat') {
-        if (msg.period === this.clock.period && this.chatConnection(msg.from) === uuid) this.erase(msg.id, msg.from);
-        return;
-      }
-      if (msg.t === 'say') {
-        if (msg.period !== this.clock.period) return;
-        return void this.accept(msg);
-      }
-      if (msg.t === 'part') return this.takePart(msg);
-      if (msg.t === 'get') return void this.serveMedia(msg, uuid);
-      if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
-      if (msg.t === 'relay') {
-        if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
-          this.room.usingRelay(uuid,msg.ready);
-        return;
-      }
-      if (msg.t === 'mark') {
-        if (this.canAnnotate && msg.scene === this.layer.scene && this.seatConnection(msg.from) === uuid
-          && this.boardHost.viewers().includes(uuid)) this.acceptMark(msg.from,msg.edit);
-        return;
-      }
-      if (msg.t === 'mget') {
-        if (features.boardAnnotations && this.boardOn && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
-        return;
-      }
-      if (msg.t === 'boardAck') {
-        this.boardHost.ack(msg.from, uuid, msg.id);
-        return;
-      }
-      if (msg.t === 'bget') {
-        // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
-        if (this.boardOn) {
-          this.boardHost.subscribe(msg.from, uuid);
-          if (features.boardAnnotations && this.layer.scene)
-            this.sendMarks(uuid);
-        }
-        return;
-      }
+    if (this.isGm) return this.receiveAsGm(msg, uuid);
+    if (this.opts.gmId && msg.from === this.opts.gmId && this.room.peers.get(msg.from)?.uuid === uuid)
+      this.receiveFromGm(msg, uuid);
+  }
 
+  private receiveAsGm(msg: Msg, uuid: string) {
+    if (msg.t === 'hello') return this.onHello(msg, uuid);
+    if (this.members.connection(msg.from) !== uuid) return;
+    if (msg.t === 'deleteChat') {
+      if (msg.period === this.clock.period && this.chatConnection(msg.from) === uuid) this.erase(msg.id, msg.from);
       return;
     }
+    if (msg.t === 'say') {
+      if (msg.period !== this.clock.period) return;
+      return void this.accept(msg);
+    }
+    if (msg.t === 'part') return this.takePart(msg);
+    if (msg.t === 'get') return void this.serveMedia(msg, uuid);
+    if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
+    if (msg.t === 'relay') {
+      if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
+        this.room.usingRelay(uuid,msg.ready);
+      return;
+    }
+    if (msg.t === 'mark') {
+      if (this.canAnnotate && msg.scene === this.layer.scene && this.seatConnection(msg.from) === uuid
+        && this.boardHost.viewers().includes(uuid)) this.acceptMark(msg.from,msg.edit);
+      return;
+    }
+    if (msg.t === 'mget') {
+      if (features.boardAnnotations && this.boardOn && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
+      return;
+    }
+    if (msg.t === 'boardAck') {
+      this.boardHost.ack(msg.from, uuid, msg.id);
+      return;
+    }
+    if (msg.t === 'bget') {
+      // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
+      if (this.boardOn) {
+        this.boardHost.subscribe(msg.from, uuid);
+        if (features.boardAnnotations && this.layer.scene)
+          this.sendMarks(uuid);
+      }
+      return;
+    }
+  }
 
-    // A player's page listens to the GM only.
-    if (!this.opts.gmId || msg.from !== this.opts.gmId) return;
+  private applyRoster(msg: RosterMsg, uuid: string) {
+    if (this.phase !== 'waiting' && this.phase !== 'in') return;
+    const admitted = msg.people.some(e => e.id === this.opts.id);
+    if (!admitted) {
+      if (this.phase === 'in' && this.rosterUuid === uuid) {
+        if (!this.personal && msg.startedAt === null) return void this.close();
+        this.phase = 'waiting';
+        this.emit();
+      }
+      return;
+    }
+    if (!this.personal && msg.startedAt === null) return;
+    this.awaitingApproval = false;
+    if (this.rosterUuid !== uuid) this.directory = [];
+    const wasIn = this.phase === 'in';
+    const wasChecking = this.checking;
+    const old = this.startedAt;
+    // A late roster on the same connection cannot undo a newer Start or End.
+    if (this.rosterUuid === uuid) {
+      const closed = msg.closed ?? 0;
+      if (closed < this.clock.closed || (msg.startedAt !== null && msg.startedAt <= this.clock.closed)) return;
+      if (old !== null && (msg.startedAt ?? closed) < old) return;
+    }
+    if (old !== null && old !== msg.startedAt) {
+      this.finishPlay(msg.closedAt || Date.now());
+      if (!this.personal) return;
+    }
+    // A live GM defines the idle chat period, including after a browser change.
+    this.clock.closed = msg.closed ?? 0;
+    if (msg.startedAt !== null && msg.startedAt !== old) {
+      if (wasIn && (!wasChecking || this.chat.length)) this.divider('start', msg.startedAt);
+      this.clock.begin(msg.startedAt, Date.now());
+    }
+    if (this.rosterUuid !== uuid || msg.relay !== this.relayOffer) this.room.relay?.stop();
+    this.relayOffer = msg.relay;
+    this.rosterUuid = uuid;
+    this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
+    this.checking = this.gmWarning = false;
+    this.clock.gmAt = Date.now();
+    this.clock.remember(Date.now());
+    this.gmName = msg.gmName;
+    this.screenOn = !!msg.screen;
+    this.musicOn = !!msg.music;
+    const board = !!msg.board;
+    if (this.boardOn && !board) this.boardClient.reset();
+    if (!board || !this.boardOn) {
+      this.layer = emptyLayer();
+      this.ink = '';
+    }
+    this.boardOn = board;
+    this.enforcedTheme = msg.theme;
+    this.customTheme = msg.custom;
+    this.bigAvatars = !!msg.big;
+    this.quality = msg.quality ?? 'auto';
+    this.room.audioQuality = audioQuality(msg.audioQuality);
+    this.room.priority = priority(msg.priority);
+    this.recCall = msg.recCall === true;
+    this.showPrivate = !!msg.showPrivate;
+    this.noLog = !!msg.noLog;
+    this.spectatorLog = !!msg.logSpectators;
+    this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
+    this.roster.clear();
+    for (const e of msg.people) this.roster.set(e.id, e);
+    this.applyCaps();
+    this.phase = 'in';
+    if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
+    if (this.personal && this.startedAt !== null) this.shareHistory(msg.from, uuid);
+    this.openFiles();
+    this.syncScreen();
+    this.askBoard();
+    // Recover a missed layer even when the map itself already arrived.
+    if (features.boardAnnotations && board && this.boardWanted && msg.ink !== undefined && msg.ink !== this.ink)
+      this.room.send(make<InkRequest>(this.opts.id, {t:'mget'}), uuid);
+    this.emit();
+  }
+
+  private receiveFromGm(msg: Msg, uuid: string) {
     if (msg.t === 'approval') {
-      if (!this.opts.guest || this.room.peers.get(msg.from)?.uuid !== uuid) return;
+      if (!this.opts.guest) return;
       if (this.phase === 'in' && msg.waiting && this.rosterUuid !== uuid) {
         this.phase = 'waiting';
         this.room.setAdmitted?.(false);
@@ -2481,96 +2536,28 @@ export class Session {
       }
       return;
     }
-    if (msg.t === 'roster') {
-      if (this.phase !== 'waiting' && this.phase !== 'in') return;
-      const admitted = msg.people.some(e => e.id === this.opts.id);
-      if (!admitted) {
-        if (this.phase === 'in' && this.rosterUuid === uuid) {
-          if (!this.personal && msg.startedAt === null) return void this.close();
-          this.phase = 'waiting';
-          this.emit();
-        }
-        return;
-      }
-      if (!this.personal && msg.startedAt === null) return;
-      this.awaitingApproval = false;
-      if (this.rosterUuid !== uuid) this.directory = [];
-      const wasIn = this.phase === 'in';
-      const wasChecking = this.checking;
-      const old = this.startedAt;
-      // A late roster on the same connection cannot undo a newer Start or End.
-      if (this.rosterUuid === uuid) {
-        const closed = msg.closed ?? 0;
-        if (closed < this.clock.closed || (msg.startedAt !== null && msg.startedAt <= this.clock.closed)) return;
-        if (old !== null && (msg.startedAt ?? closed) < old) return;
-      }
-      if (old !== null && old !== msg.startedAt) {
-        this.finishPlay(msg.closedAt || Date.now());
-        if (!this.personal) return;
-      }
-      // A live GM defines the idle chat period, including after a browser change.
-      this.clock.closed = msg.closed ?? 0;
-      if (msg.startedAt !== null && msg.startedAt !== old) {
-        if (wasIn && (!wasChecking || this.chat.length)) this.divider('start', msg.startedAt);
-        this.clock.begin(msg.startedAt, Date.now());
-      }
-      if (this.rosterUuid !== uuid || msg.relay !== this.relayOffer) this.room.relay?.stop();
-      this.relayOffer = msg.relay;
-      this.rosterUuid = uuid;
-      this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
-      this.checking = this.gmWarning = false;
-      this.clock.gmAt = Date.now();
-      this.clock.remember(Date.now());
-      this.gmName = msg.gmName;
-      this.screenOn = !!msg.screen;
-      this.musicOn = !!msg.music;
-      const board = !!msg.board;
-      if (this.boardOn && !board) this.boardClient.reset();
-      if (!board || !this.boardOn) {
-        this.layer = emptyLayer();
-        this.ink = '';
-      }
-      this.boardOn = board;
-      this.enforcedTheme = msg.theme;
-      this.customTheme = msg.custom;
-      this.bigAvatars = !!msg.big;
-      this.quality = msg.quality ?? 'auto';
-      this.room.audioQuality = audioQuality(msg.audioQuality);
-      this.room.priority = priority(msg.priority);
-      this.recCall = msg.recCall === true;
-      this.showPrivate = !!msg.showPrivate;
-      this.noLog = !!msg.noLog;
-      this.spectatorLog = !!msg.logSpectators;
-      this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
-      this.roster.clear();
-      for (const e of msg.people) this.roster.set(e.id, e);
-      this.applyCaps();
-      this.phase = 'in';
-      if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
-      if (this.personal && this.startedAt !== null) this.shareHistory(msg.from, uuid);
-      this.openFiles();
-      this.syncScreen();
-      this.askBoard();
-      // Recover a missed layer even when the map itself already arrived.
-      if (features.boardAnnotations && board && this.boardWanted && msg.ink !== undefined && msg.ink !== this.ink)
-        this.room.send(make<InkRequest>(this.opts.id, {t:'mget'}), uuid);
-      this.emit();
-    } else if (msg.t === 'archive') {
-      if (this.phase === 'in' && this.archive && this.rosterUuid === uuid &&
+    if (msg.t === 'roster') return this.applyRoster(msg, uuid);
+    if (msg.t === 'denied') return this.reject(msg.reason === 'link' ? 'denied' : msg.reason);
+    if (msg.t === 'end') {
+      if (msg.startedAt === this.startedAt) this.finishPlay(msg.at);
+      return;
+    }
+    if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
+    if (msg.t === 'archive') {
+      if (this.archive &&
           msg.line.period === this.startedAt && this.archivePeriod === this.startedAt && this.logSaved) {
         this.archive.save(forSeat(msg.line, msg.from));
       }
     } else if (msg.t === 'seats') {
-      if (!this.personal || this.phase !== 'in' || uuid !== this.rosterUuid) return;
+      if (!this.personal) return;
       this.directory = msg.seats;
       this.emit();
     } else if (msg.t === 'fres' || msg.t === 'fpart') {
       // Only from the GM page that let this page in.
-      if (uuid !== this.rosterUuid) return;
       if (msg.t === 'fres') this.takeFileRes(msg);
       else this.takeFilePiece(msg);
     } else if (msg.t === 'marks') {
-      if (!features.boardAnnotations || this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+      if (!features.boardAnnotations || !this.boardOn) return;
       const layer = this.inkReceiver.take(msg);
       if (!layer) return;
       this.ink = msg.ink;
@@ -2578,12 +2565,12 @@ export class Session {
       this.emit();
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.
-      if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+      if (!this.boardOn) return;
       if (msg.t === 'board') {
         if (this.boardClient.take(msg)) this.room.send(make<BoardAckMsg>(this.opts.id, { t: 'boardAck', id: msg.id }), uuid);
       } else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
-      if (this.phase !== 'in' || uuid !== this.rosterUuid || msg.period !== this.clock.period) return;
+      if (msg.period !== this.clock.period) return;
       for (const item of msg.items) if (item.deleted) this.clearAttachment(item.id);
       this.chat = upsert(this.chat, msg.items);
       this.received(msg.items);
@@ -2597,7 +2584,6 @@ export class Session {
     } else if (msg.t === 'ring' || msg.t === 'mute' || msg.t === 'cameraOff') {
       // Only the GM page that let this page in may ring it or mute it: the connection the
       // roster came over (the room already checks that "from" matches the connection).
-      if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
       if (msg.t === 'ring') {
         this.rangAll = msg.all === true;
         this.rang++;
@@ -2606,10 +2592,6 @@ export class Session {
         else this.mutedByGm++;
       }
       this.emit();
-    } else if (msg.t === 'denied') {
-      this.reject(msg.reason === 'link' ? 'denied' : msg.reason);
-    } else if (msg.t === 'end') {
-      if (msg.startedAt === this.startedAt && this.room.peers.get(msg.from)?.uuid === uuid) this.finishPlay(msg.at);
     }
   }
 }
