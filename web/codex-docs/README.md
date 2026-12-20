@@ -11,7 +11,8 @@ The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rena
 | Topic | Read here |
 | --- | --- |
 | 20 December playtest | [Bugs and requests in Russian](feedback-2026-12-20.ru.md) · [Wish IDs and status](wishes.md#playtest-on-20-december-2026) |
-| Latest delivery | [Fifteen follow-up tasks and checks](round-two.md) · [Optional camera relay](relay.md) |
+| Current test build | [Twelve playtest fixes and decisions](feedback-2026-12-20.ru.md#проверка-изменений) |
+| Earlier delivery | [Fifteen follow-up tasks and checks](round-two.md) · [Optional camera relay](relay.md) |
 | Delivered through `e015665` | [Seven implementation tasks, verification and limits](delivery.md) |
 | Feedback after trying that build | [GM observations, decisions, reasons and Codex proposals in Russian](feedback-2026-12-19.ru.md) |
 | What the quality switch does and how VDO.Ninja compares | [Links, bandwidth, recording and optional SFU in Russian](media.ru.md) |

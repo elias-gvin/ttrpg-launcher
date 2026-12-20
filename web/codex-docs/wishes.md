@@ -221,21 +221,21 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 
 ## Playtest on 20 December 2026
 
-[GM feedback, recording timestamps, code findings and suggested checks](feedback-2026-12-20.ru.md). These are backlog items. **Open** marks ideas or design choices still under discussion.
+[GM feedback, recording timestamps, code findings and suggested checks](feedback-2026-12-20.ru.md). See [what shipped for testing](feedback-2026-12-20.ru.md#проверка-изменений). U24 is deferred and G24 remains parked.
 
 | ID | Status | GM request or finding | Scope and checks |
 | --- | --- | --- | --- |
-| U23 | Keep | Stage a file picked with the chat paperclip in the draft until **Send**. | Extend U09. Show the attachment and recipient. Allow removal before sending. Review paste and drop separately. |
-| G22 | Open | Let authors delete their own chat messages and leave a visible deletion notice. | Decide how this affects rolls, attachments, offline copies and saved logs. |
-| U24 | Open | Improve scaling. Consider separate text size and interface size controls. | Extend U05. Check readability, wrapping and access to controls at large sizes on narrow panels. |
+| U23 | Keep | Stage a file picked with the chat paperclip in the draft until **Send**. | Extend U09. Show the attachment and recipient. Allow removal before sending. Use the same draft for paste and drop. |
+| G22 | Keep | Let authors delete their own chat messages and leave a visible deletion notice. | Preserve rolls, saved logs and downloads. Replace the original entry in live chat. |
+| U24 | Later | Improve scaling. Consider separate text size and interface size controls. | Extend U05. Check readability, wrapping and access to controls at large sizes on narrow panels. |
 | U25 | Keep | Keep attachment errors with long filenames inside the chat form. | A 5.4 MB file exceeded the 3.2 MB limit. The error overlapped the settings rail. Preserve both sizes. |
 | G23 | Keep | Fix player **Pen** strokes losing their shape while drawing. | See G21. If a usable fix is too costly, disable annotations via `boardAnnotations`. Keep ordinary board viewing and GM editing available. |
 | G24 | Later | The GM wants native co-editing only if it is simple and largely built in. | [The 0.18.1 check](feedback-2026-12-20.ru.md#g24) found element merging only. Defer custom synchronization. G23 can be addressed independently. |
 | U26 | Keep | Include yourself in the **Speaker** layout when you talk. | Extend U11. Apply the usual timing to local speech, with and without a board or screen. Verify camera and avatar cases. |
 | U27 | Keep | Keep **Mute** visible in the GM’s participant menu when the player’s mic is off. | Extend G06. Grey it out and disable it. Re-enable it when the mic comes on. Keep the participant’s ability to unmute. |
-| G25 | Open | Give the GM a way to turn off a player’s camera for the table without disconnecting them. | Codex suggests the same one-way control as mic mute. Only the player can turn their camera back on. |
+| G25 | Keep | Give the GM a way to turn off a player’s camera for the table without disconnecting them. | Codex suggests the same one-way control as mic mute. Only the player can turn their camera back on. |
 | U28 | Keep | Stop implying the GM must click to admit someone during automatic session checks. | Show **Checking session…** once. Reserve approval wording for an actual pending request. |
-| T21 | Open | The GM proposes an optional checkbox to request approval when someone joins. | [Entry policy and trade-offs](feedback-2026-12-20.ru.md#t21). Decide who needs approval and how this interacts with T05, joining without the GM. |
+| T21 | Keep | The GM proposes an optional checkbox to request approval when someone joins. | [Entry policy and trade-offs](feedback-2026-12-20.ru.md#t21). Opt-in for shared guest and spectator links. Keep permanent seats and OBS automatic. |
 | T22 | Keep | A player following the same personal link on a computer while playing on a phone gets stuck waiting for the GM until the phone leaves. | [T02 takeover missing](feedback-2026-12-20.ru.md#t22). Offer an explicit switch or cancel on the second device. Keep one active seat and preserve unsent work on the first device. Independent of T21. |
-| G26 | Open | [Simplify temporary annotations](feedback-2026-12-20.ru.md#g26) to Pen, color, width, personal Undo / Redo and Clear mine. Remove the list of marks. | Builds on G23. The GM suggests keeping only Clear all annotations for moderation. Separate the GM’s regular drawing tools and the permission to annotate. |
+| G26 | Keep | [Simplify temporary annotations](feedback-2026-12-20.ru.md#g26) to Pen, color, width, personal Undo / Redo and Clear mine. Remove the list of marks. | Builds on G23. The GM suggests keeping only Clear all annotations for moderation. Separate the GM’s regular drawing tools and the permission to annotate. |
 | U29 | Keep | [Annotations were missing on a phone](feedback-2026-12-20.ru.md#u29). | Verify visibility of existing strokes and access to drawing controls separately. Compare the same player role on phone and desktop, including late joins and rotation. |

@@ -5,7 +5,7 @@ The [GitHub repository](https://github.com/elias-gvin/ttrpg-ninja) connects dire
 
 | Branch | Address | Purpose |
 | --- | --- | --- |
-| `web-app-v1` | Local development | Day-to-day work. Pushes here leave both sites alone. |
+| `develop` | Local development | Day-to-day work. Pushes here leave both sites alone. |
 | `test` | [test.ttrpg-ninja.pages.dev](https://test.ttrpg-ninja.pages.dev/) | Public preview. The [branch alias](https://developers.cloudflare.com/pages/configuration/preview-deployments/) keeps the test link stable across successful builds. |
 | `main` | [ttrpg-ninja.pages.dev](https://ttrpg-ninja.pages.dev/) | Stable releases. Use this origin for games, invitations and OBS. |
 
