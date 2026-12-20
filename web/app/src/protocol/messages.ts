@@ -27,7 +27,7 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // files panel would wait in vain with no hint to reload, so pages are told to reload instead.
 // 8: seat files are local. Only legacy imports use the GM's file service.
 // 9: presence and an active session are independent. Never interpret idle as live play.
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -226,7 +226,7 @@ export function make<M extends Msg>(from: string, body: Body<M>): M {
 
 export type Parsed =
   | { ok: true; msg: Msg }
-  | { ok: false; reason: 'not-ours' | 'newer-version' | 'malformed' };
+  | { ok: false; reason: 'not-ours' | 'newer-version' | 'older-version' | 'malformed' };
 
 export function parse(data: unknown): Parsed {
   if (!data || typeof data !== 'object') return { ok: false, reason: 'not-ours' };
@@ -235,6 +235,7 @@ export function parse(data: unknown): Parsed {
   if (typeof d.v !== 'number' || typeof d.from !== 'string' || typeof d.t !== 'string') {
     return { ok: false, reason: 'malformed' };
   }
+  if (d.v < PROTOCOL) return { ok: false, reason: 'older-version' };
   if (d.v > PROTOCOL) return { ok: false, reason: 'newer-version' };
   const bad = { ok: false, reason: 'malformed' } as const;
   const time = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;

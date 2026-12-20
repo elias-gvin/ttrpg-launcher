@@ -94,3 +94,69 @@ it('retries missing blocks, ignores other peers and rejects byte corruption', as
   await t.receive('bob', wrong);
   await expect(pending).rejects.toThrow(/did not match/);
 });
+
+function restoreFixture() {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const reads: Block[] = [];
+  const requests: Extract<SyncBody, { op: 'request' }>[] = [];
+  const save = vi.fn(async () => 'Map.png');
+  const sync = new Replicas('game', 'player', false, {
+    peers: () => ['gm'], ready: () => true, savingData: () => false,
+    list: async () => [], read: async () => new Blob(), save, changed() {},
+    send: (_, msg) => {
+      if (msg.op === 'read') reads.push(msg);
+      if (msg.op === 'request') requests.push(msg);
+      return true;
+    },
+  });
+  return { sync, reads, requests, save };
+}
+
+it('restores a 3.2 MB file even when the 267 blocks take over three minutes', async () => {
+  const { sync, reads, requests, save } = restoreFixture();
+  const blob = new Blob([new Uint8Array(3_200_000)]);
+  const map = { ...file, name: 'Map.png', bytes: blob.size, hash: await digest(blob) };
+  let now = Date.now();
+  const host = new Transfers((_, block) => { sync.receive('gm', block); return true; }, () => true);
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const timer = globalThis.setTimeout;
+  vi.stubGlobal('setTimeout', (fn: () => void, ms: number) => {
+    if (ms !== 750) return timer(fn, ms);
+    now += ms;
+    fn();
+  });
+  try {
+    sync.restore('gm', map);
+    const offer = { ...requests[0], op: 'restore' as const, token: host.offer('p', blob) };
+    sync.receive('gm', offer);
+    sync.receive('gm', offer);
+    let blocks = 0;
+    while (reads.length) {
+      await host.receive('p', reads.shift()!);
+      sync.tick(now);
+      blocks++;
+    }
+    expect(blocks).toBe(267);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(sync.error).toBe('');
+    expect(sync.busy).toBe(false);
+  } finally { clock.mockRestore(); sync.stop(); }
+});
+
+it('bounds a missing answer, ignores stale replies and retries stalled blocks before giving up', async () => {
+  const { sync, reads, requests, save } = restoreFixture();
+  sync.restore('gm', file);
+  sync.tick(Date.now() + 91_000);
+  expect(sync.busy).toBe(false);
+  sync.restore('gm', file);
+  const answer = (i: number) => ({ ...requests[i], op: 'restore' as const, token: crypto.randomUUID() });
+  sync.receive('gm', answer(0));
+  expect(reads).toHaveLength(0);
+  sync.receive('gm', answer(1));
+  for (let i = 1; i <= 5; i++) sync.tick(Date.now() + i * 5000);
+  await vi.waitFor(() => expect(sync.busy).toBe(false));
+  expect(reads).toHaveLength(5);
+  expect(sync.error).toContain('Peer unavailable');
+  expect(save).not.toHaveBeenCalled();
+  sync.stop();
+});

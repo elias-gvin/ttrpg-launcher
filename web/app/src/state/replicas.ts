@@ -6,8 +6,10 @@ interface Version extends FileEntry { hash: string }
 interface Replica extends Version { blob: Blob }
 export type SyncBody = Block | { op: 'probe' | 'full' }
   | { op: 'index'; files: Version[] }
-  | { op: 'put' | 'restore'; file: Version; token: string; base?: string }
-  | { op: 'request' | 'saved'; file: Version };
+  | { op: 'put'; file: Version; token: string; base?: string }
+  | { op: 'saved'; file: Version }
+  | { op: 'request'; file: Version; request: string }
+  | { op: 'restore'; file: Version; request: string; token: string };
 
 const hash = (x: unknown) => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
 function eligible(f: FileEntry) {
@@ -20,9 +22,12 @@ export function validSync(b: SyncBody) {
     case 'probe': case 'full': return true;
     case 'read': case 'data': return validBlock(b);
     case 'index': return Array.isArray(b.files) && b.files.length <= 100 && b.files.every(version);
-    case 'put': case 'restore': return version(b.file) && (b.base === undefined || hash(b.base))
+    case 'put': return version(b.file) && (b.base === undefined || hash(b.base))
       && typeof b.token === 'string' && b.token.length === 36;
-    case 'request': case 'saved': return version(b.file);
+    case 'request': case 'restore':
+      return version(b.file) && typeof b.request === 'string' && b.request.length === 36
+        && (b.op === 'request' || (typeof b.token === 'string' && b.token.length === 36));
+    case 'saved': return version(b.file);
     default: return false;
   }
 }
@@ -95,7 +100,7 @@ export class Replicas {
   private generation = 0;
   private stopped = false;
   private versions: Version[] = [];
-  private requested?: { peer: string; file: Version; until: number };
+  private requested?: { peer: string; file: Version; request: string; until?: number };
   readonly flags: Flags;
   status = '';
   error = '';
@@ -156,7 +161,7 @@ export class Replicas {
     if (this.once && now >= this.once) { this.reset(); this.io.changed(); }
     if (!this.active) return;
     this.transfers.tick(now);
-    if (this.requested && now >= this.requested.until) {
+    if (this.requested?.until !== undefined && now >= this.requested.until) {
       this.requested = undefined;
       this.fail(new Error('Restore timed out. Your files are unchanged.'));
     }
@@ -221,9 +226,10 @@ export class Replicas {
   }
   restore(peer: string, file: Version) {
     if (!this.flags.mine || this.busy || !this.io.ready() || !this.active) return;
-    this.requested = { peer, file, until: Date.now() + 90_000 };
+    const request = crypto.randomUUID();
+    this.requested = { peer, file, request, until: Date.now() + 90_000 };
     this.error = '';
-    this.io.send(peer, { op: 'request', file });
+    this.io.send(peer, { op: 'request', file, request });
     this.io.changed();
   }
   receive(id: string, msg: SyncBody) {
@@ -243,7 +249,7 @@ export class Replicas {
       if (m.op === 'request') {
         const file = await copies.get(m.file.name);
         if (current() && file && file.hash === m.file.hash) this.io.send(id, {
-          op: 'restore', file: m.file, token: this.transfers.offer(id, file.blob),
+          op: 'restore', request: m.request, file: m.file, token: this.transfers.offer(id, file.blob),
         });
         return;
       }
@@ -289,16 +295,25 @@ export class Replicas {
       await this.bases.put(this.base(id, m.file), m.file.hash);
       if (current()) return this.push(id, peer);
     }
-    if (m.op === 'restore' && this.requested?.peer === id && m.file.name === this.requested.file.name &&
-        m.file.hash === this.requested.file.hash) {
-      const request = this.requested;
-      try {
-        const blob = await this.transfers.fetch(id, m.token, m.file.bytes, m.file.hash);
-        if (!current() || this.requested !== request || !this.io.ready()) return;
-        const name = await this.io.save(m.file.name, blob);
-        this.status = 'Restored ' + name;
-        this.scanAt = 0;
-      } finally { this.requested = undefined; this.io.changed(); }
+    const job = this.requested;
+    if (m.op !== 'restore' || job?.until === undefined || job.request !== m.request || id !== job.peer ||
+        job.file.name !== m.file.name || job.file.hash !== m.file.hash) return;
+    // The initial deadline covers the offer only. Transfers handles stalls per block.
+    job.until = undefined;
+    try {
+      const blob = await this.transfers.fetch(id, m.token, job.file.bytes, job.file.hash);
+      if (!current() || this.requested !== job || !this.io.ready()) return;
+      const name = await this.io.save(job.file.name, blob);
+      if (this.requested !== job) return;
+      this.status = 'Restored ' + name;
+      this.scanAt = 0;
+    } catch (e) {
+      if (this.requested === job) this.fail(e);
+    } finally {
+      if (this.requested === job) {
+        this.requested = undefined;
+        this.io.changed();
+      }
     }
   }
 }

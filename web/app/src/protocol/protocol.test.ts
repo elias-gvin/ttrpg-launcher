@@ -84,10 +84,15 @@ describe('messages', () => {
     expect(parse({ app: 'table', v: PROTOCOL + 1, from: 'u1', t: 'bye' }))
       .toEqual({ ok: false, reason: 'newer-version' });
   });
+  it('flags the previous single-layer annotation packet before decoding the new format', () => {
+    const packet = { app: 'table', v: 9, from: 'gm', t: 'marks', layer: [] };
+    expect(parse(packet)).toEqual({ ok: false, reason: 'older-version' });
+    expect(parse({ ...packet, v: PROTOCOL })).toEqual({ ok: false, reason: 'malformed' });
+  });
   it('rejects malformed messages', () => {
-    expect(parse({ app: 'table', v: 1, from: 'u1', t: 'media', mic: 'yes', cam: true, name: 'x' }))
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'u1', t: 'media', mic: 'yes', cam: true, name: 'x' }))
       .toEqual({ ok: false, reason: 'malformed' });
-    expect(parse({ app: 'table', v: 1, from: 'u1', t: 'nope' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'u1', t: 'nope' })).toEqual({ ok: false, reason: 'malformed' });
     expect(parse({ app: 'table', v: 1, t: 'bye' })).toEqual({ ok: false, reason: 'malformed' });
   });
   it('"gone" for a picture: well formed or dropped', () => {

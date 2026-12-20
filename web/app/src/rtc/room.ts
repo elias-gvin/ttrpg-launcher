@@ -78,6 +78,7 @@ export class Room {
   status: RoomStatus = 'connecting';
   /** Set when a peer runs a newer version of the site than this page. */
   newerVersionSeen = false;
+  olderVersionSeen = false;
   /** Called after anything above changed. */
   onChange: () => void = () => undefined;
   /** Messages the room itself does not handle (hello, roster, ...), with the sender's connection ID. */
@@ -891,6 +892,10 @@ export class Room {
       }
       const r = parse(d.data);
       if (!r.ok) {
+        if (r.reason === 'older-version' && !this.olderVersionSeen) {
+          this.olderVersionSeen = true;
+          this.onChange();
+        }
         if (r.reason === 'newer-version' && !this.newerVersionSeen) {
           this.newerVersionSeen = true;
           this.onChange();
