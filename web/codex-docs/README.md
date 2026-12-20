@@ -1,5 +1,7 @@
 # TTRPG.Ninja · GM and Codex design notes
 
+**[Review of the test build at 25f4201](review-25f4201.ru.md)** · Four reproduced failure cases and a plan for improving reliability without a full rewrite.
+
 **[Second review at 0aabb43](review-0aabb43.md)** · Reproduced board data loss, OBS audio routing, direct messages, long sessions and a delivery order for the revised design.
 
 20 December 2026 · Working guide for the GM, Claude and Codex
