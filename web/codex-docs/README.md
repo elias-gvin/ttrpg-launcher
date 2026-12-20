@@ -2,14 +2,15 @@
 
 **[Second review at 0aabb43](review-0aabb43.md)** · Reproduced board data loss, OBS audio routing, direct messages, long sessions and a delivery order for the revised design.
 
-19 December 2026 · Working guide for the GM, Claude and Codex
+20 December 2026 · Working guide for the GM, Claude and Codex
 
 ## Current handoff
 
 The GM chose **TTRPG.Ninja** for the web app. The GM will handle the GitHub rename. The launcher remains a separate tool. Older documents may still use earlier names.
 
-| 19 December 2026 | Read here |
+| Topic | Read here |
 | --- | --- |
+| 20 December playtest | [Bugs and requests in Russian](feedback-2026-12-20.ru.md) · [Wish IDs and status](wishes.md#playtest-on-20-december-2026) |
 | Latest delivery | [Fifteen follow-up tasks and checks](round-two.md) · [Optional camera relay](relay.md) |
 | Delivered through `e015665` | [Seven implementation tasks, verification and limits](delivery.md) |
 | Feedback after trying that build | [GM observations, decisions, reasons and Codex proposals in Russian](feedback-2026-12-19.ru.md) |

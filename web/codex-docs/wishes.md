@@ -1,6 +1,6 @@
 # GM wish register
 
-[Guide](README.md) · 19 December 2026 · [Glossary](glossary.md) · [Engineering](technology.md) · [Acceptance checks](playtest.ru.md)
+[Guide](README.md) · 20 December 2026 · [Glossary](glossary.md) · [Engineering](technology.md) · [Acceptance checks](playtest.ru.md)
 
 **Read the status as intent.** Core = essential to the GM’s games. Keep = accepted direction, possibly unfinished. Later = preserve for future work. Open = question, interest or trial. Replaced = historical idea with a newer answer. Out = deliberately excluded for now. Evidence of implementation lives in [the review](review-0aabb43.md), code and tests. A Keep row does not promise a release date.
 
@@ -141,7 +141,7 @@ These rows preserve the later conversation, including changes to older wishes. L
 | ID | Status | Wish and reason | Record |
 | --- | --- | --- | --- |
 | T01 | Keep | One seat per game. Its personal invitation is sufficient for access, including available personal files. Manage names, avatars and characters yourself. No account or device enrollment. | [Seats](decisions.md#seats-and-access) |
-| T02 | Keep | Explicit takeover on a second device. Preserve unsent work on the old one. A new device can retrieve only available copies. | [Devices](decentralization.md#switching-devices) |
+| T02 | Keep | Explicit takeover on a second device. Preserve unsent work on the old one. A new device can retrieve only available copies. | [Devices](decentralization.md#switching-devices) · [T22 playtest](feedback-2026-12-20.ru.md#t22) |
 | T03 | Later | Make a guest permanent without creating a moderation system. Shared guest identities need an explicit transition. | [Seats](decisions.md#seats-and-access) |
 | T04 | Keep | Leave voluntarily, Kick with immediate rejoin allowed, remove a seat for cleanup or permanent exclusion, replace one key or reset all. Preserve available metadata and files. | [Seats](decisions.md#seats-and-access) |
 | T05 | Keep | Permanent players can meet from an empty table and use a new invitation without GM. Apply newer known GM rules even with file sync off. Accept delayed revocation among disconnected friends. | [Admission](decentralization.md#admission-and-updates) |
@@ -211,10 +211,31 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | G19 | Keep | Consistent board open and save actions starting in the GM’s game folder. | Avoid extra dialogs and folder hunting. Protect the current drawing and original scene file. |
 | G20 | Keep | Fix the GM’s grid missing for players. | A shared tactical map needs the same reference points after edits, joins and reconnects. |
 | U22 | Keep | Compare what GM, players, guests, spectators and OBS actually see and hear. | Separate defects from intentional audience, layout, follow, volume and data-saving differences. Local audit complete. Physical-device checks remain. |
-| G21 | Keep | Limited simultaneous board editing under `boardAnnotations`. | GM wants small changes if practical. Codex suggests own annotations, with GM control of the base scene. Full co-editing stays deferred. |
+| G21 | Keep | Limited simultaneous board editing under `boardAnnotations`. | The first trial used temporary marks over a GM-controlled scene. [G23, G24 and G26](#playtest-on-20-december-2026) cover pen quality, native co-editing and simpler controls. |
 | M01 | Keep | Explain and verify Best / Same as the call during recording. | The old hint contradicted the live switch. Verified with synthetic OBS footage. Test a real session next. |
 | M02 | Keep | GM chooses video priority between call and OBS. Default to proportional reduction when upload is insufficient. | GM selected D with C as the default. Preserve participant resource limits. |
 | M03 | Open | Codex proposes separate capture, send, receive, OBS link and local recording controls, with simple presets. | Receiver demand, available upload, mobile limits and recording quality can differ. |
 | M04 | Open | Codex proposes actual media statistics and prioritizing speech and live events over background transfer. | Observe congestion before tuning quality. Keep diagnostics optional and avoid exposing invitations. |
 | M05 | Keep | Offer an optional SFU under `sfu`, starting with the GM camera. Keep ordinary P2P play available. | Reduce upload for multiple viewers. Meshcast is acceptable to evaluate. Allow for a future home server or rented host. No provider commitment. |
 | E06 | Keep | Gate risky experiments separately. Preserve core play, existing data and explicit consent. | The GM requested SFU, annotations and other risky capabilities. See [deployment flags](technology.md#feature-flags) for scope and defaults. |
+
+## Playtest on 20 December 2026
+
+[GM feedback, recording timestamps, code findings and suggested checks](feedback-2026-12-20.ru.md). These are backlog items. **Open** marks ideas or design choices still under discussion.
+
+| ID | Status | GM request or finding | Scope and checks |
+| --- | --- | --- | --- |
+| U23 | Keep | Stage a file picked with the chat paperclip in the draft until **Send**. | Extend U09. Show the attachment and recipient. Allow removal before sending. Review paste and drop separately. |
+| G22 | Open | Let authors delete their own chat messages and leave a visible deletion notice. | Decide how this affects rolls, attachments, offline copies and saved logs. |
+| U24 | Open | Improve scaling. Consider separate text size and interface size controls. | Extend U05. Check readability, wrapping and access to controls at large sizes on narrow panels. |
+| U25 | Keep | Keep attachment errors with long filenames inside the chat form. | A 5.4 MB file exceeded the 3.2 MB limit. The error overlapped the settings rail. Preserve both sizes. |
+| G23 | Keep | Fix player **Pen** strokes losing their shape while drawing. | See G21. If a usable fix is too costly, disable annotations via `boardAnnotations`. Keep ordinary board viewing and GM editing available. |
+| G24 | Later | The GM wants native co-editing only if it is simple and largely built in. | [The 0.18.1 check](feedback-2026-12-20.ru.md#g24) found element merging only. Defer custom synchronization. G23 can be addressed independently. |
+| U26 | Keep | Include yourself in the **Speaker** layout when you talk. | Extend U11. Apply the usual timing to local speech, with and without a board or screen. Verify camera and avatar cases. |
+| U27 | Keep | Keep **Mute** visible in the GM’s participant menu when the player’s mic is off. | Extend G06. Grey it out and disable it. Re-enable it when the mic comes on. Keep the participant’s ability to unmute. |
+| G25 | Open | Give the GM a way to turn off a player’s camera for the table without disconnecting them. | Codex suggests the same one-way control as mic mute. Only the player can turn their camera back on. |
+| U28 | Keep | Stop implying the GM must click to admit someone during automatic session checks. | Show **Checking session…** once. Reserve approval wording for an actual pending request. |
+| T21 | Open | The GM proposes an optional checkbox to request approval when someone joins. | [Entry policy and trade-offs](feedback-2026-12-20.ru.md#t21). Decide who needs approval and how this interacts with T05, joining without the GM. |
+| T22 | Keep | A player following the same personal link on a computer while playing on a phone gets stuck waiting for the GM until the phone leaves. | [T02 takeover missing](feedback-2026-12-20.ru.md#t22). Offer an explicit switch or cancel on the second device. Keep one active seat and preserve unsent work on the first device. Independent of T21. |
+| G26 | Open | [Simplify temporary annotations](feedback-2026-12-20.ru.md#g26) to Pen, color, width, personal Undo / Redo and Clear mine. Remove the list of marks. | Builds on G23. The GM suggests keeping only Clear all annotations for moderation. Separate the GM’s regular drawing tools and the permission to annotate. |
+| U29 | Keep | [Annotations were missing on a phone](feedback-2026-12-20.ru.md#u29). | Verify visibility of existing strokes and access to drawing controls separately. Compare the same player role on phone and desktop, including late joins and rotation. |
