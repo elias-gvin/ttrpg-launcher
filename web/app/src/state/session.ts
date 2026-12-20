@@ -4,7 +4,7 @@
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
-import { applyEdit, emptyLayer, type Edit } from './marks';
+import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
 import type { RelayMsg, MarksMsg, EditMsg, InkRequest } from '../protocol/messages';
 import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
@@ -613,6 +613,8 @@ export class Session {
   boardOn = false;
   layer = emptyLayer();
   private ink = '';
+  private inkHistory = new InkHistory();
+  private inkReceiver = new InkReceiver();
   get author() { return this.opts.id; }
   get canAnnotate() {
     return features.boardAnnotations && this.boardOn && this.startedAt !== null && this.phase === 'in'
@@ -620,19 +622,24 @@ export class Session {
   }
   allowMarks(on: boolean) {
     if (!this.isGm || !this.canAnnotate) return;
-    this.layer = {scene:on ? crypto.randomUUID().replaceAll('-','') : '', marks:[]};
+    this.layer = emptyLayer(on ? crypto.randomUUID() : '');
+    this.inkHistory = new InkHistory();
     this.publishMarks();
   }
-  private sendMarks(uuid: string) {
-    this.room.send(make<MarksMsg>(this.opts.id, {t:'marks', layer:this.layer, ink:this.ink}), uuid);
+  private sendMarks(uuid: string, snapshot = JSON.stringify(this.layer)) {
+    const n = Math.ceil(snapshot.length / INK_CHUNK);
+    for (let i=0; i<n; i++) this.room.send(make<MarksMsg>(this.opts.id, {
+      t:'marks', ink:this.ink, i, n, data:snapshot.slice(i*INK_CHUNK, (i+1)*INK_CHUNK),
+    }), uuid);
   }
   private publishMarks() {
     this.ink = this.layer.scene ? crypto.randomUUID() : '';
-    for (const uuid of this.boardHost.viewers()) this.sendMarks(uuid);
+    const snapshot = JSON.stringify(this.layer);
+    for (const uuid of this.boardHost.viewers()) this.sendMarks(uuid, snapshot);
     this.emit();
   }
   private acceptMark(id:string, edit:Edit) {
-    const next = applyEdit(this.layer, edit, id, id === this.opts.id);
+    const next = this.inkHistory.apply(this.layer, edit, id);
     if (next === this.layer) return;
     this.layer = next;
     this.publishMarks();
@@ -681,6 +688,7 @@ export class Session {
     if (!this.opts.gm || !this.boardOn) return;
     this.boardOn = false;
     this.layer = emptyLayer();
+    this.inkHistory = new InkHistory();
     this.boardHost.reset();
     this.log({ type: 'board', on: false });
     if (tell) {
@@ -2486,8 +2494,10 @@ export class Session {
       else this.takeFilePiece(msg);
     } else if (msg.t === 'marks') {
       if (!features.boardAnnotations || this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
+      const layer = this.inkReceiver.take(msg);
+      if (!layer) return;
       this.ink = msg.ink;
-      this.layer = msg.layer;
+      this.layer = layer;
       this.emit();
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.

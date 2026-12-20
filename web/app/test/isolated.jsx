@@ -16,6 +16,7 @@ holder.style = 'position:fixed;inset:0;z-index:50000;background:black';
 document.body.appendChild(holder);
 const root = createRoot(holder);
 
+import { emptyLayer, InkHistory } from '../src/state/marks';
 import { BoardClient } from '../src/state/board';
 window.viewer = (role) => {
   const boardClient = new BoardClient();
@@ -25,10 +26,18 @@ window.viewer = (role) => {
       bg: '#fff3bf', grid: { gridModeEnabled: on, gridSize: 24, gridStep: 4 } }),
   });
   window.sendGrid(true);
-  root.render(<Board key={role} session={{ boardClient, wantBoard() {}, isGm: false, role }} follow={role === 'rec' ? 'always' : undefined} />);
+  const history = new InkHistory();
+  let notify;
+  const session = window.inkSession = {
+    boardClient, wantBoard() {}, isGm:false, role, author:'a', layer:emptyLayer('test'), canAnnotate:role==='player',
+    subscribe(fn) { notify = fn; return () => {}; },
+    annotate(edit) { this.layer = history.apply(this.layer,edit,'a'); notify(); },
+  };
+  root.render(<Board key={role} session={session} follow={role === 'rec' ? 'always' : undefined} />);
 };
 
 const board = {
+  layer:emptyLayer(),
   isGm: true,
   log() {},
   boardHost: { setScene() {}, setView() {} },

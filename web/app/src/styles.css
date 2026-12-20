@@ -372,11 +372,17 @@ body.resizing { cursor: col-resize; user-select: none; }
 .marks-tools summary { cursor:pointer; }
 @media (max-width: 700px), (max-height: 480px) {
   .board-in .marks-tools { top: 8px; right: 8px; max-height: calc(100% - 16px); }
-  .marks-tools summary, .board-in .marks-tools button { min-height: 40px; line-height: 40px; }
+  .marks-tools summary, .board-in .marks-tools button { min-height: 40px; }
 }
 .marks-tools > * + * { display:block; margin-top:6px; max-width:100%; overflow-wrap:anywhere; }
 .marks-tools > .inline { display: flex; }
-.marks-tools > .row { display:flex; flex-wrap:wrap; gap:4px; }
+.ink-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:4px; max-width:calc(100% - 24px); }
+.ink-tools > * + * { margin-top:0; }
+.ink-tools :is(button,input,select) { min-height:36px; min-width:36px; padding:4px; }
+.ink-tools button[title] { font-size:20px; }
+.ink-tools input[type=color] { width:36px; cursor:pointer; }
+.ink-tools select { width:auto; }
+.ink-tools small { max-width:210px; }
 .marks-tools button { font-size:13px; padding:4px 8px; }
 .board-home, .board-in { position: absolute; inset: 0; }
 .board-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }

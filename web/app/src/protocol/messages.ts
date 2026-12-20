@@ -6,7 +6,7 @@
 // (PRD §12, "version mismatch").
 
 import { channelId } from '../rtc/relay';
-import { validLayer, validEdit, type Edit, type Layer } from '../state/marks';
+import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
@@ -211,7 +211,7 @@ export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
 export type SyncMsg = Base & { t: 'sync' } & SyncBody;
 export type CaptureMsg = Base & { t: 'capture' } & CaptureBody;
-export interface MarksMsg extends Base { t:'marks'; layer:Layer; ink:string }
+export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:number; data:string }
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
@@ -235,15 +235,16 @@ export function parse(data: unknown): Parsed {
   }
   if (d.v > PROTOCOL) return { ok: false, reason: 'newer-version' };
   const bad = { ok: false, reason: 'malformed' } as const;
-  const time = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-  const positive = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+  const time = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
   if ((d.t === 'chat' || d.t === 'tableChat') && d.receipt !== undefined && (!positive(d.receipt) || !positive(d.period))) return bad;
   if ((d.t === 'say' || d.t === 'chat') && !Number.isSafeInteger(d.period)) return bad;
   switch (d.t) {
     case 'relay':
       return channelId(d.channel) && typeof d.ready === 'boolean' ? {ok:true,msg:d as unknown as RelayMsg} : bad;
     case 'marks':
-      return typeof d.ink === 'string' && d.ink.length <= 40 && validLayer(d.layer as Layer) ? {ok:true, msg:d as unknown as MarksMsg} : bad;
+      return typeof d.ink === 'string' && d.ink.length <= 40 && positive(d.n) && d.n <= INK_PARTS
+        && time(d.i) && d.i < d.n && typeof d.data === 'string' && d.data.length <= INK_CHUNK ? {ok:true, msg:d as unknown as MarksMsg} : bad;
     case 'mark':
       return typeof d.scene === 'string' && d.scene.length <= 80 && validEdit(d.edit as Edit)
         ? {ok:true, msg:d as unknown as EditMsg} : bad;

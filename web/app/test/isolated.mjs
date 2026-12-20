@@ -16,9 +16,9 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.setRequestInterception(true);
-  // These fixtures exercise recording and sync. The board stub has no annotation layer.
+  // Local board, recording and sync fixtures.
   page.on('request', r => r.url() === base + 'config.js'
-    ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true}};'})
+    ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true, boardAnnotations: true}};'})
     : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
   await page.goto(base + '#store=test');
   const name = '[data-section=new-game] input';
@@ -61,6 +61,28 @@ try {
     await page.waitForSelector('[data-board=view][data-grid=false][data-els="2"]');
     assert.equal(await page.$('[data-board=view] [data-testid=toolbar-rectangle]'), null);
   }
+  assert.equal(await page.$('[data-pen]'), null);
+  const viewport = page.viewport();
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+  await page.evaluate(() => window.viewer('player'));
+  await page.waitForSelector('[data-pen]',{visible:true});
+  await page.click('[data-pen]');
+  await page.waitForSelector('[aria-label="Pen width"]');
+  await page.select('[aria-label="Pen width"]','8');
+  const touch = await page.createCDPSession();
+  await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await page.touchscreen.touchStart(70,300);
+  await page.touchscreen.touchMove(140,400);
+  await page.touchscreen.touchMove(210,330);
+  await page.touchscreen.touchEnd();
+  await page.waitForFunction(() => window.inkSession.layer.marks.length===1, {timeout:3000});
+  assert.equal(await page.evaluate(() => window.inkSession.layer.marks[0].width),8);
+  await page.setViewport({width:844,height:390,deviceScaleFactor:2});
+  await page.click('[aria-label="Undo my last action"]');
+  await page.waitForSelector('[aria-label="Redo my last action"]:enabled');
+  await page.click('[aria-label="Redo my last action"]');
+  await page.waitForFunction(() => window.inkSession.layer.marks.length===1);
+  await page.setViewport(viewport);
   console.log('Read-only board and live grid changes survive remount across viewer modes.');
   await page.evaluate(() => window.showChat(true));
   await page.waitForSelector('[data-chat-to]');

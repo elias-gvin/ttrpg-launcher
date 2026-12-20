@@ -9,14 +9,16 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera | undefined>(undefined);
   const draft = useRef<Stroke | undefined>(undefined);
-  const [tool, choose] = useState<'Pin'|'Arrow'|'Pen'>();
-  const [label, type] = useState('');
+  const pending = useRef(new Map<string,{stroke:Stroke; timer:ReturnType<typeof setTimeout>}>());
+  const [active, setActive] = useState(false);
+  const [color, setColor] = useState('#ba1449');
+  const [width, setWidth] = useState(4);
+  const [problem, setProblem] = useState(false);
   const [, update] = useState(0);
-  const {scene, marks} = session.layer;
-  const mine = marks.filter(m => m.owner === session.author);
-  const editable = session.isGm ? marks : mine;
-  const full = marks.length >= 20 || (!session.isGm && mine.length >= 6);
-  const active = tool && session.canAnnotate && scene && !full;
+  const {scene, marks, undo, redo} = session.layer;
+  const mine = marks.some(m => m.owner === session.author);
+  const drawing = !session.isGm && session.canAnnotate && active && !!scene;
+
   const paint = (app = camera.current) => {
     camera.current = app;
     const c = canvas.current;
@@ -26,59 +28,67 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
     if (c.height !== Math.round(app.height)) c.height = Math.round(app.height);
     ctx.clearRect(0,0,c.width,c.height);
     const pos = ([x,y]: Point): Point => [(x+app.scrollX)*app.zoom.value,(y+app.scrollY)*app.zoom.value];
-    function stroke(s:Stroke) {
-      if (!ctx) return;
+    const stroke = (s:Stroke) => {
       const [x,y] = pos(s.points[0]);
-      const [u,v] = pos(s.points[s.points.length-1]);
       ctx.beginPath();
       ctx.moveTo(x,y);
-      for (const p of s.points.slice(1)) ctx.lineTo(...pos(p));
-      if (s.points.length === 1) ctx.arc(x,y,6,0,Math.PI*2);
-      if (s.arrow && s.points.length > 1) {
-        const angle = Math.atan2(v-y,u-x);
-        for (const a of [angle-0.5,angle+0.5]) { ctx.moveTo(u,v); ctx.lineTo(u-14*Math.cos(a),v-14*Math.sin(a)); }
-      }
+      if (s.points.length === 1) ctx.lineTo(x,y);
+      for (let i=1;i<s.points.length;i++) ctx.lineTo(...pos(s.points[i]));
       ctx.lineJoin = ctx.lineCap = 'round';
-      ctx.font = 'bold 15px sans-serif';
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#ffffffcc';
+      ctx.lineWidth = s.width + 2;
       ctx.stroke();
-      ctx.strokeText(s.label, x+10, y-8);
-      ctx.strokeStyle = ctx.fillStyle = '#ba1449';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
       ctx.stroke();
-      ctx.fillText(s.label, x+10, y-8);
-    }
+    };
     marks.forEach(stroke);
+    for (const p of pending.current.values()) stroke(p.stroke);
     if (draft.current) stroke(draft.current);
   };
+
   useLayoutEffect(() => session.subscribe(() => update(n=>n+1)), [session]);
-  useLayoutEffect(() => { choose(undefined); draft.current = undefined; }, [scene]);
-  useLayoutEffect(() => { viewport.current = paint; paint(); });
-  const point = (e:PointerEvent<HTMLCanvasElement>): Point => {
-    const {left,top} = e.currentTarget.getBoundingClientRect();
-    const a = camera.current!;
+  useLayoutEffect(() => {
+    setActive(false);
+    setProblem(false);
+    const outstanding = pending.current;
+    return () => {
+      draft.current = undefined;
+      for (const p of outstanding.values()) clearTimeout(p.timer);
+      outstanding.clear();
+    };
+  }, [scene]);
+  useLayoutEffect(() => {
+    for (const m of marks) {
+      if (m.owner !== session.author) continue;
+      clearTimeout(pending.current.get(m.token)?.timer);
+      pending.current.delete(m.token);
+    }
+    viewport.current = paint;
+    paint();
+  });
+
+  function point(e:PointerEvent<HTMLCanvasElement>): Point {
     const rect = e.currentTarget.getBoundingClientRect();
-    return [Math.round((e.clientX-left)*a.width/rect.width/a.zoom.value-a.scrollX),
-      Math.round((e.clientY-top)*a.height/rect.height/a.zoom.value-a.scrollY)];
-  };
+    const a = camera.current!;
+    return [Math.round((e.clientX-rect.left)*a.width/rect.width/a.zoom.value-a.scrollX),
+      Math.round((e.clientY-rect.top)*a.height/rect.height/a.zoom.value-a.scrollY)];
+  }
   function extend(e:PointerEvent<HTMLCanvasElement>) {
     const s = draft.current;
-    if (!e.isPrimary || !s || tool === 'Pin') return;
-    if (s.arrow) s.points[1] = point(e);
-    else {
-      const p = point(e);
-      const last = s.points.at(-1)!;
-      if (p[0] !== last[0] || p[1] !== last[1]) s.points.push(p);
-    }
+    if (!e.isPrimary || !s) return;
+    const p = point(e);
+    const last = s.points.at(-1)!;
+    if (p[0] !== last[0] || p[1] !== last[1]) s.points.push(p);
     paint();
   }
   return <>
-    <canvas className="marks-layer" ref={canvas} hidden={!scene} style={{pointerEvents:active ? 'auto':'none'}}
+    <canvas className="marks-layer" ref={canvas} hidden={!scene} style={{pointerEvents:drawing ? 'auto':'none'}}
       onPointerDown={e => {
-        if (!active || !e.isPrimary || !camera.current) return;
+        if (!drawing || !e.isPrimary || e.button !== 0 || !camera.current) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        draft.current = {points:[point(e)],label,arrow:tool === 'Arrow'};
+        setProblem(false);
+        draft.current = {points:[point(e)], color, width, token:crypto.randomUUID()};
         paint();
       }}
       onPointerMove={extend}
@@ -87,29 +97,38 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
         if (!e.isPrimary || !draft.current) return;
         extend(e);
         const add = draft.current;
-        add.points = fitStroke(add.points, camera.current!.zoom.value);
         draft.current = undefined;
-        if (active) session.annotate({add});
+        if (drawing) {
+          add.points = fitStroke(add.points, camera.current!.zoom.value);
+          // Keep the preview until the GM echoes the actual stroke.
+          const timer = setTimeout(() => {
+            pending.current.delete(add.token);
+            setProblem(true);
+            update(n=>n+1);
+          }, 5000);
+          pending.current.set(add.token,{stroke:add,timer});
+          session.annotate({add});
+        }
         paint();
       }} />
-    {session.canAnnotate && <details className="marks-tools" onToggle={e => { if (!e.currentTarget.open) choose(undefined); }}
-        onKeyDown={e => e.stopPropagation()}>
-      <summary>Annotations{scene && session.isGm && ' on'} {marks.length || ''}</summary>
-      {session.isGm && <label className="inline"><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>}
-      {scene && <>
-        <small>Temporary · permanent players only. Turning off clears all marks.</small>
-        <div className="row">{(['Pin','Arrow','Pen'] as const).map(t =>
-          <button key={t} aria-pressed={tool===t} className={tool===t?'primary':''} disabled={full}
-            onClick={() => choose(tool===t ? undefined : t)}>{t}</button>)}</div>
-        <input placeholder="Optional label" maxLength={48} value={label} onChange={e => type(e.target.value)} />
-        {full && <small>Remove a mark to add another.</small>}
-        {mine.length > 0 && <button onClick={() => session.annotate({remove:mine[mine.length-1].id})}>Undo my last mark</button>}
-        {editable.map((m,i) => <div key={m.id} className="row">
-          <button onClick={() => session.annotate({change:m.id,label})} title="Apply the label typed above">Relabel {m.label || i+1}</button>
-          <button onClick={() => session.annotate({remove:m.id})}>Remove</button>
-        </div>)}
-        {session.isGm && marks.length > 0 && <button onClick={() => session.allowMarks(true)}>Clear all</button>}
-      </>}
-    </details>}
+    {session.canAnnotate && (session.isGm ?
+      <details className="marks-tools">
+        <summary>Annotations{scene && ' on'}</summary>
+        <label className="inline"><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>
+        {scene && <button disabled={!marks.length} onClick={() => session.allowMarks(true)}>Clear all annotations</button>}
+      </details> :
+      <div className="marks-tools ink-tools" role="group" aria-label="Annotations" onKeyDown={e => { if (e.key === 'Escape') setActive(false); e.stopPropagation(); }}>
+        <button data-pen aria-pressed={active} className={active ? 'primary' : ''} onClick={() => setActive(!active)}>Pen</button>
+        {active && <>
+          <input type="color" aria-label="Pen color" value={color} onChange={e=>setColor(e.target.value)} />
+          <select aria-label="Pen width" value={width} onChange={e=>setWidth(Number(e.target.value))}>
+            {[2,4,8].map(w=><option key={w} value={w}>{w} px</option>)}
+          </select>
+          <button aria-label="Undo my last action" title="Undo" disabled={!undo.includes(session.author)} onClick={() => session.annotate({action:'undo'})}>↶</button>
+          <button aria-label="Redo my last action" title="Redo" disabled={!redo.includes(session.author)} onClick={() => session.annotate({action:'redo'})}>↷</button>
+          <button disabled={!mine} onClick={() => session.annotate({action:'clear'})}>Clear mine</button>
+        </>}
+        {problem && <small role="status">Stroke not confirmed. Check your connection or clear some marks.</small>}
+      </div>)}
   </>;
 }

@@ -315,9 +315,8 @@ try {
   await wait('[data-board=gm][data-grid=true]');
   await (await wait('.marks-tools summary')).click();
   await (await wait('[data-allow-marks]')).click();
-  await (await wait('.marks-tools button')).click();
-  await page.click('.marks-layer', {offset:{x:110,y:140}});
-  await page.waitForFunction(() => document.querySelector('.marks-tools')?.textContent.includes('Undo my last mark'));
+  await wait('.marks-tools button:disabled');
+  assert.equal(await page.$('[data-pen]'), null);
   await page.click('[data-allow-marks]');
   await page.click('.marks-tools summary');
   const shortcut = async key => {
