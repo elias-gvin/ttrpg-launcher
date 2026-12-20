@@ -1055,7 +1055,7 @@ describe('pictures in the chat', () => {
     // A page that was not sent the message asks for its picture anyway.
     const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
     w.media.set(id, { state: 'loading', at: Date.now() });
-    w.room.send({ app: 'table', v: 4, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
     await long();
     // The GM's page answers "gone", the same as for a picture it does not have, and no piece.
     expect(t.w.mediaOf(id)?.state).toBe('gone');
@@ -1172,7 +1172,7 @@ describe('files in the chat (N4)', () => {
     const id = t.b.chatView()[0].id;
     const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
     w.media.set(id, { state: 'loading', at: Date.now() });
-    w.room.send({ app: 'table', v: 5, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
     await long();
     expect(t.w.mediaOf(id)?.state).toBe('gone');
   });

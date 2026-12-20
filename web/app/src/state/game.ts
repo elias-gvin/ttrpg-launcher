@@ -221,7 +221,7 @@ export type Admission =
  * The GM's page decides who is let in. A personal link must match a player's ID and
  * current key. A guest link must exist and match its key. A kick only blocks the old connection.
  */
-export function admit(game: Game, removed: ReadonlySet<string>, hello: Hello): Admission {
+export function admit(game: Game, removed: Pick<ReadonlySet<string>, 'has'>, hello: Hello): Admission {
   if (removed.has(hello.from)) return { ok: false, reason: 'removed' };
   const name = hello.name.trim().slice(0, 40);
   if (hello.guest) {

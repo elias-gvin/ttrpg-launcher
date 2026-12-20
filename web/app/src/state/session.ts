@@ -1,4 +1,5 @@
-import { GuestApproval, type JoinRequest } from './guestApproval';
+import { Membership } from './membership';
+import type { JoinRequest } from './guestApproval';
 // One connection to a game table can span multiple play sessions. A live GM
 // admits players, guests and recording pages. In the GM's absence, permanent
 // players can also verify each other's signed personal invitations. Access
@@ -16,14 +17,14 @@ import type { ChatAckMsg, DeleteMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '.
 import { Capture } from './capture';
 import type { SeatRule } from './access';
 import { BoardSaves } from './boardSaves';
-import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardAckMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
+import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardAckMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import { MAX_TEXT, base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
-import { admit, savesLog, type Game } from './game';
+import { savesLog, type Game } from './game';
 import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { Copies } from './copies';
@@ -158,7 +159,11 @@ export class Session {
   private readonly sentRules = new Map<string, { at: number; rules: SeatRule[] }>();
   gmName = 'GM';
   /** People the GM let in, by stream ID. On the GM's page this is the source of truth. */
-  readonly roster = new Map<string, RosterEntry>();
+  private readonly members = new Membership(id => this.room.peers.get(id)?.uuid, (id, uuid) => {
+    this.delivery.forget(id);
+    this.sentRules.delete(uuid);
+  });
+  readonly roster = this.members.roster;
 
   /**
    * The chat. On the GM's page this is everything (private messages between players
@@ -170,7 +175,6 @@ export class Session {
   saveLog = false;
 
   private readonly listeners = new Set<() => void>();
-  private readonly removedIds = new Set<string>();
   private ticks = 0;
 
   readonly boardSaves: BoardSaves;
@@ -397,8 +401,7 @@ export class Session {
 
   private relayComment(from: string, name: string, text: string, includeGm: boolean) {
     const item: ChatItem = { from, name, text, at: Date.now(), id: 'watch:' + crypto.randomUUID(), spectators: includeGm ? 'gm' : 'only' };
-    const targets = this.spectators().filter(p => this.admittedConnections.get(p.id) === this.room.peers.get(p.id)?.uuid);
-    for (const p of targets) this.sendComment(item, p.id);
+    for (const p of this.spectators()) this.sendComment(item, p.id);
     this.commentary.push(item);
     if (this.logsSpectators) this.log({ type: 'spectators', item });
     this.emit();
@@ -406,8 +409,8 @@ export class Session {
   }
 
   private sendComment(item: ChatItem, id: string) {
-    const uuid = this.admittedConnections.get(id);
-    if (!uuid || this.room.peers.get(id)?.uuid !== uuid || this.startedAt === null) return;
+    const uuid = this.members.connection(id);
+    if (!uuid || this.startedAt === null) return;
     const { from, name, at } = item;
     this.room.send(make<SpectatorMsg>(this.opts.id, {
       t: 'spectators', period: this.startedAt, text: item.text!, includeGm: item.spectators === 'gm',
@@ -419,7 +422,7 @@ export class Session {
     if (this.phase !== 'in' || msg.period !== this.startedAt) return;
     if (this.isGm) {
       const author = this.roster.get(msg.from);
-      if (author?.role !== 'watch' || author.rec || this.admittedConnections.get(msg.from) !== uuid || msg.post) return;
+      if (author?.role !== 'watch' || author.rec || this.members.connection(msg.from) !== uuid || msg.post) return;
       if (!msg.logged && this.logsSpectators) return;
       return this.relayComment(author.id, author.name, msg.text, msg.includeGm);
     }
@@ -660,7 +663,7 @@ export class Session {
   readonly boardHost = new BoardHost({
     piece: (uuid, p) => this.room.send(make<BoardMsg>(this.opts.id, { t: 'board', ...p }), uuid),
     view: (uuid, v) => this.room.send(make<BoardViewMsg>(this.opts.id, { t: 'bview', ...v }), uuid),
-    uuidOf: (id) => (this.roster.has(id) ? this.room.peers.get(id)?.uuid ?? undefined : undefined),
+    uuidOf: (id) => (this.members.connection(id)),
     // Optional: the tests' room has no data channels to look at.
     buffered: (uuid) => this.room.buffered?.(uuid),
   });
@@ -790,7 +793,6 @@ export class Session {
   waitingForStorage = false;
   lastCopy = '';
   private directory: SeatsMsg['seats'] = [];
-  private readonly admittedConnections = new Map<string, string>();
 
   // No permission prompts on admission. A new seat chooses storage in Files.
   private openFiles(): void {
@@ -818,9 +820,8 @@ export class Session {
       return [...all.values()];
     }
     return this.opts.gm.game().players.map(({ id, name }) => {
-      const uuid = this.admittedConnections.get(id);
-      const online = uuid && this.roster.has(id) && this.room.peers.get(id)?.uuid === uuid && !this.guests.has(id);
-      return { id, name, ...(online ? { uuid } : {}) };
+      const uuid = this.members.permanent(id);
+      return { id, name, ...(uuid ? { uuid } : {}) };
     });
   }
 
@@ -835,7 +836,7 @@ export class Session {
     if (id === this.opts.gmId) return uuid === this.rosterUuid ? uuid : undefined;
     if (this.roster.get(id)?.role !== 'player') return;
     if (this.opts.gm) {
-      if (this.admittedConnections.get(id) === uuid && !this.guests.has(id)
+      if (this.members.permanent(id) === uuid
         && this.opts.gm.game().players.some(p => p.id === id)) return uuid;
     } else if (this.seats().some(s => s.id === id && s.uuid === uuid)) return uuid;
   }
@@ -1069,10 +1070,7 @@ export class Session {
    * spectators and recording pages get "denied".
    */
   private fileAsker(from: string, uuid: string): boolean {
-    const e = this.roster.get(from);
-    return !!this.opts.gm && !!this.filesHost && e?.role === 'player' && !e.rec && !this.guests.has(from)
-      && this.copyConnection(from) === uuid
-      && this.opts.gm.game().players.some((p) => p.id === from);
+    return !!this.opts.gm && !!this.filesHost && this.seatConnection(from) === uuid;
   }
 
   /** GM: a player's page asks about its files. */
@@ -1301,7 +1299,7 @@ export class Session {
   private hearTableChat(msg: TableChatMsg, uuid: string): void {
     if (this.phase !== 'in' || msg.period !== this.clock.period || !this.gmId) return;
     if (this.isGm) {
-      if (!msg.history || this.guests.has(msg.from) || this.admittedConnections.get(msg.from) !== uuid || !this.roster.has(msg.from)) return;
+      if (!msg.history || this.members.permanent(msg.from) !== uuid) return;
     } else if (this.copyConnection(msg.from) !== uuid || msg.from === this.gmId) return;
     if (msg.history && this.startedAt === null) return;
     const updates: ChatItem[] = [];
@@ -1802,8 +1800,7 @@ export class Session {
     if (this.phase !== 'in') return;
     if (!this.isGm) return this.copyConnection(id);
     const entry = this.roster.get(id);
-    const uuid = this.room.peers.get(id)?.uuid;
-    if (entry && !entry.rec && uuid && this.admittedConnections.get(id) === uuid) return uuid;
+    if (entry && !entry.rec) return this.members.connection(id);
   }
 
   private readonly delivery = new ChatDelivery({
@@ -1896,13 +1893,12 @@ export class Session {
     this.emit();
   }
 
-  private approvals = new GuestApproval();
   private readonly visit = crypto.randomUUID();
   awaitingApproval = false;
-  get joinRequests() { return this.approvals.requests; }
+  get joinRequests() { return this.members.approvals.requests; }
 
   decideJoin(request: JoinRequest, allow: boolean) {
-    const entry = this.approvals.decide(request, allow);
+    const entry = this.members.approvals.decide(request, allow);
     if (!entry) return;
     this.onHello(entry.hello, entry.uuid);
     this.emit();
@@ -1910,10 +1906,10 @@ export class Session {
 
   private onHello(msg: HelloMsg, uuid: string) {
     const gm = this.opts.gm;
-    if (!gm || this.room.peers.get(msg.from)?.uuid !== uuid) return;
-    const result = admit(gm.game(), this.removedIds, { from: msg.from, key: msg.key, name: msg.name, guest: msg.guest });
+    if (!gm) return;
+    const result = this.members.check(gm.game(), msg, uuid);
+    if (!result) return;
     if (!result.ok) {
-      this.approvals.forget(msg.from);
       this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: result.reason }), uuid);
       return;
     }
@@ -1929,7 +1925,7 @@ export class Session {
       return;
     }
     if (msg.guest && !result.rec) {
-      const status = this.approvals.check(msg, uuid, { id: msg.from, name: result.name, role: result.role }, !!gm.game().approveGuests);
+      const status = this.members.approvals.check(msg, uuid, { id: msg.from, name: result.name, role: result.role }, !!gm.game().approveGuests);
       if (status === 'declined') {
         this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'declined' }), uuid);
         return;
@@ -1940,24 +1936,16 @@ export class Session {
         return;
       }
     }
-    const newConnection = this.admittedConnections.get(msg.from) !== uuid;
-    this.admittedConnections.set(msg.from, uuid);
+    const event = this.members.join(msg, uuid, result);
     this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
-    const known = this.roster.get(msg.from);
-    if (!newConnection && known && known.name === result.name && known.role === result.role) return this.sendRoster(uuid);
-    if (!newConnection && known && known.role === result.role && this.keys.get(msg.from) === msg.key) {
-      // Already at the table: they changed their name in Settings.
-      this.roster.set(msg.from, { ...known, name: result.name });
+    if (event === 'present') return this.sendRoster(uuid);
+    if (event === 'rename') {
       if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
       this.log({ type: 'rename', id: msg.from, name: result.name, role: result.role });
       this.sendRoster();
       this.emit();
       return;
     }
-    this.roster.set(msg.from, { id: msg.from, name: result.name, role: result.role, ...(msg.guest ? { guest: true as const } : {}), ...(result.rec ? { rec: true as const } : {}) });
-    this.keys.set(msg.from, msg.key);
-    if (msg.guest) this.guests.set(msg.from, msg.guest);
-    else this.guests.delete(msg.from);
     if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
     this.log({ type: 'join', id: msg.from, name: result.name, role: result.role });
     this.sendRoster();
@@ -1999,7 +1987,7 @@ export class Session {
     if (!this.opts.gm) return;
     const msg = make<RingMsg>(this.opts.id, id ? { t: 'ring' } : { t: 'ring', all: true });
     if (id) {
-      const uuid = this.roster.has(id) ? this.room.peers.get(id)?.uuid : undefined;
+      const uuid = this.members.connection(id);
       if (!uuid) return;
       this.room.send(msg, uuid);
     } else {
@@ -2020,7 +2008,7 @@ export class Session {
   /** GM: turn one person's microphone off. Their page does it, and they can turn it on again. */
   mute(id: string): void {
     if (!this.opts.gm || this.roster.get(id)?.role !== 'player') return;
-    const uuid = this.room.peers.get(id)?.uuid;
+    const uuid = this.members.connection(id);
     if (uuid) this.room.send(make<MuteMsg>(this.opts.id, { t: 'mute' }), uuid);
   }
 
@@ -2036,13 +2024,9 @@ export class Session {
   remove(id: string): void {
     if (!this.opts.gm) return;
     if (this.roster.has(id)) this.room.relay?.stop();
-    this.approvals.forget(id);
-    this.removedIds.add(id);
-    this.delivery.forget(id);
     const who = this.roster.get(id);
     if (who) this.log({ type: 'remove', id, name: who.name, role: who.role });
-    const uuid = this.room.peers.get(id)?.uuid;
-    this.roster.delete(id);
+    const uuid = this.members.remove(id, true);
     if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'removed' }), uuid);
     this.sendRoster();
     this.emit();
@@ -2115,21 +2099,13 @@ export class Session {
     if (this.opts.gm) this.log({ type: 'end', game: this.opts.gm.game().name });
     this.divider('end', at);
     this.clock.finish(at);
-    for (const { uuid } of this.approvals.waiting) {
+    for (const { uuid } of this.members.approvals.waiting) {
       this.room.send(make<ApprovalMsg>(this.opts.id, { t: 'approval', waiting: false }), uuid);
     }
-    this.approvals = new GuestApproval();
+    this.members.endPlay();
     this.awaitingApproval = false;
     this.saveLog = false;
     this.noLog = true;
-    for (const [id, entry] of this.roster) {
-      if (entry.guest || entry.role === 'watch' || this.guests.has(id)) {
-        this.roster.delete(id);
-        this.guests.delete(id);
-        this.admittedConnections.delete(id);
-        this.keys.delete(id);
-      }
-    }
     if (this.opts.guest || this.opts.watch) {
       this.room.setAdmitted?.(false);
       void this.close();
@@ -2144,7 +2120,7 @@ export class Session {
     const stopScreen = this.screenOn || !!this.room.localScreen;
     const stopMusic = this.musicOn || !!this.room.localMusic;
     const end = make<EndMsg>(this.opts.id, { t: 'end', at, startedAt: this.startedAt });
-    const targets = [...this.roster.keys()].map(id => this.room.peers.get(id)?.uuid);
+    const targets = [...this.roster.keys()].map(id => this.members.connection(id));
     this.finishPlay(at);
     for (const uuid of targets) if (uuid) this.room.send(end, uuid);
     this.sendRoster();
@@ -2185,21 +2161,14 @@ export class Session {
     const gm = this.opts.gm;
     if (!gm) return;
     const game = gm.game();
-    const waiting = this.approvals.waiting;
+    const waiting = this.members.approvals.waiting;
     for (const { hello, uuid } of waiting) this.onHello(hello, uuid);
-    let changed = waiting.length !== this.approvals.waiting.length;
-    for (const [id, entry] of this.roster) {
-      const guestId = this.guests.get(id);
-      const stillThere = guestId
-        ? game.guestLinks.some((g) => g.id === guestId && g.key === this.keys.get(id) && g.role === entry.role)
-        : game.players.some((p) => p.id === id && p.key === this.keys.get(id));
-      if (stillThere) continue;
-      this.approvals.forget(id);
+    let changed = waiting.length !== this.members.approvals.waiting.length;
+    for (const id of this.roster.keys()) {
+      if (this.members.stillInvited(id, game)) continue;
       this.room.relay?.stop();
-      this.delivery.forget(id);
-      const uuid = this.room.peers.get(id)?.uuid;
+      const uuid = this.members.remove(id);
       if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'link' }), uuid);
-      this.roster.delete(id);
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
@@ -2213,13 +2182,9 @@ export class Session {
 
   // --- internals ---
 
-  /** The key and guest link each admitted page came in with, for recheck(). */
-  private readonly keys = new Map<string, string>();
-  private readonly guests = new Map<string, string>();
 
   private readonly feed = new ArchiveFeed((id, uuid, line) => {
-    if (!this.opts.gm || this.admittedConnections.get(id) !== uuid || this.guests.has(id)
-      || this.room.peers.get(id)?.uuid !== uuid || !this.opts.gm.game().players.some(p => p.id === id)
+    if (!this.opts.gm || this.seatConnection(id) !== uuid
       || (this.room.buffered(uuid) ?? 0) > 128_000) return false;
     return this.room.trySend(make(this.opts.id, { t: 'archive', line }), uuid);
   });
@@ -2290,8 +2255,8 @@ export class Session {
     });
     // Waiting links receive no information about the people at an idle table.
     for (const id of this.roster.keys()) {
-      const target = this.room.peers.get(id)?.uuid;
-      if (target && this.admittedConnections.get(id) === target && (!uuid || uuid === target)) {
+      const target = this.members.connection(id);
+      if (target && (!uuid || uuid === target)) {
         const relay = this.room.relay;
         this.room.send(relay?.publishing && this.seatConnection(id) === target ? {...roster,relay:relay.channel} : roster, target);
       }
@@ -2317,29 +2282,9 @@ export class Session {
 
   /** GM: someone on the roster is no longer connected. */
   private prune(): void {
-    this.approvals.prune(id => this.room.peers.get(id)?.uuid);
-    // Drop any queued hello from the kicked connection, but allow a fresh join.
-    for (const id of this.removedIds) {
-      if (this.room.peers.get(id)?.uuid !== this.admittedConnections.get(id)) {
-        this.removedIds.delete(id);
-        this.admittedConnections.delete(id);
-      }
-    }
-    let changed = false;
-    for (const [id, entry] of this.roster) {
-      if (this.room.peers.get(id)?.uuid !== this.admittedConnections.get(id)) {
-        this.log({ type: 'leave', id, name: entry.name, role: entry.role });
-        this.delivery.forget(id);
-        this.roster.delete(id);
-        const uuid = this.admittedConnections.get(id);
-        if (uuid) this.sentRules.delete(uuid);
-        this.admittedConnections.delete(id);
-        this.guests.delete(id);
-        this.keys.delete(id);
-        changed = true;
-      }
-    }
-    if (changed) this.sendRoster();
+    const left = this.members.prune();
+    for (const { id, name, role } of left) this.log({ type: 'leave', id, name, role });
+    if (left.length) this.sendRoster();
   }
 
   /** Use only authenticated permanent connections when there is no GM roster. */
@@ -2478,12 +2423,14 @@ export class Session {
     }
     const gm = this.opts.gm;
     if (gm) {
+      if (msg.t === 'hello') return this.onHello(msg, uuid);
+      if (this.members.connection(msg.from) !== uuid) return;
       if (msg.t === 'deleteChat') {
         if (msg.period === this.clock.period && this.chatConnection(msg.from) === uuid) this.erase(msg.id, msg.from);
         return;
       }
       if (msg.t === 'say') {
-        if (msg.period !== this.clock.period || this.admittedConnections.get(msg.from) !== uuid) return;
+        if (msg.period !== this.clock.period) return;
         return void this.accept(msg);
       }
       if (msg.t === 'part') return this.takePart(msg);
@@ -2500,8 +2447,7 @@ export class Session {
         return;
       }
       if (msg.t === 'mget') {
-        if (features.boardAnnotations && this.boardOn && this.roster.has(msg.from)
-          && this.room.peers.get(msg.from)?.uuid === uuid && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
+        if (features.boardAnnotations && this.boardOn && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
         return;
       }
       if (msg.t === 'boardAck') {
@@ -2510,15 +2456,14 @@ export class Session {
       }
       if (msg.t === 'bget') {
         // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
-        if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) {
+        if (this.boardOn) {
           this.boardHost.subscribe(msg.from, uuid);
           if (features.boardAnnotations && this.layer.scene)
             this.sendMarks(uuid);
         }
         return;
       }
-      if (msg.t !== 'hello') return;
-      this.onHello(msg, uuid);
+
       return;
     }
 

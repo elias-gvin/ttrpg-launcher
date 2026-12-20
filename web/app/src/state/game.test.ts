@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseLink } from '../protocol/link';
-import { parse } from '../protocol/messages';
+import { parse, PROTOCOL } from '../protocol/messages';
 import { admit, guestLink, linksChanged, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
 
 function game() {
@@ -147,13 +147,13 @@ describe('who is let in', () => {
 
 describe('GM messages', () => {
   it('accepts a roster and rejects a broken one', () => {
-    const base = { app: 'table', v: 2, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
+    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'player' }] }).ok).toBe(true);
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'boss' }] }).ok).toBe(false);
     expect(parse({ ...base, people: 'everyone' }).ok).toBe(false);
   });
   it('keeps a known room quality and the recorder mark, drops anything else', () => {
-    const base = { app: 'table', v: 2, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
+    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
     const people = [{ id: 'p_1', name: 'Ivan', role: 'player', rec: 'yes' }, { id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true }];
     const r = parse({ ...base, people, quality: 'high', audioQuality: 'voice' });
     expect(r.ok && r.msg.t === 'roster' && r.msg).toMatchObject({ quality: 'high', audioQuality: 'voice', people: [{ id: 'p_1' }, { id: 'g_rec_1', rec: true }] });
@@ -163,9 +163,9 @@ describe('GM messages', () => {
     expect(bad.ok && bad.msg.t === 'roster' && 'audioQuality' in bad.msg).toBe(false);
   });
   it('accepts hello and denied', () => {
-    expect(parse({ app: 'table', v: 2, from: 'p_1', t: 'hello', key: 'k', name: 'Ivan' }).ok).toBe(true);
-    expect(parse({ app: 'table', v: 2, from: 'p_1', t: 'hello', name: 'Ivan' }).ok).toBe(false);
-    expect(parse({ app: 'table', v: 2, from: 'gm_1', t: 'denied', reason: 'removed' }).ok).toBe(true);
-    expect(parse({ app: 'table', v: 2, from: 'gm_1', t: 'denied', reason: 'because' }).ok).toBe(false);
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'p_1', t: 'hello', key: 'k', name: 'Ivan' }).ok).toBe(true);
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'p_1', t: 'hello', name: 'Ivan' }).ok).toBe(false);
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'gm_1', t: 'denied', reason: 'removed' }).ok).toBe(true);
+    expect(parse({ app: 'table', v: PROTOCOL, from: 'gm_1', t: 'denied', reason: 'because' }).ok).toBe(false);
   });
 });
