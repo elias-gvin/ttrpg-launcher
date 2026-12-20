@@ -1,6 +1,6 @@
 import { make, type GetMsg, type GoneMsg, type PartMsg, type SayMsg } from '../protocol/messages';
 import { BlobParts, sendBlobParts } from './blobParts';
-import { safeExt, safeFileName, safeType, viewFor, type ChatItem } from './chat';
+import { imageExtension, safeExt, safeFileName, safeType, viewFor, type ChatItem } from './chat';
 
 export const MEDIA_TIMEOUT_MS = 20_000;
 export const OCTET = 'application/octet-stream';
@@ -76,8 +76,7 @@ export class ChatAttachments {
     const base = item.id.replace(/[^A-Za-z0-9_-]/g, '_');
     let name: string;
     if (msg.image) {
-      const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
-      name = base + '.' + ext;
+      name = base + '.' + (imageExtension(blob.type) ?? 'bin');
     } else if (msg.file) {
       const ext = safeExt(msg.file.name);
       name = base + (ext === 'bin' ? '' : '.' + ext) + '.bin';

@@ -20,7 +20,11 @@ export interface Roll {
 }
 
 /** Pictures the chat takes. No SVG: it can carry scripts. */
-export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const imageExtensions = new Map([
+  ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
+]);
+export const IMAGE_TYPES = [...imageExtensions.keys()];
+export const imageExtension = (type: string) => imageExtensions.get(type);
 /** The largest picture that is passed on. Stills are shrunk far below this before sending; a GIF goes as it is. */
 export const MAX_IMAGE_BYTES = 3_200_000;
 /** A picture travels in pieces of this many base64 characters; one data-channel message must stay small. */

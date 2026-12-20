@@ -1986,7 +1986,7 @@ describe('files and notes (N11)', () => {
     expect(t.a.copyRecipients().map(p => p.id)).toEqual([game.gmId]);
   });
 
-  it('a player saves a chat picture to their files', async () => {
+  it('concurrent saves of a chat picture create separate files in the player folder', async () => {
     const t = await filesTable();
     const bytes = new Uint8Array(30_000).map((_, i) => (i * 7) % 251);
     bytes.set([0x89, 0x50, 0x4e, 0x47]);
@@ -1996,8 +1996,9 @@ describe('files and notes (N11)', () => {
     const id = t.b.chatView()[0].id;
     t.b.openMedia(id);
     await new Promise((r) => setTimeout(r, 150));
-    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann.png');
-    expect(await t.b.keepChatPicture(id)).toBe('Picture from Ann 2.png');
+    const names = await Promise.all([t.b.keepChatPicture(id), t.b.keepChatPicture(id)]);
+    expect(names).toEqual(['Picture from Ann.png', 'Picture from Ann 2.png']);
+    for (const name of names) expect(t.b.filesMadeHere.has(name)).toBe(true);
     expect(t.local.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
   });
 

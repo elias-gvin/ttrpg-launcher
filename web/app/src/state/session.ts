@@ -43,7 +43,7 @@ import { features } from '../config';
 import { Replicas } from './replicas';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
-import { allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, type FileDisk, type FileEntry } from './files';
+import { allowed, errorText, FilesHost, GM_FILES, kindOf, type FileDisk, type FileEntry } from './files';
 import { FileProblem, FileWorkspace } from './fileWorkspace';
 import { LegacyFiles } from './legacyFiles';
 
@@ -900,12 +900,7 @@ export class Session {
     const item = this.attachments.find(itemId);
     const blob = this.attachments.blob(itemId);
     if (!item?.image || !blob) throw new FileProblem('missing');
-    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type];
-    if (!ext) throw new FileProblem('picture');
-    const taken = (await this.fileList()).map((f) => f.name);
-    const name = freeName(cleanName(`Picture from ${item.name}`).replace(/\.+$/, '') || 'Picture', ext, taken);
-    await this.fileWrite(name, blob);
-    return name;
+    return this.workspace.keepPicture(item.name, blob);
   }
 
   /** GM: a board file from the GM's own files, waiting to be put on the board. `seq` goes up with each. */

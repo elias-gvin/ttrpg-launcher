@@ -1,5 +1,6 @@
+import { imageExtension } from './chat';
 import {
-  allowed, freeName, kindOf, sentMax, typeOf, validName,
+  allowed, cleanName, freeName, kindOf, sentMax, typeOf, validName,
   type FileEntry, type FileError, type FileReq, type FileResult, type FilesHost,
 } from './files';
 
@@ -101,6 +102,15 @@ export class FileWorkspace {
 
   async fileDelete(name: string): Promise<void> {
     await this.ask({ op: 'delete', name });
+  }
+
+  async keepPicture(sender: string, blob: Blob) {
+    const ext = imageExtension(blob.type);
+    if (!ext) throw new FileProblem('picture');
+    const stem = cleanName('Picture from ' + sender) || 'Picture';
+    const entry = await this.saveCopy(cleanName(stem + '.' + ext), blob);
+    this.filesMadeHere.add(entry.name);
+    return entry.name;
   }
 
   saveCopy(name: string, blob: Blob) {
