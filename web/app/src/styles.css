@@ -304,11 +304,10 @@ img.avatar.picture { object-fit: cover; display: block; }
 .chat-row { display: flex; gap: 6px; }
 .chat-row input { flex: 1; min-width: 0; }
 .chat-row button { padding: 6px 12px; }
-.chat-note { color: var(--bad-text); font-size: 13px; }
-/* A pasted file that is not a picture waits for a yes (review of N4). */
+.chat-note { min-width: 0; overflow-wrap: anywhere; color: var(--bad-text); font-size: 13px; }
+
 .manual-copy { display: grid; min-width: 0; gap: 4px; color: var(--bad-text); }
 .manual-copy input { width: 100%; min-width: 0; }
-.chat-paste-to { flex-basis: 100%; overflow-wrap: anywhere; }
 .chat-paste { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .chat-paste-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-paste button { padding: 3px 10px; }

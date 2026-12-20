@@ -87,6 +87,20 @@ try {
   await page.type('[data-chat-input]', '/br d20');
 
   assert.ok(await page.$eval('[data-act=chat-attach]', el => el.disabled));
+  await page.$eval('[data-chat-input]', el => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, '');
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.waitForSelector('[data-act=chat-attach]:enabled');
+  await page.$eval('[data-chat-input]', el => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(5400000)], 'файл_'.repeat(36) + '.pdf'));
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data, bubbles:true}));
+  });
+  await page.waitForSelector('[data-chat-note]');
+  assert.ok(await page.$eval('[data-chat-note]', e => e.scrollWidth <= e.clientWidth &&
+    e.textContent.includes('5.4 MB') && e.textContent.includes('3.2 MB')));
   console.log('Draft and pending attachment keep their audience. Rolls block attachments.');
 
   const game = await page.evaluate(() => {
