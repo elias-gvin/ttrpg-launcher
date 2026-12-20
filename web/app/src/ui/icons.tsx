@@ -125,6 +125,13 @@ export const ChatIcon = ({ size }: P) => (
   </Svg>
 );
 
+export const TrashIcon = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13" />
+    <path d="M10 10v7m4-7v7" />
+  </Svg>
+);
+
 export const FilesIcon = ({ size }: P) => (
   <Svg size={size}>
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

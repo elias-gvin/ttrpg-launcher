@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { CHAT_PAGE_SIZE, MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
 import { FileProblem, type MediaState, type Session } from '../state/session';
 import { errorText } from '../state/files';
+import { TrashIcon } from './icons';
 import { splitLinks } from './links';
 import { usePanelWidth } from './Panel';
 import { chooseFile, isPicture, preparePicture } from './picture';
@@ -468,7 +469,11 @@ function Lightbox({ it, media, onRetry, onClose, onKeep }: { it: ChatItem; media
 function DeleteAction({ remove }: {remove: () => boolean}) {
   const [confirm, setConfirm] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!confirm) return <button type="button" className="quiet delete-action" aria-label="Delete my message" onClick={()=>setConfirm(true)}>Delete</button>;
+  if (!confirm) return (
+    <button type="button" className="quiet delete-action" aria-label="Delete my message" title="Delete my message" onClick={() => setConfirm(true)}>
+      <TrashIcon size={16} />
+    </button>
+  );
   return <div className="delete-confirm">
     <span>{failed ? 'Could not reach the GM. Try again.' : 'Delete from chat? Saved logs and downloads will remain.'}</span>
     <button type="button" className="quiet" onClick={()=>setConfirm(false)}>Cancel</button>

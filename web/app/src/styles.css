@@ -281,8 +281,12 @@ img.avatar.picture { object-fit: cover; display: block; }
 .chat-item { font-size: 14px; line-height: 1.4; }
 .chat-item.private { background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 2px solid var(--accent); padding: 4px 8px; border-radius: 0 6px 6px 0; }
 .chat-item.error { color: var(--bad-text); font-size: 13px; }
-.chat-meta { display: flex; align-items: baseline; gap: 6px; font-size: 13px; flex-wrap: wrap; overflow-wrap: anywhere; }
-.chat-meta .delete-action { padding:2px; font-size:12px; }
+.chat-meta { display: flex; align-items: center; gap: 6px; font-size: 13px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.chat-meta .delete-action { display: grid; margin-block: -2px; padding: 4px; color: var(--dim); }
+.chat-meta .delete-action:is(:hover, :focus-visible) { color: var(--bad); }
+@media (pointer: coarse) {
+  .chat-meta .delete-action { padding: 8px; }
+}
 @media (hover:hover) and (pointer:fine) {
   .chat-item:not(:hover):not(:focus-within) .delete-action { opacity:0; }
 }
