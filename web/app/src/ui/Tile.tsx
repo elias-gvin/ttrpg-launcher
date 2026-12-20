@@ -202,8 +202,8 @@ export function Tile(p: TileProps) {
               <label className="small">Volume, just for you
                 <input type="range" min={0} max={100} value={Math.round((p.volume ?? 1) * 100)} onChange={(e) => p.onVolume!(Number(e.target.value) / 100)} />
               </label>
-              {p.onMute && p.mic && !confirming && (
-                <button className="item" data-act="mute" onClick={() => { p.onMute!(); setMenu(false); }}><MicOffIcon size={16} />Mute (they can unmute)</button>
+              {p.onMute && !confirming && (
+                <button className="item" data-act="mute" disabled={!p.mic} onClick={() => { p.onMute!(); setMenu(false); }}><MicOffIcon size={16} />Mute (they can unmute)</button>
               )}
               {p.onRemove && !confirming && (
                 <button className="item danger" onClick={() => setConfirming(true)}>Disconnect from table…</button>
