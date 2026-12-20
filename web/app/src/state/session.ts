@@ -9,7 +9,7 @@ import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
   AccessMsg, ApprovalMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
-  ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg, FilePartMsg, FileReqMsg, FileResMsg, GetMsg, GoneMsg,
+  ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg, GetMsg, GoneMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PartMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
   RingMsg, RosterMsg, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
 } from '../protocol/messages';
@@ -41,10 +41,9 @@ import { features } from '../config';
 import { Replicas } from './replicas';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
-import {
-  allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, sentMax, typeOf, validName, type
-  FileDisk, type FileEntry, type FileError, type FileReq, type FileResult,
-} from './files';
+import { allowed, errorText, cleanName, FilesHost, freeName, GM_FILES, kindOf, type FileDisk, type FileEntry } from './files';
+import { FileProblem, FileWorkspace } from './fileWorkspace';
+import { LegacyFiles } from './legacyFiles';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -83,16 +82,8 @@ export interface GmSide {
   files?: FileDisk;
 }
 
-/** A file request that did not go through, with the reason (and the file as it is now, for "changed" and "exists"). */
-export class FileProblem extends Error {
-  constructor(readonly code: FileError, readonly entry?: FileEntry) {
-    super(code);
-  }
-}
-/** GM: requests one player's page may have waiting in its folder's queue; more are answered "busy" (review of N11). */
-export const MAX_QUEUED = 20;
-/** A file request (or a read's pieces) that hears nothing for this long is given up. */
-export const FILE_TIMEOUT_MS = 20_000;
+export { FileProblem } from './fileWorkspace';
+export { MAX_QUEUED, FILE_TIMEOUT_MS } from './legacyFiles';
 
 /**
  * A chat picture on this page: being fetched, here (as an address an <img> can show), not
@@ -191,6 +182,7 @@ export class Session {
   private ticks = 0;
 
   readonly boardSaves: BoardSaves;
+  private readonly legacy: LegacyFiles;
 
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
@@ -237,7 +229,7 @@ export class Session {
     }
     if (this.isPermanentPlayer && opts.gmId) {
       this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
-      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.fileQueues.get(opts.id)?.tail);
+      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.workspace.settled());
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
         this.checking = true;
         this.seatsOffline = new SeatPeers({
@@ -275,7 +267,7 @@ export class Session {
         list: () => this.fileList(),
         read: async name => (await this.fileRead(name)).blob,
         save: async (name, blob) => {
-          const entry = await this.saveCopy(name, blob);
+          const entry = await this.workspace.saveCopy(name, blob);
           this.filesRevision++;
           this.emit();
           return entry.name;
@@ -290,7 +282,7 @@ export class Session {
         send: (id, msg) => this.sendBackground(id, msg),
         save: async (name, blob) => {
           try {
-            const saved = await this.saveCopy(name, blob);
+            const saved = await this.workspace.saveCopy(name, blob);
             this.lastCopy = saved.name;
             this.filesRevision++;
             this.emit();
@@ -302,7 +294,13 @@ export class Session {
         changed: () => this.emit(),
       });
     }
+    this.legacy = new LegacyFiles(opts.id, {
+      gm: () => this.canAskGm ? this.rosterUuid : undefined,
+      source: (id, uuid) => this.seatConnection(id) === uuid ? this.filesHost ?? undefined : undefined,
+      send: (msg, uuid) => this.room.send(msg, uuid),
+    });
     this.room.onChange = () => {
+      this.legacy.connectionChanged();
       if (this.opts.gm) this.prune();
       else {
         this.syncScreen();
@@ -791,7 +789,6 @@ export class Session {
   readonly sync?: Replicas;
   private openedFiles = false;
   filesRevision = 0;
-  historyWarning = '';
   waitingForStorage = false;
   lastCopy = '';
   private directory: SeatsMsg['seats'] = [];
@@ -861,132 +858,33 @@ export class Session {
     await this.copies.enqueue(name, blob, recipients);
   }
 
-  async fileList(): Promise<FileEntry[]> {
-    return (await this.fileListing()).files;
+  private readonly workspace = new FileWorkspace(() => this.localFiles(), () => this.emit());
+
+  get filesMadeHere() { return this.workspace.filesMadeHere; }
+  get historyWarning() { return this.workspace.historyWarning; }
+  dismissHistoryWarning() { this.workspace.dismissHistoryWarning(); }
+  fileList() { return this.workspace.fileList(); }
+  fileListing() { return this.workspace.fileListing(); }
+  fileRead(name: string) { return this.workspace.fileRead(name); }
+  fileWrite(name: string, blob: Blob, base?: number, force?: boolean) {
+    return this.workspace.fileWrite(name, blob, base, force);
   }
-
-  /** The same, with how many more files the folder has past the MAX_LISTED in the list. */
-  async fileListing(): Promise<{ files: FileEntry[]; more: number }> {
-    const r = await this.fileAsk({ op: 'list' });
-    return { files: r.files ?? [], more: r.more ?? 0 };
-  }
-
-  /** A file's bytes (typed by its name: a picture type, plain text, or plain bytes) and its entry. */
-  async fileRead(name: string): Promise<{ blob: Blob; entry: FileEntry }> {
-    const r = await this.fileAsk({ op: 'read', name });
-    if (!r.blob || !r.entry) throw new FileProblem('failed');
-    return { blob: r.blob.type === typeOf(name) ? r.blob : new Blob([r.blob], { type: typeOf(name) }), entry: r.entry };
-  }
-
-  /**
-   * Save one of this person's files. `base`: when it was last read or saved here (its
-   * entry's `at`); absent for a new file. Throws FileProblem('changed') when the file
-   * changed on disk meanwhile, unless the user explicitly chose to overwrite it.
-   */
-  async fileWrite(name: string, blob: Blob, base?: number, force?: boolean): Promise<FileEntry> {
-    const r = await this.fileAsk({ op: 'write', name, base, force }, blob);
-    if (!r.entry) throw new FileProblem('failed');
-    this.filesMadeHere.add(r.entry.name);
-    if (r.historyWarning) {
-      this.historyWarning = `Saved “${name}”, but its local history could not be updated. Check disk space and folder permissions.`;
-      this.emit();
-    }
-    return r.entry;
-  }
-
-  dismissHistoryWarning() {
-    this.historyWarning = '';
-    this.emit();
-  }
-
-  async noteVersions(name: string) {
-    const { host, who } = this.localFiles();
-    return (await host.versions(who, name)).list();
-  }
-
-  async restoreVersion(name: string, id: string) {
-    const { host, who } = this.localFiles();
-    const blob = await (await host.versions(who, name)).read(id);
-    return this.saveCopy(name, blob);
-  }
-
-  async fileRename(name: string, to: string): Promise<FileEntry> {
-    const r = await this.fileAsk({ op: 'rename', name, to });
-    if (!r.entry) throw new FileProblem('failed');
-    this.filesMadeHere.add(r.entry.name);
-    return r.entry;
-  }
-
-  /** Used by the file list to distinguish local edits from incoming copies. */
-  readonly filesMadeHere = new Set<string>();
-
-  async fileDelete(name: string): Promise<void> {
-    await this.fileAsk({ op: 'delete', name });
-  }
-
-  private fileSeq = 0;
-  /** Player pages: requests sent to the GM's page and not answered yet, by request ID. */
-  private readonly fileWaits = new Map<string, {
-    done: (r: FileResult) => void; timer: ReturnType<typeof setTimeout>;
-    /** A read: its answer carries the entry, and the bytes follow in pieces. */
-    read: boolean; entry?: FileEntry; parts?: string[]; got: number; name?: string;
-  }>();
-  /** Serialize checks and writes to each folder, including imports and incoming copies. */
-  private readonly fileQueues = new Map<string, { tail: Promise<unknown>; waiting: number }>();
-
-  /** Runs a job in a folder's queue; null (and nothing run) when `cap` requests already wait. */
-  private fileTurn<T>(person: string, job: () => Promise<T>, cap = Infinity): Promise<T> | null {
-    let q = this.fileQueues.get(person);
-    if (!q) this.fileQueues.set(person, (q = { tail: Promise.resolve(), waiting: 0 }));
-    if (q.waiting >= cap) return null;
-    const mine = q;
-    mine.waiting++;
-    const run = mine.tail.then(job);
-    mine.tail = run.catch(() => undefined).finally(() => {
-      if (--mine.waiting === 0 && this.fileQueues.get(person) === mine) this.fileQueues.delete(person);
-    });
-    return run;
-  }
+  fileRename(name: string, to: string) { return this.workspace.fileRename(name, to); }
+  fileDelete(name: string) { return this.workspace.fileDelete(name); }
+  noteVersions(name: string) { return this.workspace.noteVersions(name); }
+  restoreVersion(name: string, id: string) { return this.workspace.restoreVersion(name, id); }
 
   private localFiles() {
     if (!this.hasFiles) throw new FileProblem('denied');
     if (this.personal?.busy) throw new Error('Wait for the storage change to finish.');
     const host = this.filesHost ?? this.personal?.host;
     if (!host) throw new Error('Open Files and choose where to save files first.');
-    return { host, who: this.isGm ? GM_FILES : this.opts.id };
-  }
-
-  private async fileAsk(req: FileReq, blob?: Blob): Promise<Extract<FileResult, { ok: true }>> {
-    const { host, who } = this.localFiles();
-    if ((req.op !== 'list' && !validName(req.name)) || (req.op === 'rename' && !validName(req.to))) throw new FileProblem('name');
-    const r = await this.fileTurn(who, () => host.serve(who, this.isGm, req, blob))!;
-    if (!r.ok) throw new FileProblem(r.error, r.entry);
-    return r;
-  }
-
-  /** New file only. Verify the bytes on disk before acknowledging receipt. */
-  private async saveCopy(name: string, blob: Blob): Promise<FileEntry> {
-    if (!allowed(name, false) || blob.size > sentMax(kindOf(name)!)) throw new FileProblem('denied');
-    const { host, who } = this.localFiles();
-    return this.fileTurn(who, async () => {
-      const serve = (req: FileReq) => host.serve(who, this.isGm, req, blob);
-      const list = await serve({ op: 'list' });
-      if (!list.ok) throw new FileProblem(list.error);
-      const dot = name.lastIndexOf('.');
-      const dest = freeName(name.slice(0, dot), name.slice(dot + 1), (list.files ?? []).map(f => f.name));
-      const saved = await serve({ op: 'write', name: dest });
-      if (!saved.ok) throw new FileProblem(saved.error);
-      const check = await serve({ op: 'read', name: dest });
-      if (!check.ok || !check.blob || check.blob.size !== blob.size || !check.entry) throw new FileProblem('failed');
-      const [input, output] = await Promise.all([blob.arrayBuffer(), check.blob.arrayBuffer()]);
-      const bytes = new Uint8Array(output);
-      if (!new Uint8Array(input).every((b, i) => bytes[i] === b)) throw new FileProblem('failed');
-      return check.entry;
-    })!;
+    return { host, who: this.isGm ? GM_FILES : this.opts.id, gm: this.isGm };
   }
 
   async legacyList(): Promise<FileEntry[]> {
-    const r = await this.fileRemote({ op: 'list' });
+    if (!this.personal || !this.filesReachable) throw new FileProblem('denied');
+    const r = await this.legacy.request({ op: 'list' });
     if (!r.ok) throw new FileProblem(r.error);
     return (r.files ?? []).filter(f => allowed(f.name, false));
   }
@@ -994,109 +892,12 @@ export class Session {
   async importLegacy(name: string): Promise<FileEntry> {
     const { host } = this.localFiles();
     if (!allowed(name, false)) throw new FileProblem('kind');
-    const r = await this.fileRemote({ op: 'read', name });
+    if (!this.personal) throw new FileProblem('denied');
+    const r = await this.legacy.request({ op: 'read', name });
     if (!r.ok) throw new FileProblem(r.error);
     if (!r.blob) throw new FileProblem('failed');
     if (this.personal?.host !== host) throw new Error('Storage changed. Select the file again.');
-    return this.saveCopy(name, r.blob);
-  }
-
-  private async fileRemote(req: Extract<FileReq, { op: 'list' | 'read' }>): Promise<FileResult> {
-    if (!this.personal || !this.filesReachable) throw new FileProblem('denied');
-    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
-    if (!uuid || !this.canAskGm) return { ok: false, error: 'away' };
-    const id = `f${Date.now().toString(36)}${(this.fileSeq++).toString(36)}`;
-    return new Promise<FileResult>((resolve) => {
-      const wait = {
-        done: (r: FileResult) => {
-          clearTimeout(this.fileWaits.get(id)?.timer);
-          this.fileWaits.delete(id);
-          resolve(r);
-        },
-        timer: setTimeout(() => wait.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS),
-        got: 0,
-        read: req.op === 'read',
-        name: 'name' in req ? req.name : undefined,
-      };
-      this.fileWaits.set(id, wait);
-      const msg: Omit<FileReqMsg, 'app' | 'v' | 'from'> = { t: 'freq', id, op: req.op };
-      if (req.op !== 'list') msg.name = req.name;
-      this.room.send(make<FileReqMsg>(this.opts.id, msg), uuid);
-    });
-  }
-
-  private async sendFileParts(b64: string, id: string, uuid: string): Promise<void> {
-    const n = Math.ceil(b64.length / PART_CHARS);
-    for (let i = 0; i < n; i++) {
-      this.room.send(make<FilePartMsg>(this.opts.id, { t: 'fpart', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
-      if (i % 8 === 7) await new Promise(r => setTimeout(r, 10));
-    }
-  }
-
-  /** Player page: the GM's page answered a file request. */
-  private takeFileRes(msg: FileResMsg): void {
-    const w = this.fileWaits.get(msg.id);
-    if (!w || w.entry) return;
-    if (!msg.ok) return w.done({ ok: false, error: msg.error ?? 'failed', ...(msg.entry ? { entry: msg.entry } : {}) });
-    // A read: the bytes follow in pieces (none for an empty file).
-    if (w.read && w.name !== undefined) {
-      if (!msg.entry || msg.entry.name !== w.name || msg.entry.bytes > sentMax(kindOf(w.name)!)) return w.done({ ok: false, error: 'failed' });
-      w.entry = msg.entry;
-      if (msg.entry.bytes === 0) return w.done({ ok: true, entry: msg.entry, blob: new Blob([], { type: typeOf(w.name) }) });
-      clearTimeout(w.timer);
-      w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
-      return;
-    }
-    w.done({ ok: true, ...(msg.files ? { files: msg.files } : {}), ...(msg.more ? { more: msg.more } : {}), ...(msg.entry ? { entry: msg.entry } : {}) });
-  }
-
-  /** Player page: a piece of a file being read. */
-  private takeFilePiece(msg: FilePartMsg): void {
-    const w = this.fileWaits.get(msg.id);
-    if (!w?.entry || !w.name) return;
-    w.parts ??= new Array<string>(msg.n);
-    if (w.parts.length !== msg.n || w.parts[msg.i] !== undefined) return;
-    w.parts[msg.i] = msg.data;
-    clearTimeout(w.timer);
-    w.timer = setTimeout(() => w.done({ ok: false, error: 'timeout' }), FILE_TIMEOUT_MS);
-    if (++w.got < msg.n) return;
-    try {
-      const blob = base64ToBlob(w.parts.join(''), typeOf(w.name));
-      if (blob.size !== w.entry.bytes) throw new Error('size');
-      w.done({ ok: true, entry: w.entry, blob });
-    } catch {
-      w.done({ ok: false, error: 'failed' });
-    }
-  }
-
-  /**
-   * GM: may this request's sender use files at all? Only a listed player (a personal link),
-   * let in, on the connection they were let in on, and only for their own folder: the folder
-   * is the sender's ID, which the room has already matched to the connection. Guests,
-   * spectators and recording pages get "denied".
-   */
-  private fileAsker(from: string, uuid: string): boolean {
-    return !!this.opts.gm && !!this.filesHost && this.seatConnection(from) === uuid;
-  }
-
-  /** GM: a player's page asks about its files. */
-  private takeFileReq(msg: FileReqMsg, uuid: string): void {
-    const answer = (r: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...r }), uuid);
-    if (!this.fileAsker(msg.from, uuid) || (msg.op !== 'list' && msg.op !== 'read')) return answer({ ok: false, error: 'denied' });
-    const turn = this.fileTurn(msg.from, () => this.serveFileReq(msg, uuid), MAX_QUEUED);
-    if (!turn) answer({ ok: false, error: 'busy' });
-    else void turn.catch(() => answer({ ok: false, error: 'failed' }));
-  }
-
-  private async serveFileReq(msg: FileReqMsg, uuid: string): Promise<void> {
-    if (!this.fileAsker(msg.from, uuid)) return;
-    const req: FileReq = msg.op === 'list' ? { op: 'list' } : { op: 'read', name: msg.name! };
-    const r = await this.filesHost!.serve(msg.from, false, req);
-    if (!this.fileAsker(msg.from, uuid)) return;
-    const send = (body: Omit<FileResMsg, 'app' | 'v' | 'from' | 't' | 'id'>) => this.room.send(make<FileResMsg>(this.opts.id, { t: 'fres', id: msg.id, ...body }), uuid);
-    if (!r.ok) return send({ ok: false, error: r.error, ...(r.entry ? { entry: r.entry } : {}) });
-    send({ ok: true, ...(r.files ? { files: r.files } : {}), ...(r.more ? { more: r.more } : {}), ...(r.entry ? { entry: r.entry } : {}) });
-    if (msg.op === 'read' && r.blob && r.blob.size > 0) await this.sendFileParts(await blobToBase64(r.blob), msg.id, uuid);
+    return this.workspace.saveCopy(name, r.blob);
   }
 
   /**
@@ -2114,6 +1915,7 @@ export class Session {
     this.capture?.end();
     this.speech(new Set());
     this.delivery.reset();
+    this.legacy.stop();
     this.copies?.stop();
     this.sync?.stop();
     this.seatsOffline?.stop();
@@ -2408,7 +2210,7 @@ export class Session {
     }
     if (msg.t === 'part') return this.takePart(msg);
     if (msg.t === 'get') return void this.serveMedia(msg, uuid);
-    if (msg.t === 'freq') return this.takeFileReq(msg, uuid);
+    if (msg.t === 'freq') return this.legacy.serve(msg, uuid);
     if (msg.t === 'relay') {
       if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
         this.room.usingRelay(uuid,msg.ready);
@@ -2544,9 +2346,7 @@ export class Session {
       this.directory = msg.seats;
       this.emit();
     } else if (msg.t === 'fres' || msg.t === 'fpart') {
-      // Only from the GM page that let this page in.
-      if (msg.t === 'fres') this.takeFileRes(msg);
-      else this.takeFilePiece(msg);
+      this.legacy.receive(msg, uuid);
     } else if (msg.t === 'marks') {
       if (!features.boardAnnotations || !this.boardOn) return;
       const layer = this.inkReceiver.take(msg);

@@ -1873,6 +1873,35 @@ describe('files and notes (N11)', () => {
     expect(await (await t.a.fileRead('n.md')).blob.text()).toBe('two');
   });
 
+  it('cancels a pending import when its GM leaves and ignores the old reply', async () => {
+    const { a, gm } = await filesTable();
+    let request = '';
+    const original = a.room.send.bind(a.room);
+    a.room.send = (msg, uuid) => {
+      if (msg.t === 'freq') request = msg.id;
+      else original(msg, uuid);
+    };
+    const pending = code(a.importLegacy('old.md'));
+    expect(request).toBeTruthy();
+    await gm.room.leave();
+    expect(await Promise.race([pending, settle().then(() => 'waiting')])).toBe('away');
+    a.room.onMessage(make(game.gmId, {
+      t: 'fres', id: request, ok: true, entry: { name: 'old.md', bytes: 0, at: 1 },
+    }), 'u-' + game.gmId);
+    expect(await a.fileList()).toEqual([]);
+  });
+
+  it('a change of storage during import never writes to the new folder', async () => {
+    const { a, disk, local, ann } = await filesTable();
+    await disk.write(ann.id, 'Sheet.md', new Blob(['old']));
+    const pending = code(a.importLegacy('Sheet.md'));
+    const next = memoryDisk();
+    a.personal!.host = new FilesHost(next);
+    expect(await pending).toContain('Storage changed');
+    expect((await next.list(ann.id))).toHaveLength(0);
+    expect((await local.list(ann.id))).toHaveLength(0);
+  });
+
   it('the GM disconnects and only legacy import pauses', async () => {
     const t = await filesTable();
     await t.gm.room.leave();
