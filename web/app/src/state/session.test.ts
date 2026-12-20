@@ -984,6 +984,42 @@ describe('pictures in the chat', () => {
     expect(await same(a.mediaOf(id)?.url)).toBe(true);
   });
 
+  it('does not reopen a picture when a folder read finishes after disposal', async () => {
+    const { gm } = await table();
+    folder(gm);
+    gm.sayImage(picture(), meta());
+    await settle();
+    const id = gm.chat[0].id;
+    gm.openMedia(id);
+    gm.dispose();
+    await settle();
+    expect(gm.mediaOf(id)).toBeUndefined();
+  });
+
+  it('stops serving a picture if the GM removes the viewer during the folder read', async () => {
+    const { gm, a } = await table();
+    folder(gm);
+    gm.sayImage(picture(), meta());
+    await settle();
+    const id = gm.chat[0].id;
+    const send = vi.spyOn(gm.room, 'send');
+    a.openMedia(id);
+    gm.remove(a.author);
+    await long();
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ t: 'part', id }), 'u-' + a.author);
+  });
+
+  it('fails the pending picture immediately when the GM disconnects', async () => {
+    const { gm, a } = await table();
+    gm.sayImage(picture(), meta());
+    await settle();
+    const id = a.chat[0].id;
+    a.openMedia(id);
+    expect(a.mediaOf(id)?.state).toBe('loading');
+    await gm.room.leave();
+    expect(a.mediaOf(id)?.state).toBe('failed');
+  });
+
   it('the full picture is fetched from the GM when someone opens it, and arrives whole', async () => {
     const t = await table();
     t.a.sayImage(picture(), meta());
@@ -1053,13 +1089,11 @@ describe('pictures in the chat', () => {
     expect(t.gm.chatView().length).toBe(0);
     const id = t.b.chatView()[0].id;
     // A page that was not sent the message asks for its picture anyway.
-    const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
-    w.media.set(id, { state: 'loading', at: Date.now() });
-    w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    const send = vi.spyOn(t.gm.room, 'send');
+    t.w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, 'u-' + game.gmId);
     await long();
-    // The GM's page answers "gone", the same as for a picture it does not have, and no piece.
-    expect(t.w.mediaOf(id)?.state).toBe('gone');
-    expect(t.w.mediaOf(id)?.url).toBeUndefined();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ t: 'gone', id }), 'u-w1');
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ t: 'part', id }), 'u-w1');
   });
 
   it('a fetch that hears nothing turns from loading into failed, so it can be tried again', async () => {
@@ -1170,11 +1204,11 @@ describe('files in the chat (N4)', () => {
     expect(t.w.chatView()).toHaveLength(0);
     expect(t.gm.chatView()).toHaveLength(0);
     const id = t.b.chatView()[0].id;
-    const w = t.w as unknown as { room: { send(m: unknown, uuid: string): void; peers: Map<string, { uuid: string }> }; media: Map<string, unknown> };
-    w.media.set(id, { state: 'loading', at: Date.now() });
-    w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, w.room.peers.get(game.gmId)!.uuid);
+    const send = vi.spyOn(t.gm.room, 'send');
+    t.w.room.send({ app: 'table', v: PROTOCOL, from: 'w1', t: 'get', id }, 'u-' + game.gmId);
     await long();
-    expect(t.w.mediaOf(id)?.state).toBe('gone');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ t: 'gone', id }), 'u-w1');
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ t: 'part', id }), 'u-w1');
   });
 
   it('log off: the file reaches everyone from memory and nothing is saved', async () => {
@@ -1262,12 +1296,18 @@ describe('files in the chat (N4)', () => {
 
   it('the sender lets go of what it sent once the GM passes the message back', async () => {
     const t = await table();
-    const sent = (t.a as unknown as { sent: Map<string, Blob> }).sent;
     t.a.sayFile(doc(), 'one.pdf');
-    expect(sent.size).toBe(1);
     await long();
-    expect(t.a.chatView()).toHaveLength(1);
-    expect(sent.size).toBe(0);
+    const id = t.a.chatView()[0].id;
+    expect(t.a.mediaBlob(id)).toBeUndefined();
+    const send = vi.spyOn(t.a.room, 'send');
+    const deliver = vi.fn();
+    t.a.fetchFile(id, deliver);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ t: 'get', id }), 'u-' + game.gmId);
+    await long();
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(await same(deliver.mock.calls[0][0])).toBe(true);
+    expect(t.a.mediaBlob(id)).toBeUndefined();
   });
 
   it('an empty or too large file, or one from a spectator, is not sent', async () => {

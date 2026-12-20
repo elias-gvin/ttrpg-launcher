@@ -9,8 +9,8 @@ import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
   AccessMsg, ApprovalMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
-  ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg, GetMsg, GoneMsg,
-  HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PartMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
+  ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
+  HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
   RingMsg, RosterMsg, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
 } from '../protocol/messages';
 import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
@@ -19,6 +19,7 @@ import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { historyPackets, peerUpdates, retraction, recipients } from './chatRouting';
 import { ChatDelivery } from './chatDelivery';
+import { ChatAttachments, OCTET } from './chatAttachments';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
 import { Capture } from './capture';
 import type { SeatRule } from './access';
@@ -28,7 +29,7 @@ import { captureScreen } from '../rtc/media';
 import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import {
-  MAX_TEXT, base64ToBlob, blobToBase64, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt,
+  MAX_TEXT, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
   safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft,
   type LogEvent,
 } from './chat';
@@ -49,16 +50,7 @@ import { LegacyFiles } from './legacyFiles';
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
 /** The GM's custom theme colours (N7), only with a base theme to go over. */
 const customOf = (game: Game | undefined) => (game?.theme && game.themeCustom ? { accent: game.themeCustom.accent, tint: game.themeCustom.tint } : undefined);
-/** A picture being fetched that gets no piece for this long is given up, so the lightbox can offer "Try again". */
-export const MEDIA_TIMEOUT_MS = 20_000;
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
-/** The type that means "just bytes": what a chat file is kept as, whatever its sender called it. */
-const OCTET = 'application/octet-stream';
-/** The start of a saved attachment's name in the game's media folder: the message ID, made plain. */
-const diskName = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_');
-/** What travels in pieces with a message or chat item: its picture or its file (N4). */
-const attached = (m: { image?: ChatImage; file?: ChatFile }) => m.image ?? m.file;
-
 /** What the GM's page brings to a session. */
 export interface GmSide {
   /** The game as it is now; Game settings can change it while the table is open. */
@@ -85,11 +77,7 @@ export interface GmSide {
 export { FileProblem } from './fileWorkspace';
 export { MAX_QUEUED, FILE_TIMEOUT_MS } from './legacyFiles';
 
-/**
- * A chat picture on this page: being fetched, here (as an address an <img> can show), not
- * fetched this time (failed: try again), or not kept by the GM's page any more (gone).
- */
-export interface MediaState { state: 'loading' | 'ready' | 'failed' | 'gone'; url?: string }
+export { MEDIA_TIMEOUT_MS, type MediaState } from './chatAttachments';
 
 export interface SessionOptions {
   saveData?: boolean;
@@ -165,6 +153,7 @@ export class Session {
   /** People the GM let in, by stream ID. On the GM's page this is the source of truth. */
   private readonly members = new Membership(id => this.room.peers.get(id)?.uuid, (id, uuid) => {
     this.delivery.forget(id);
+    this.attachments.release(uuid);
     this.sentRules.delete(uuid);
   });
   readonly roster = this.members.roster;
@@ -183,6 +172,7 @@ export class Session {
 
   readonly boardSaves: BoardSaves;
   private readonly legacy: LegacyFiles;
+  private readonly attachments: ChatAttachments;
 
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
@@ -294,6 +284,15 @@ export class Session {
         changed: () => this.emit(),
       });
     }
+    this.attachments = new ChatAttachments(opts.id, {
+      gm: opts.gm,
+      current: () => this.chat,
+      earlier: () => this.earlier,
+      connection: id => this.chatConnection(id),
+      gmConnection: () => this.admittedByGm ? this.rosterUuid : undefined,
+      send: (msg, uuid) => this.room.send(msg, uuid),
+      changed: () => this.emit(),
+    });
     this.legacy = new LegacyFiles(opts.id, {
       gm: () => this.canAskGm ? this.rosterUuid : undefined,
       source: (id, uuid) => this.seatConnection(id) === uuid ? this.filesHost ?? undefined : undefined,
@@ -301,6 +300,7 @@ export class Session {
     });
     this.room.onChange = () => {
       this.legacy.connectionChanged();
+      if (this.rosterUuid && !this.admittedByGm) this.attachments.release(this.rosterUuid);
       if (this.opts.gm) this.prune();
       else {
         this.syncScreen();
@@ -905,8 +905,8 @@ export class Session {
    * under a free name like "Picture from Ann.webp". Resolves with the name it got.
    */
   async keepChatPicture(itemId: string): Promise<string> {
-    const item = this.visibleAttachment(itemId);
-    const blob = this.media.get(itemId)?.blob;
+    const item = this.attachments.find(itemId);
+    const blob = this.attachments.blob(itemId);
     if (!item?.image || !blob) throw new FileProblem('missing');
     const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type];
     if (!ext) throw new FileProblem('picture');
@@ -943,10 +943,6 @@ export class Session {
   }
 
   // --- chat ---
-
-  private visibleAttachment(id: string): ChatItem | undefined {
-    return this.chat.find(it => it.id === id) ?? this.earlier.find(it => it.id === id);
-  }
 
   /** The messages this page shows. */
   chatView(): ChatItem[] {
@@ -1111,7 +1107,7 @@ export class Session {
     if (msg.history && this.startedAt === null) return;
     const updates = peerUpdates(msg, this.chat, this.opts.id, this.isGm);
     for (const item of updates) {
-      if (item.deleted) this.clearAttachment(item.id);
+      if (item.deleted) this.attachments.clear(item.id);
       this.log({ type: 'chat', item, recovered: true });
       if (this.isGm) this.deliver(item);
     }
@@ -1121,37 +1117,7 @@ export class Session {
     if (updates.length) this.emit();
   }
 
-  // --- pictures in the chat ---
-
-  /**
-   * Pictures and files this page has, or is fetching, by chat message ID. Only a picture
-   * gets an object URL (for the lightbox); a file is kept as plain bytes and only ever
-   * handed over as a download. On the GM's page an attachment saved with the game is not
-   * kept here at all: it is read back from the folder when it is wanted.
-   */
-  private readonly media = new Map<string, MediaState & { blob?: Blob; parts?: string[]; got?: number; at?: number }>();
-  /**
-   * Player pages: what this page sent, by its own message number, until the GM's page
-   * passes the message back; from then on it is fetched like anyone else's, so a long
-   * session does not hold every sent file in memory.
-   */
-  private readonly sent = new Map<string, Blob>();
-
-  // Only a connection that was offered an attachment may still open it after a divider.
-  private readonly offered = new Map<string, { item: ChatItem; viewers: Set<string> }>();
-
-  private rememberOffers(items: ChatItem[], uuid: string): void {
-    for (const item of items) {
-      if (!attached(item) || this.chat.some(row => row.id === item.id && row.deleted)) continue;
-      const offer = this.offered.get(item.id) ?? { item, viewers: new Set<string>() };
-      offer.viewers.add(uuid);
-      this.offered.set(item.id, offer);
-    }
-  }
-  /** Downloads asked for and not yet handed over, by chat message ID (see fetchFile). */
-  private readonly downloads = new Map<string, (blob: Blob, name: string) => void>();
-  /** GM: pictures being received from players, by sender. One at a time per person. */
-  private readonly uploads = new Map<string, { msg: SayMsg; parts: string[]; got: number; gmOn: boolean }>();
+  // --- chat attachments ---
 
   /**
    * Send a picture. It travels like any chat message, through the GM's page, in small
@@ -1183,220 +1149,18 @@ export class Session {
       void this.accept(msg, blob);
       return true;
     }
-    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
-    if (!uuid) return false;
-    this.sent.set(id, blob);
-    if (!this.askGm(msg, uuid)) {
-      this.sent.delete(id);
-      return false;
-    }
-    void this.sendParts(blob, id, uuid);
+    const uuid = this.rosterUuid;
+    if (!uuid || !this.askGm(msg, uuid)) return false;
+    void this.attachments.upload(id, blob, uuid);
     return true;
   }
 
-  private async sendParts(blob: Blob, id: string, uuid: string): Promise<void> {
-    const b64 = await blobToBase64(blob);
-    const n = Math.ceil(b64.length / PART_CHARS);
-    for (let i = 0; i < n; i++) {
-      this.room.send(make<PartMsg>(this.opts.id, { t: 'part', id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
-      // A breath every few pieces, so a big picture does not push the voices aside.
-      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-
-  /** The picture or file of a chat message, as far as this page has it. Call openMedia() to fetch it. */
-  mediaOf(itemId: string): MediaState | undefined {
-    return this.media.get(itemId);
-  }
-
-  /** The bytes of a chat file or picture that is here, for a download. */
-  mediaBlob(itemId: string): Blob | undefined {
-    return this.media.get(itemId)?.blob;
-  }
-
-  /**
-   * Someone clicked "Download" on a file: fetch it and hand it to `deliver` once it is
-   * whole. Kept here rather than in the chat panel, so several downloads can run at once
-   * and one still arrives when the panel is closed while it is fetched. The bytes are let
-   * go once handed over; a second download fetches them again.
-   */
-  fetchFile(itemId: string, deliver: (blob: Blob, name: string) => void): void {
-    const item = this.visibleAttachment(itemId);
-    if (!item?.file) return;
-    this.downloads.set(itemId, deliver);
-    const have = this.media.get(itemId);
-    if (have?.state === 'ready' && have.blob) return this.handOver(itemId, have.blob);
-    // A fetch that went wrong earlier starts again.
-    if (have && have.state !== 'loading') this.media.delete(itemId);
-    this.openMedia(itemId);
-  }
-
-  private handOver(itemId: string, blob: Blob): void {
-    const deliver = this.downloads.get(itemId);
-    const item = this.visibleAttachment(itemId);
-    this.downloads.delete(itemId);
-    if (!deliver || !item?.file) return;
-    deliver(blob, item.file.name);
-    // Not on the GM's page when this memory is the only copy (log off, or saving failed).
-    if (!this.opts.gm || item.file.file) {
-      this.forget(itemId);
-      this.emit();
-    }
-  }
-
-  /**
-   * The lightbox closed. On the GM's page a picture saved with the game is let go again:
-   * it is read back from the folder if it is opened once more.
-   */
-  doneWith(itemId: string): void {
-    const item = this.visibleAttachment(itemId);
-    if (!this.opts.gm || !item || !attached(item)?.file) return;
-    this.forget(itemId);
-    this.emit();
-  }
-
-  /** Lets go of a chat attachment on this page, with its object URL. */
-  private forget(itemId: string): void {
-    const url = this.media.get(itemId)?.url;
-    if (url) URL.revokeObjectURL(url);
-    this.media.delete(itemId);
-  }
-
-  /**
-   * The chat changed: let go of attachments whose message is no longer available, and
-   * of what this page sent once the GM's page has passed the message back.
-   */
-  private tidyMedia(): void {
-    if (this.media.size === 0 && this.sent.size === 0) return;
-    const ids = new Set([...this.earlier, ...this.chat].map(it => it.id));
-    for (const id of [...this.media.keys()]) if (!ids.has(id) && !this.offered.has(id)) this.forget(id);
-    const mine = this.opts.id + ':';
-    for (const id of ids) if (id.startsWith(mine)) this.sent.delete(id.slice(mine.length));
-  }
-
-  /** Someone opened a picture or downloads a file: fetch it from the GM's page unless it is already here. */
-  openMedia(itemId: string): void {
-    const have = this.media.get(itemId);
-    if (have && (have.state === 'ready' || have.state === 'gone' || (have.state === 'loading' && Date.now() - (have.at ?? 0) < MEDIA_TIMEOUT_MS))) return;
-    const item = this.visibleAttachment(itemId);
-    const what = item && attached(item);
-    if (!item || !what) return;
-    // This page sent it: no need to fetch.
-    // (Only between sending and the message coming back from the GM's page.)
-    const own = item.from === this.opts.id ? this.sent.get(itemId.slice(this.opts.id.length + 1)) : undefined;
-    if (own) return this.haveMedia(itemId, own);
-    this.media.set(itemId, { state: 'loading', at: Date.now() });
-    this.emit();
-    const gm = this.opts.gm;
-    if (gm) {
-      const file = what.file;
-      // No file (the log was off) or no such file: this page will not get it back.
-      void (file && gm.loadMedia ? gm.loadMedia(file) : Promise.resolve(null)).then((blob) => {
-        if (blob) this.haveMedia(itemId, blob);
-        else this.failMedia(itemId, 'gone');
-      }, () => this.failMedia(itemId));
-      return;
-    }
-    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
-    if (!uuid) return this.failMedia(itemId);
-    this.room.send(make<GetMsg>(this.opts.id, { t: 'get', id: itemId }), uuid);
-    this.watchMedia(itemId, MEDIA_TIMEOUT_MS);
-  }
-
-  /**
-   * A fetch that hears nothing for MEDIA_TIMEOUT_MS is given up: a GM page from before
-   * "gone" says nothing about a picture it does not have, and pieces can be lost.
-   */
-  private watchMedia(itemId: string, wait: number): void {
-    setTimeout(() => {
-      const m = this.media.get(itemId);
-      if (m?.state !== 'loading') return;
-      const left = MEDIA_TIMEOUT_MS - (Date.now() - (m.at ?? 0));
-      if (left <= 0) this.failMedia(itemId);
-      else this.watchMedia(itemId, left);
-    }, wait);
-  }
-
-  private haveMedia(itemId: string, blob: Blob): void {
-    const item = this.visibleAttachment(itemId);
-    if (!item || item.deleted) return;
-    this.forget(itemId);
-    if (item.image) {
-      this.media.set(itemId, { state: 'ready', url: URL.createObjectURL(blob), blob });
-    } else {
-      // A file gets no address of this page's origin: it is only ever downloaded.
-      const bytes = blob.type === OCTET ? blob : new Blob([blob], { type: OCTET });
-      this.media.set(itemId, { state: 'ready', blob: bytes });
-      if (this.downloads.has(itemId)) return this.handOver(itemId, bytes);
-    }
-    this.emit();
-  }
-
-  private failMedia(itemId: string, state: 'failed' | 'gone' = 'failed'): void {
-    this.downloads.delete(itemId);
-    this.forget(itemId);
-    this.media.set(itemId, { state });
-    this.emit();
-  }
-
-  /** A piece of a picture arrived. On the GM's page: an upload. Elsewhere: a picture this page asked for. */
-  private takePart(msg: PartMsg): void {
-    if (this.opts.gm) {
-      const up = this.uploads.get(msg.from);
-      if (!up || up.msg.id !== msg.id || msg.n !== up.parts.length || up.parts[msg.i] !== undefined) return;
-      up.parts[msg.i] = msg.data;
-      if (++up.got < up.parts.length) return;
-      this.uploads.delete(msg.from);
-      let blob: Blob;
-      try {
-        blob = base64ToBlob(up.parts.join(''), up.msg.image ? up.msg.image.type : OCTET);
-      } catch {
-        return;
-      }
-      if (blob.size > (up.msg.image ? MAX_IMAGE_BYTES : MAX_FILE_BYTES)) return;
-      void this.accept(up.msg, blob, up.gmOn);
-      return;
-    }
-    const m = this.media.get(msg.id);
-    if (!m || m.state !== 'loading') return;
-    m.parts ??= new Array<string>(msg.n);
-    if (m.parts.length !== msg.n || m.parts[msg.i] !== undefined) return;
-    m.parts[msg.i] = msg.data;
-    m.got = (m.got ?? 0) + 1;
-    m.at = Date.now();
-    if (m.got < msg.n) return;
-    const item = this.visibleAttachment(msg.id);
-    const what = item && attached(item);
-    try {
-      if (!what) throw new Error('no such message');
-      this.haveMedia(msg.id, base64ToBlob(m.parts.join(''), item.image ? what.type : OCTET));
-    } catch {
-      this.failMedia(msg.id);
-    }
-  }
-
-  /** GM: a page asks for the picture of a message. Only for messages that page may see. */
-  private async serveMedia(msg: GetMsg, uuid: string): Promise<void> {
-    const gm = this.opts.gm;
-    if (!gm || !this.roster.has(msg.from)) return;
-    const offer = this.offered.get(msg.id);
-    const item = this.chat.find(it => it.id === msg.id) ?? (offer?.viewers.has(uuid) ? offer.item : undefined);
-    // Unknown here (a reload with the log off empties the chat), not this page's to see, or
-    // not kept: the same short answer for each, so it tells nothing about other messages,
-    // and the asking page stops waiting.
-    const gone = () => this.room.send(make<GoneMsg>(this.opts.id, { t: 'gone', id: msg.id }), uuid);
-    const what = item && attached(item);
-    if (!item || !what || !viewFor(item, msg.from, this.opts.id)) return gone();
-    let blob = this.media.get(item.id)?.blob ?? null;
-    if (!blob && what.file && gm.loadMedia) blob = await gm.loadMedia(what.file).catch(() => null);
-    if (!blob) return gone();
-    const b64 = await blobToBase64(blob);
-    const n = Math.ceil(b64.length / PART_CHARS);
-    for (let i = 0; i < n; i++) {
-      if (this.visibleAttachment(item.id)?.deleted) return gone();
-      this.room.send(make<PartMsg>(this.opts.id, { t: 'part', id: item.id, i, n, data: b64.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }), uuid);
-      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 10));
-    }
+  mediaOf(id: string) { return this.attachments.state(id); }
+  mediaBlob(id: string) { return this.attachments.blob(id); }
+  openMedia(id: string) { this.attachments.open(id); }
+  doneWith(id: string) { this.attachments.closePicture(id); }
+  fetchFile(id: string, deliver: (blob: Blob, name: string) => void) {
+    this.attachments.open(id, deliver);
   }
 
   canDelete(item: ChatItem): boolean {
@@ -1424,7 +1188,7 @@ export class Session {
       for (const p of this.spectators()) this.sendComment(next,p.id);
       if (this.logsSpectators) this.log({type:'spectators',item:next});
     } else {
-      this.clearAttachment(id);
+      this.attachments.clear(id);
       this.chat = upsert(this.chat, [next]);
       this.log({type:'chat',item:next});
       if (this.isGm) this.deliver(next);
@@ -1439,12 +1203,6 @@ export class Session {
     }
     this.emit();
     return true;
-  }
-
-  private clearAttachment(id: string) {
-    this.offered.delete(id);
-    this.downloads.delete(id);
-    this.forget(id);
   }
 
   /** GM: show everyone the result of a blind or secret roll. */
@@ -1479,14 +1237,8 @@ export class Session {
     if (this.rolling.has(id) || this.chat.some((it) => it.id === id)) return;
     let to = msg.to;
     if (to !== undefined && (to === msg.from || !mayTalk(to))) return;
-    const what = attached(msg);
-    if (what && !picture) {
-      // A player announced a picture or a file: its pieces follow. The message appears when all are here.
-      this.uploads.set(msg.from, { msg, parts: new Array<string>(partsFor(what.bytes)), got: 0, gmOn });
-      return;
-    }
+    if ((msg.image || msg.file) && !picture) return this.attachments.announce(msg, gmOn);
     const item: ChatItem = { id, at: Date.now(), from: msg.from, name: nameOf(msg.from) ?? '?' };
-    let held: (MediaState & { blob: Blob }) | undefined;
     if (msg.roll !== undefined) {
       // A roll never follows "To" (GM, 2026-12-17): /r is for everyone, /br for the GM's
       // eyes. Enforced here as well as in the input, so an old page cannot do otherwise.
@@ -1507,29 +1259,13 @@ export class Session {
         this.rolling.delete(id);
       }
       item.at = Date.now();
-    } else if (msg.image && picture) {
-      // Kept as a file with the game; the log line names the file (DEV-PLAN, M4).
-      const ext = picture.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
-      const { file, held: h } = await this.keep(`${diskName(id)}.${ext}`, picture, true);
-      held = h;
-      item.image = { ...msg.image, type: picture.type, bytes: picture.size, file };
-      item.at = Date.now();
-    } else if (msg.file && picture) {
-      // A file (N4): kept like a picture, but always ending in ".bin", so a double-click in
-      // the game folder never runs or opens something a player sent ("map.exe" becomes
-      // "<id>.exe.bin"). The plain extension of its own name stays in front, to tell what it is.
-      const ext = safeExt(msg.file.name);
-      const { file, held: h } = await this.keep(`${diskName(id)}${ext === 'bin' ? '' : `.${ext}`}.bin`, picture, false);
-      held = h;
-      item.file = { name: safeFileName(msg.file.name), type: safeType(msg.file.type), bytes: picture.size, file };
+    } else if (picture) {
+      await this.attachments.prepare(item, msg, picture, this.saveLog);
       item.at = Date.now();
     } else {
       item.text = msg.text;
     }
-    if (period !== this.clock.period) {
-      if (held?.url) URL.revokeObjectURL(held.url);
-      return;
-    }
+    if (period !== this.clock.period || this.phase !== 'in') return;
     if (picture && msg.caption) item.text = msg.caption;
     if (to !== undefined) {
       item.to = to;
@@ -1540,32 +1276,10 @@ export class Session {
       if (msg.from !== me && to !== me && gmOn && msg.gmReads) item.gmSees = true;
     }
     this.chat = upsert(this.chat, [item]);
-    if (held) this.media.set(id, held);
-    this.tidyMedia();
+    if (picture) this.attachments.commit(item, picture);
     this.log({ type: 'chat', item });
     this.deliver(item);
     this.emit();
-  }
-
-  /**
-   * GM: keep a chat attachment. With the log on it is saved with the game and not held in
-   * memory: it is read back from the folder when someone asks for it. Without a log (N3),
-   * or when saving failed, this page's memory is the only copy, which serves it to the
-   * others. Returns the saved file's name, or what to hold in memory (put in place by
-   * accept() once the message is in the chat, so tidyMedia() of another message that
-   * finishes meanwhile does not drop it).
-   */
-  private async keep(name: string, blob: Blob, picture: boolean): Promise<{ file?: string; held?: MediaState & { blob: Blob } }> {
-    const gm = this.opts.gm;
-    if (this.saveLog && gm?.saveMedia && gm.loadMedia) {
-      try {
-        await gm.saveMedia(name, blob);
-        return { file: name };
-      } catch {
-        /* it still reaches everyone now; it just will not survive a reload */
-      }
-    }
-    return { held: picture ? { state: 'ready', url: URL.createObjectURL(blob), blob } : { state: 'ready', blob } };
   }
 
   /** GM: pass a message on to every admitted page that may see it. */
@@ -1592,7 +1306,7 @@ export class Session {
     buffered: uuid => this.room.buffered(uuid) ?? 0,
     send: (msg, uuid) => {
       if (!this.room.trySend(msg, uuid)) return false;
-      if (this.isGm) this.rememberOffers(msg.items, uuid);
+      if (this.isGm) this.attachments.offeredTo(msg.items, uuid);
       return true;
     },
     name: id => this.roster.get(id)?.name ?? this.gmName,
@@ -1816,11 +1530,9 @@ export class Session {
     this.awaitingEcho.clear();
     this.unconfirmedChat = '';
     this.delivery.reset();
-    this.uploads.clear();
-    this.sent.clear();
+    this.attachments.divider();
     this.peerHistory.clear();
     this.sentPresence.clear();
-    this.tidyMedia();
   }
 
   start(): void {
@@ -1920,8 +1632,7 @@ export class Session {
     this.sync?.stop();
     this.seatsOffline?.stop();
     this.peerHistory.clear();
-    this.offered.clear();
-    for (const id of this.media.keys()) this.forget(id);
+    this.attachments.stop();
   }
 
   private reject(reason: 'removed' | 'denied' | 'declined'): void {
@@ -2208,8 +1919,12 @@ export class Session {
       if (msg.period !== this.clock.period) return;
       return void this.accept(msg);
     }
-    if (msg.t === 'part') return this.takePart(msg);
-    if (msg.t === 'get') return void this.serveMedia(msg, uuid);
+    if (msg.t === 'part') {
+      const upload = this.attachments.takeUpload(msg, uuid);
+      if (upload) void this.accept(upload.msg, upload.blob, upload.gmOn);
+      return;
+    }
+    if (msg.t === 'get') return void this.attachments.serve(msg, uuid);
     if (msg.t === 'freq') return this.legacy.serve(msg, uuid);
     if (msg.t === 'relay') {
       if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
@@ -2362,16 +2077,13 @@ export class Session {
       } else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
       if (msg.period !== this.clock.period) return;
-      for (const item of msg.items) if (item.deleted) this.clearAttachment(item.id);
+      for (const item of msg.items) if (item.deleted) this.attachments.clear(item.id);
       this.chat = upsert(this.chat, msg.items);
       this.received(msg.items);
       this.acknowledge(msg, uuid);
-      this.tidyMedia();
       this.emit();
-    } else if (msg.t === 'part') {
-      this.takePart(msg);
-    } else if (msg.t === 'gone') {
-      if (this.media.get(msg.id)?.state === 'loading') this.failMedia(msg.id, 'gone');
+    } else if (msg.t === 'part' || msg.t === 'gone') {
+      this.attachments.receive(msg, uuid);
     } else if (msg.t === 'ring' || msg.t === 'mute' || msg.t === 'cameraOff') {
       // Only the GM page that let this page in may ring it or mute it: the connection the
       // roster came over (the room already checks that "from" matches the connection).
