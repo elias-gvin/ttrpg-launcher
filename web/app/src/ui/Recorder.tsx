@@ -6,7 +6,7 @@
 // it or counts it, and every sending page gives it the recording quality.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { recWant, type JoinLink, type RecChoices } from '../protocol/link';
+import type { JoinLink, RecChoices } from '../protocol/link';
 import type { Peer } from '../rtc/room';
 import { Voices } from '../rtc/voices';
 import { Session, type Phase } from '../state/session';
@@ -86,7 +86,7 @@ function RecorderTable(p: {
       room: link.room, password: link.password, id, name: 'Recording',
       gmId: link.gm, key: link.key, guest: link.guest, watch: true,
       // Only what the choices show or play: every sender pays for what is fetched (N2).
-      want: recWant(rec), receive: link.receive,
+      rec, receive: link.receive,
     }),
     // One session for the life of this round.
     // eslint-disable-next-line react-hooks/exhaustive-deps

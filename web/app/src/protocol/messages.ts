@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
@@ -55,7 +56,12 @@ export interface ByeMsg extends Base { t: 'bye' }
 export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
-export interface HelloMsg extends Base { t: 'hello'; visit?: string; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true }
+export interface HelloMsg extends Base {
+  t: 'hello'; visit?: string; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true;
+  /** Display only. The recording key still determines admission. */
+  show?: RecShow;
+  who?: string;
+}
 export interface RosterEntry {
   id: string; name: string; role: 'player' | 'watch';
   /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
@@ -80,6 +86,8 @@ export interface RosterSettings {
   audioQuality?: Exclude<AudioQuality, 'auto'>;
   /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
   recCall?: true;
+  /** Fixed lower presets. Keep the existing recCall flag for older peers. */
+  recQuality?: 'balanced' | 'low';
   priority?: Priority;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
@@ -324,6 +332,8 @@ export function parse(data: unknown): Parsed {
       if (typeof d.key !== 'string' || typeof d.name !== 'string' || (d.guest !== undefined && typeof d.guest !== 'string')) {
         return { ok: false, reason: 'malformed' };
       }
+      if (!isRecShow(d.show)) delete d.show;
+      if (d.show !== 'person' || typeof d.who !== 'string' || !/^[a-zA-Z0-9_]{1,128}$/.test(d.who)) delete d.who;
       return { ok: true, msg: d as unknown as HelloMsg };
     case 'roster':
       if (typeof d.ink !== 'string' || d.ink.length > 40) delete d.ink; {
@@ -352,6 +362,7 @@ export function parse(data: unknown): Parsed {
       if (priority(d.priority) === 'proportional') delete d.priority;
       if (!channelId(d.relay)) delete d.relay;
       if (d.recCall !== true) delete d.recCall;
+      if (d.recCall || (d.recQuality !== 'balanced' && d.recQuality !== 'low')) delete d.recQuality;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;
       for (const p of people as Record<string, unknown>[]) {

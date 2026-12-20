@@ -14,7 +14,7 @@ import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
-import { AUDIO_KBPS, capFor, tighter, limitCap, receivesBest, shouldTell, type AudioQuality, type Cap, type Quality, type VideoRequest } from './quality';
+import { AUDIO_KBPS, capFor, tighter, limitCap, shouldTell, type AudioQuality, type Cap, type Quality, type RecordingQuality, type VideoRequest } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -133,10 +133,9 @@ export class Room {
   readonly budget = features.adaptiveBitrate ? new UploadBudget(upload(loadPrefs().uploadKbps)) : null;
   /** Room video quality, as the GM set it (N1). */
   private quality: Quality = 'auto';
-  /** Stream IDs of recording pages: they get the recording cap, and do not count as viewers (N2). */
+  /** Only admitted recorders may request a video preset independent of the call. */
   private recorders: ReadonlySet<string> = new Set();
-  /** Sender side (2026-12-19): people whose page draws this page's camera big. */
-  private allRecorders: ReadonlySet<string> = new Set();
+  private recQuality: RecordingQuality = 'best';
   private live = new Map<string, VideoRequest>();
   private requests = new Map<string, VideoRequest>();
   private bigFor = new Set<string>();
@@ -265,13 +264,17 @@ export class Room {
 
   // --- how much video goes to each viewer ---
 
+  recordingVideo(id: string): VideoRequest {
+    return this.live.get(id) ?? this.requests.get(id) ?? this.recQuality;
+  }
+
   /**
    * The quality the GM set, and which pages record. Applied now and again every two
    * seconds, so connections that open later get their cap too.
    */
-  setCaps(quality: Quality, recorders: ReadonlySet<string>, all = recorders, live = new Map<string, VideoRequest>()): void {
+  setCaps(quality: Quality, recorders: ReadonlySet<string>, recQuality: RecordingQuality = 'best', live = new Map<string, VideoRequest>()): void {
     this.live = live;
-    this.allRecorders = all;
+    this.recQuality = recQuality;
     this.quality = quality;
     this.recorders = recorders;
     this.applyCaps();
@@ -308,10 +311,13 @@ export class Room {
     const requests = new Map<string, VideoRequest>();
     for (const [id, { uuid }] of this.peers) {
       if (!uuid) continue;
-      const request = this.live.get(id) ?? this.requests.get(id);
+      const recording = this.recorders.has(id);
+      const request = recording ? this.recordingVideo(id) : this.requests.get(id);
+      // Call uses the normal viewer count and caps. Each fixed OBS preset
+      // starts from the recording budget, subject to the sender's own limits.
+      if (recording && request !== 'call') recUuids.add(uuid);
       const limit = tighter(request, this.opts.sendLimit);
       if (limit) requests.set(uuid, limit);
-      if (receivesBest(this.allRecorders.has(id), this.recorders.has(id), request)) recUuids.add(uuid);
     }
     const bigUuids = new Set<string>();
     for (const id of this.bigFor) {
@@ -345,7 +351,7 @@ export class Room {
         }
       }
       if (this.budget && plans.length) {
-        const obs = new Set([...this.allRecorders].map(id => this.peers.get(id)?.uuid));
+        const obs = new Set([...this.recorders].map(id => this.peers.get(id)?.uuid));
         const available = Math.max(0, this.budget.current - reserve);
         const rates = allocate(plans.map(p => ({kbps:p.cap.kbps, recording:obs.has(p.uuid)})), available, this.priority);
         plans.forEach((p,i) => { p.cap = { ...p.cap, kbps: Math.max(1, rates[i]), keepSize: rates[i] >= 800 ? p.cap.keepSize : undefined }; });
@@ -928,6 +934,7 @@ export class Room {
         const previous = this.requests.get(p.id);
         if (msg.receive) this.requests.set(p.id, msg.receive);
         else this.requests.delete(p.id);
+        changed ||= previous !== msg.receive && this.recorders.has(p.id);
         if (had !== msg.on || previous !== msg.receive) this.applyCaps();
       } else if (msg.t !== 'ping') {
         this.onMessage(msg, d.uuid);

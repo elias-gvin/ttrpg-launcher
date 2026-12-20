@@ -17,6 +17,7 @@ export function rosterSettings(game: Game, saveLog: boolean): RosterSettings {
     ...(audio !== 'auto' && { audioQuality: audio }),
     ...(features.adaptiveBitrate && { priority: priority(game.priority) }),
     ...(game.recQuality === 'call' && { recCall: true }),
+    ...((game.recQuality === 'balanced' || game.recQuality === 'low') && { recQuality: game.recQuality }),
     ...(game.showPrivate && { showPrivate: true }),
     ...(!saveLog && { noLog: true }),
     ...(saveLog && game.logSpectators && { logSpectators: true }),

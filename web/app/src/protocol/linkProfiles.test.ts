@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, parseLink, type JoinLink } from './link';
-import { limitCap, receivesBest, RECORDING_CAP } from '../rtc/quality';
+import { limitCap, RECORDING_CAP } from '../rtc/quality';
 
 describe('viewing preferences', () => {
   const base = 'https://table.example/';
@@ -17,10 +17,9 @@ describe('viewing preferences', () => {
   });
   it('keeps independent recording profiles and sound choices', () => {
     const l = {room:'test',rec:{show:'person',who:'alice',names:false,sound:false}} as const;
-    for (const receive of ['best','call','low'] as const) expect(round({...l, receive})).toEqual({...l, receive});
-    expect(receivesBest(false, false, 'best')).toBe(false);
-    expect(receivesBest(true, true, 'call')).toBe(false);
-    expect(receivesBest(true, false, 'best')).toBe(true);
+    for (const receive of ['call','best','balanced','low','high'] as const) expect(round({...l, receive})).toEqual({...l, receive});
+    expect(limitCap(RECORDING_CAP, 'screen','balanced').kbps).toBe(1500);
+    expect(limitCap(RECORDING_CAP, 'screen','low').kbps).toBe(1000);
     expect(limitCap(RECORDING_CAP, 'camera','low')).toEqual({kbps:250,fps:15});
     expect(limitCap({kbps:100,fps:10}, 'screen','high')).toEqual({kbps:100,fps:10});
   });

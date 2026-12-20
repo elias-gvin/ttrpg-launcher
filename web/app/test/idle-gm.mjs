@@ -41,7 +41,7 @@ try {
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
   const errors = [];
-  const features = { boardAnnotations: true, adaptiveBitrate: true };
+  const features = { boardAnnotations: true, adaptiveBitrate: true, liveStreamReconfiguration: true };
   const localPage = async () => {
     const page = await browser.newPage();
     page.on('pageerror', e => errors.push(e.message));
@@ -187,6 +187,23 @@ try {
   const obsCopy = await page.$eval(fullTable + ' [data-custom-link]', b => b.dataset.customLink);
   assert.equal(fields(obsCopy).get('receive'), 'call');
   await page.keyboard.press('Escape');
+  await act('streams');
+  const presets = ['call','best','balanced','low'];
+  for (const source of ['[data-stream=screen]', '[data-stream=faces]', '[data-stream]:has(.avatar)', '[data-section=recording]']) {
+    await page.click(source + ' [data-act=link-options]');
+    const picker = source + ' dialog[open] select';
+    assert.deepEqual(await page.$eval(picker, el => [...el.options].map(o => o.value)), presets);
+    await page.select(picker, 'balanced');
+    const url = await page.$eval(source + ' [data-custom-link]', b => b.dataset.customLink);
+    assert.equal(fields(url).get('receive'), 'balanced');
+    assert.equal(fields(url).get('k'), fields(obsCopy).get('k'));
+    await page.keyboard.press('Escape');
+  }
+  assert.equal(await page.$(':is([data-stream=sound], [data-stream=music]) [data-act=link-options]'), null);
+  await page.select('[data-rec-show]', 'sound');
+  assert.equal(await page.$('[data-section=recording] [data-act=link-options]'), null);
+  await page.select('[data-rec-show]', 'all');
+  await act('streams');
   await act('new-rec-link');
   await wait('[data-act=new-rec-link-yes]');
   await page.keyboard.press('Escape');
@@ -270,6 +287,51 @@ try {
   await page.waitForSelector('.join-requests', { hidden:true });
   await page.evaluate(() => { window.testRoom.peers.delete('g_request'); window.testRoom.onChange(); });
   console.log('The guest approval preference survives reload. The GM can decline a waiting guest.');
+  await act('open-settings');
+  const liveObs = '[data-section=obs-quality] .quality-row:has(input[name^=obs-video-])';
+  assert.equal(await page.$(liveObs), null);
+  const links = await recordingLinks();
+  await page.evaluate(async key => {
+    const { make } = await import('/src/protocol/messages.ts');
+    const room = window.testRoom;
+    for (const [id,show] of [['g_rec_one','all'],['g_rec_two','screen'],['g_rec_audio','music']]) {
+      room.peers.set(id, { id, uuid:id, name:'Recording', stream:new MediaStream(), link:'ok' });
+      room.onMessage(make(id, { t:'hello', name:'Recording', key, guest:'rec', show }), id);
+    }
+  }, fields(links[0]).get('k'));
+  const firstObs = liveObs + ' input[name=obs-video-g_rec_one]';
+  await wait(firstObs + ':checked');
+  assert.deepEqual(await page.$$eval(firstObs, inputs => inputs.map(i => i.labels[0].textContent)),
+    ['Call', 'Best', 'Balanced', 'Low']);
+  const modes = () => page.$$eval(liveObs + ' input:checked', inputs => inputs.map(i => i.value));
+  assert.deepEqual(await modes(), ['best','best']);
+  page.once('dialog', d => d.dismiss());
+  await page.click(firstObs + '[value=call]');
+  assert.deepEqual(await modes(), ['best','best']);
+  page.once('dialog', d => d.accept());
+  await page.click(firstObs + '[value=call]');
+  assert.deepEqual(await modes(), ['call','best']);
+  await page.click('[data-rec-quality=balanced]');
+  await wait(liveObs + ' input[value=balanced]:checked');
+  assert.deepEqual(await modes(), ['call','balanced']);
+  assert.deepEqual(await recordingLinks(), links);
+  page.once('dialog', d => d.accept());
+  await page.click(liveObs + ' button');
+  assert.deepEqual(await modes(), ['balanced','balanced']);
+  assert.equal(await page.$(liveObs + ' button'), null);
+  await page.click('[data-rec-quality=best]');
+  await wait(liveObs + ' input[value=best]:checked');
+  await page.evaluate(() => {
+    const room = window.testRoom;
+    room.peers.delete('g_rec_one');
+    room.peers.delete('g_rec_two');
+    room.peers.delete('g_rec_audio');
+    room.onChange();
+  });
+  await page.waitForSelector(liveObs, {hidden:true});
+  await act('go-table');
+  console.log('Live OBS presets affect only the confirmed source and leave copied links intact.');
+
   await wait('[data-act=music-menu]');
   await act('files-toggle');
   await act('file-settings');

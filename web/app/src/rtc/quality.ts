@@ -26,9 +26,12 @@ export function videoRequest(value: unknown): VideoRequest | undefined {
   return value === 'call' || value === 'best' || (isQuality(value) && value !== 'auto') ? value : undefined;
 }
 
-export function receivesBest(recording: boolean, defaultBest: boolean, request?: VideoRequest) {
-  return recording && (request === 'best' || (request !== 'call' && defaultBest));
-}
+/** OBS uses a shared default, a preset in the link or a temporary GM override. */
+export type RecordingQuality = Exclude<VideoRequest, 'high'>;
+export const RECORDING_QUALITIES: { id: RecordingQuality; label: string }[] = [
+  { id: 'call', label: 'Call' }, { id: 'best', label: 'Best' },
+  { id: 'balanced', label: 'Balanced' }, { id: 'low', label: 'Low' },
+];
 
 export function tighter(a?: VideoRequest, b?: VideoRequest): VideoRequest | undefined {
   if (!isQuality(b)) return a;

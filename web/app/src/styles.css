@@ -773,7 +773,8 @@ input[type=checkbox].toggle:disabled { opacity: .45; }
 .seg button { border: 0; border-radius: 0; background: none; padding: 6px 14px; font-size: 13px; color: var(--dim); }
 .seg button + button { border-left: 1px solid var(--line-strong); }
 .seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-[data-section=quality] { container-type: inline-size; }
+[data-section=quality], [data-section=obs-quality] { container-type: inline-size; }
+[data-section=obs-quality] { max-width: none; }
 [data-section=quality] details p { margin-top: 6px; }
 .gs-card .quality-row { padding-block: 10px; }
 .quality-row .set-label { flex: 1 1 220px; }

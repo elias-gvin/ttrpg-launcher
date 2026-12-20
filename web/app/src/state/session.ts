@@ -24,9 +24,9 @@ import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from '
 import { Capture } from './capture';
 import type { SeatRule } from './access';
 import { BoardSaves } from './boardSaves';
-import type { RoomWant } from '../protocol/link';
+import { recWant, type RecChoices } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
-import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
+import { audioQuality, type Quality, type RecordingQuality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import {
   MAX_TEXT, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
@@ -113,7 +113,7 @@ export interface SessionOptions {
   /** Tests: share a drawn picture instead of asking the browser for a screen. */
   fake?: boolean;
   /** What to fetch from the room (recording pages); absent: everything. */
-  want?: RoomWant;
+  rec?: RecChoices;
   receive?: VideoRequest;
   sendLimit?: VideoRequest;
 }
@@ -175,7 +175,7 @@ export class Session {
 
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
-    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
+    this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.rec && recWant(opts.rec), receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
       seat: !opts.gm && opts.proof && opts.seatSecret && opts.proof.id === opts.id
         ? {proof:opts.proof, secret:opts.seatSecret} : undefined });
     this.room.onRelay = () => {
@@ -427,24 +427,27 @@ export class Session {
 
   /** Room video quality, as the GM set it for this game (N1). */
   quality: Quality = 'auto';
-  /** Recording pages get the call's quality instead of the best (the GM's switch on "Record everything"). */
-  recCall = false;
+  private recQuality: RecordingQuality = 'best';
 
   /**
    * Each sender applies the GM's call settings. Recording overrides affect only video.
    */
   private applyCaps(): void {
     const recorders = new Set<string>();
-    // With "same as the call" a recording page is a viewer like any other: counted, and capped like one.
-    for (const e of this.roster.values()) if (e.rec) recorders.add(e.id);
     const live = new Map<string, VideoRequest>();
-    if (features.liveStreamReconfiguration) {
-      for (const e of this.roster.values()) if (e.rec && e.liveVideo) live.set(e.id, e.liveVideo);
+    for (const e of this.roster.values()) {
+      if (!e.rec) continue;
+      recorders.add(e.id);
+      if (features.liveStreamReconfiguration && e.liveVideo) live.set(e.id, e.liveVideo);
     }
-    this.room.setCaps(this.quality, this.recCall ? new Set() : recorders, recorders, live);
+    this.room.setCaps(this.quality, recorders, this.recQuality, live);
   }
 
-  updateRecordingSource(id: string, value?: VideoRequest) {
+  recordingSource(id: string) {
+    return this.members.recordingSource(id);
+  }
+
+  updateRecordingSource(id: string, value?: RecordingQuality) {
     const entry = this.roster.get(id);
     if (!features.liveStreamReconfiguration || !this.isGm || !entry?.rec) return;
     this.roster.set(id, { ...entry, liveVideo: value });
@@ -1437,6 +1440,7 @@ export class Session {
     if (!gm?.uuid) return;
     this.room.send(make<HelloMsg>(this.opts.id, {
       t: 'hello', visit: this.opts.guest ? this.visit : undefined, key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest, chatReceipts: true,
+      ...(this.opts.rec && { show: this.opts.rec.show, who: this.opts.rec.who }),
       ...(this.startedAt !== null ? { resume: this.startedAt } : {}),
     }), gm.uuid);
   }
@@ -1699,7 +1703,7 @@ export class Session {
     this.quality = msg.quality ?? 'auto';
     this.room.audioQuality = audioQuality(msg.audioQuality);
     this.room.priority = priority(msg.priority);
-    this.recCall = msg.recCall === true;
+    this.recQuality = msg.recCall ? 'call' : msg.recQuality ?? 'best';
     this.showPrivate = !!msg.showPrivate;
     this.noLog = !!msg.noLog;
     this.spectatorLog = !!msg.logSpectators;

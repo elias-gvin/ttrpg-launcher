@@ -3,7 +3,7 @@
 
 import type { GameAccess } from './access';
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
-import type { AudioQuality, Quality } from '../rtc/quality';
+import type { AudioQuality, Quality, RecordingQuality } from '../rtc/quality';
 import { isHex } from '../ui/colors';
 
 /**
@@ -76,7 +76,7 @@ export interface Game {
    * send, whatever the call quality. 'call': the same as everyone at the table gets, for
    * when upload is short (every recording link is one more viewer of every camera).
    */
-  recQuality?: 'call';
+  recQuality?: Exclude<RecordingQuality, 'best'>;
   /**
    * "Save full game log" (N3, GM item 69): false = nothing of a session is written to the
    * folder, no log and no chat pictures. Absent (older game files too) = saved. Read when

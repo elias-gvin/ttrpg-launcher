@@ -58,6 +58,8 @@ export function recWant(rec: RecChoices): RoomWant {
 }
 
 const SHOWS: readonly RecShow[] = ['all', 'faces', 'screen', 'person', 'sound', 'music'];
+export const isRecShow = (value: unknown): value is RecShow => SHOWS.includes(value as RecShow);
+export const audioOnlySource = (show: RecShow) => show === 'sound' || show === 'music';
 
 export interface JoinLink {
   /** Room name on the signalling server. */
@@ -117,9 +119,9 @@ export function parseLink(hash: string): JoinLink | null {
   if (guest) link.guest = cleanId(guest);
   if (p.get('role') === 'watch') link.role = 'watch';
   if (p.get('rec') === '1') {
-    const show = p.get('show') as RecShow;
+    const show = p.get('show');
     link.rec = {
-      show: SHOWS.includes(show) ? show : 'all',
+      show: isRecShow(show) ? show : 'all',
       names: p.get('names') !== '0',
       sound: p.get('sound') !== '0',
     };

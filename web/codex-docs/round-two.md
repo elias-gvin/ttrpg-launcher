@@ -36,8 +36,9 @@ The GM accepted the order below after `e2d3368`. These entries identify the firs
 
 ## Which quality changes affect a recording?
 
-- **Options…** builds a link for its next opening. Participant links can set an initial data saver and a video ceiling. Video links can request Low, Balanced or High. OBS can also pick Best or Same as the call. A URL grants no additional permissions.
-- **Best / Same as the call** changes the game default live, including for previously copied links without an explicit mode. A pinned OBS mode keeps its choice. A lower ceiling can still apply. The optional **Apply to active source** overrides a connected OBS request after confirmation. **Use link** restores the link's setting. The app does not restart OBS or modify existing footage.
+- **Options…** builds a link for its next opening. Participant links can request a video ceiling of Low, Balanced or High. A URL grants no additional permissions.
+- **Default OBS video quality** changes the game default live for all video links without a preset. **Options…** pins a preset in one copy. **Call** follows the current table video quality. **Best**, **Balanced** and **Low** set independent targets subject to the sender's limits and available bandwidth.
+- With live controls enabled, choosing a preset in a **Live** row asks for confirmation and overrides only that connected source. **Restore link settings** or a reconnect clears the override. The GM found the earlier **Use link** choice ambiguous and the **Apply to active source** button too large. The four choices now match across the default, each video link and each active source. Audio-only sources have no video control.
 - **Video on this device** offers 360p, 720p or 1080p camera targets on reopening. Send and receive limits apply at next join. Each requested connection is bounded by the sender. A device clip requests 500, 950 or 2000 kbps at the next recording. It is encoded locally, separately from OBS.
 - **Connection details** samples in both directions every two seconds where supported. Inspect actual kbps, sender cap, dimensions, FPS, cumulative lost packets, round-trip time and route. Device addresses and invitation keys stay out of the panel.
 

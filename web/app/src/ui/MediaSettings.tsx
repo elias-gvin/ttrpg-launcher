@@ -3,7 +3,6 @@ import { relayConfig } from '../rtc/relay';
 import { PRIORITIES } from '../rtc/bandwidth';
 import { Diagnostics, type Sample } from '../rtc/diagnostics';
 import { features } from '../config';
-import { videoRequest } from '../rtc/quality';
 import { loadPrefs, savePrefs, type Prefs } from '../state/prefs';
 import type { Session } from '../state/session';
 
@@ -133,23 +132,4 @@ function Network({ session, watch }: { session: Session; watch?: boolean }) {
       <br/>{s.route} · RTT {s.rtt ?? '–'} ms · lost {s.lost ?? '–'}
     </p>)}
   </details>;
-}
-
-export function ActiveRecordings({session}: {session: Session}) {
-  const [, update] = useState(0);
-  useEffect(() => features.liveStreamReconfiguration ? session.subscribe(() => update(n => n + 1)) : undefined, [session]);
-  if (!features.liveStreamReconfiguration) return null;
-  return <>{[...session.roster.values()].filter(e => e.rec).map(e =>
-    <form className="row" key={e.id} onSubmit={event => {
-      event.preventDefault();
-      const value = new FormData(event.currentTarget).get('quality');
-      if (window.confirm('Change live video for OBS ' + e.id + '? This can affect the recording immediately.'))
-        session.updateRecordingSource(e.id, videoRequest(value));
-    }}>
-      <label>OBS · {e.id} <select name="quality" defaultValue={e.liveVideo ?? ''}>
-        <option value="">Use link</option><option value="call">Call</option><option value="best">Best</option>
-        <option value="low">Low</option><option value="balanced">Balanced</option>
-      </select></label>
-      <button>Apply to active source</button>
-    </form>)}</>;
 }

@@ -7,16 +7,16 @@
 
 import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
-import { MediaSettings, ActiveRecordings } from './MediaSettings';
+import { MediaSettings } from './MediaSettings';
 import { SyncOptions } from './FileSharing';
 import { useEffect, useRef, useState } from 'react';
 import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
-import { buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
+import { audioOnlySource, buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
 import { listDevices, openTrack, type Devices } from '../rtc/media';
-import { AUDIO_KBPS, audioQuality, BIG_TILE_PX, bigTileFull, QUALITIES, type AudioQuality, type Quality, type VideoRequest } from '../rtc/quality';
+import { AUDIO_KBPS, audioQuality, BIG_TILE_PX, bigTileFull, QUALITIES, RECORDING_QUALITIES, type RecordingQuality, type AudioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import type { Session } from '../state/session';
 import { folderAccessSupported, type Store } from '../state/store';
 import { BASES, READY_TINTS, tintOf } from './colors';
@@ -221,8 +221,7 @@ export function GameSettings(p: Props) {
 
               <Card id="recording" sub="OBS links are watch-only and invisible to the table."
                 action={!readOnly && <ResetRecordingLinks key={game.id} game={game} onSave={p.onSave} />}>
-                {liveHere && p.session && <ActiveRecordings session={p.session} />}
-                <Recording key={game.id} game={game} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
+                <Recording key={game.id} game={game} session={liveHere ? p.session : null} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
                 <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
               </Card>
 
@@ -407,23 +406,26 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; onSave: S
   );
 }
 
-function LinkOptions({ text, inMenu }: { text: string; inMenu?: boolean }) {
+function LinkOptions({ text, inMenu, defaultQuality }: { text: string; inMenu?: boolean; defaultQuality?: RecordingQuality }) {
   const box = useRef<HTMLDialogElement>(null);
   const [receive, request] = useState<VideoRequest>();
   const link = parseLink(new URL(text).hash);
-  if (!link || link.rec?.show === 'sound' || link.rec?.show === 'music') return null;
-  const custom = buildLink(text, { ...link, receive });
+  if (!link || (link.rec && audioOnlySource(link.rec.show))) return null;
+  const preset = receive ?? defaultQuality;
+  const custom = buildLink(text, { ...link, receive: preset });
   return <>
     <button className={inMenu ? "item" : "quiet small"} data-act="link-options" onClick={() => box.current?.showModal()}>{inMenu ? "Link options…" : "Options…"}</button>
     <dialog className="board-files" ref={box} onClick={e => e.stopPropagation()}>
       <div className="stack">
         <h2>{link.rec ? 'Recording link' : 'Invitation settings'}</h2>
-        <small>Only this copy changes. Existing links and live sources stay the same.</small>
+        <small>{link.rec ? 'This copy keeps its own preset. Call follows the table’s video quality.'
+          : 'Only this copy changes. Existing links and live sources stay the same.'}</small>
         <label>Receive video
-          <select value={receive ?? ''} onChange={e => request(e.target.value as VideoRequest || undefined)}>
-            <option value="">Follow game settings</option>
-            {link.rec && <><option value="best">Best</option><option value="call">Same as the call</option></>}
-            {QUALITIES.filter(q => q.id !== 'auto').map(q => <option key={q.id} value={q.id}>Up to {q.label}</option>)}
+          <select value={preset ?? ''} onChange={e => request(e.target.value as VideoRequest || undefined)}>
+            {link.rec ? RECORDING_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.label}</option>) : <>
+              <option value="">Follow game settings</option>
+              {QUALITIES.filter(q => q.id !== 'auto').map(q => <option key={q.id} value={q.id}>Up to {q.label}</option>)}
+            </>}
           </select>
         </label>
         <small>Senders and network conditions can reduce quality. Keep this link private.</small>
@@ -678,8 +680,8 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
 }
 
 const SHOW: { id: RecShow; label: string }[] = [
-  { id: 'all', label: 'Everything players see' },
-  { id: 'faces', label: 'Faces only' },
+  { id: 'all', label: 'Full table' },
+  { id: 'faces', label: 'Faces' },
   { id: 'screen', label: 'Board or shared screen' },
   { id: 'person', label: 'One person' },
   { id: 'sound', label: 'Sound only' },
@@ -720,23 +722,55 @@ function ResetRecordingLinks({ game, onSave }: { game: Game; onSave: SaveGame })
   );
 }
 
-function RecordingActions({ text, fullTable }: { text: string; fullTable?: boolean }) {
+function RecordingActions({ text, fullTable, defaultQuality }: { text: string; fullTable?: boolean; defaultQuality: RecordingQuality }) {
   return (
     <div className="gs-rec-actions">
       <CopyButton text={text} obs={fullTable} />
-      <LinkOptions text={text} />
+      <LinkOptions text={text} defaultQuality={defaultQuality} />
     </div>
   );
 }
 
+function ActiveRecordings({ session, game }: { session: Session; game: Game }) {
+  const sources = [...session.roster.values()].flatMap(({ id, rec, liveVideo }) => {
+    if (!rec) return [];
+    const source = session.recordingSource(id);
+    if (source?.show && audioOnlySource(source.show)) return [];
+    const who = source?.who;
+    const name = who === game.gmId ? 'GM' : game.players.find(x => x.id === who)?.name;
+    const title = source?.show === 'person' && name ? name
+      : SHOW.find(s => s.id === source?.show)?.label ?? 'OBS';
+    return [{ id, title, liveVideo }];
+  });
+  return <>{sources.map(({ id, title, liveVideo }) => {
+    const duplicate = sources.some(s => s.id !== id && s.title === title);
+    const label = title + (duplicate ? ' · ' + id.slice(-5) : '');
+    const mode = session.room.recordingVideo(id);
+    const apply = (value?: RecordingQuality) => {
+      const choice = RECORDING_QUALITIES.find(x => x.id === value);
+      const action = choice ? 'Switch to ' + choice.label : 'Restore link settings';
+      if (window.confirm(action + ' for “' + label + '”? This changes the recording immediately.'))
+        session.updateRecordingSource(id, value);
+    };
+    return (
+      <QualityRow<RecordingQuality> key={id} name={'obs-video-' + id} label={'Live · ' + label}
+        value={mode === 'high' ? undefined : mode} choices={RECORDING_QUALITIES} disabled={false} onPick={apply}
+        hint={liveVideo
+          ? <>Until disconnect. <button className="quiet small" onClick={() => apply()}>Restore link settings</button></>
+          : mode === 'high' ? 'The link limits video to High.' : 'Change for this connection only.'} />
+    );
+  })}</>;
+}
+
 /** Full table first, then the optional individual streams and custom source builder. */
-function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (open: boolean) => void; onSave: SaveGame }) {
+function Recording(p: { game: Game; session: Session | null; readOnly: boolean; open: boolean; onOpen: (open: boolean) => void; onSave: SaveGame }) {
   const { game } = p;
   const [rec, setRec] = useState<RecChoices>({ show: 'all', names: true, sound: true });
   // Guests get a new ID on every visit, so only the GM and listed players can be picked.
   const people = [{ id: game.gmId, name: game.gmName ? `${game.gmName} (GM)` : 'GM' }, ...game.players.map((x) => ({ id: x.id, name: x.name }))];
   const who = rec.who && people.some((x) => x.id === rec.who) ? rec.who : people[0].id;
-  const audioOnly = rec.show === 'sound' || rec.show === 'music';
+  const audioOnly = audioOnlySource(rec.show);
+  const defaultQuality = game.recQuality ?? 'best';
   const choices: RecChoices = {
     ...rec, who: rec.show === 'person' ? who : undefined,
     sound: audioOnly || rec.sound, names: !audioOnly && rec.names,
@@ -752,19 +786,19 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
   ];
   return (
     <>
+      <section className="gs-rows" data-section="obs-quality">
+        <QualityRow<RecordingQuality> name="obs-default" label="Default OBS video quality"
+          hint="For links without a preset. Call follows the table’s video quality."
+          value={defaultQuality} choices={RECORDING_QUALITIES} disabled={p.readOnly}
+          onPick={id => void p.onSave({ ...game, recQuality: id === 'best' ? undefined : id })} />
+        {features.liveStreamReconfiguration && p.session && <ActiveRecordings session={p.session} game={game} />}
+      </section>
       <section className="gs-front" data-section="record-all">
         <div className="gs-front-main">
           <b>Full table</b>
           <span className="faint small">Video and audio for an OBS Browser Source.</span>
-          <span className="faint small">Quality changes apply live to links following game settings.</span>
         </div>
-        {/* A switch on the link the GM uses most (GM, 2026-12-18: "I'd probably have some switch anyway. Especially, for the Record everything").
-            Links with explicit profiles keep their choice. */}
-        <div className="seg" role="radiogroup" aria-label="Picture for recording" title="For links following game settings. Best: the sharpest picture every camera can send, whatever the call quality. Same as the call: lighter, for when upload is short.">
-          <button role="radio" aria-checked={game.recQuality !== 'call'} className={game.recQuality !== 'call' ? 'on' : ''} data-rec-quality="best" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: undefined })}>Best</button>
-          <button role="radio" aria-checked={game.recQuality === 'call'} className={game.recQuality === 'call' ? 'on' : ''} data-rec-quality="call" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: 'call' })}>Same as the call</button>
-        </div>
-        <RecordingActions text={everything} fullTable />
+        <RecordingActions text={everything} defaultQuality={defaultQuality} fullTable />
       </section>
 
       <div data-anchor="streams" className="gs-foldbox">
@@ -784,7 +818,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
                     {st.choices.show === 'person' && <Avatar name={st.name} />}
                     <span className="link-title">{st.name}</span>
                     <span className="faint small grow">{st.what}</span>
-                    <RecordingActions text={url} />
+                    <RecordingActions text={url} defaultQuality={defaultQuality} />
                   </div>
                 </div>
               );
@@ -813,7 +847,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
                 <input type="checkbox" data-rec-sound checked={choices.sound} disabled={audioOnly} onChange={(e) => setRec({ ...rec, sound: e.target.checked })} />
                 {rec.show === 'person' ? 'Voice' : rec.show === 'music' ? 'Music' : 'Full mix (voices, music and shared audio)'}
               </label>
-              <RecordingActions text={link} />
+              <RecordingActions text={link} defaultQuality={defaultQuality} />
             </div>
           </div>
           <div className="faint small">Use one full mix or combine individual voices with Music only. Mixing both duplicates audio. Existing links keep their original sound settings.</div>
@@ -935,7 +969,7 @@ function bigWhat(q: Quality): string {
 }
 
 function QualityRow<T extends string>(p: {
-  name: string; label: string; hint: string; value: T; choices: { id: T; label: string }[];
+  name: string; label: string; hint: React.ReactNode; value: T | undefined; choices: { id: T; label: string }[];
   disabled: boolean; onPick: (id: T) => void;
 }) {
   return (
@@ -945,6 +979,7 @@ function QualityRow<T extends string>(p: {
         {p.choices.map(x => (
           <label key={x.id}>
             <input type="radio" name={p.name} value={x.id} checked={p.value === x.id}
+              data-rec-quality={p.name === 'obs-default' ? x.id : undefined}
               data-quality-pick={p.name === 'video-quality' ? x.id : undefined}
               disabled={p.disabled} onChange={() => p.onPick(x.id)} />
             <span>{x.label}</span>
@@ -974,7 +1009,7 @@ function CallQuality(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
       <details className="small dim">
         <summary>How call quality works</summary>
         <p>Changes apply during the call. Audio quality also applies to OBS. Shared music stays on its own stereo stream.</p>
-        <p>Recording links set to Same as the call follow the video limits. Each device can lower them further.</p>
+        <p>OBS sources set to Call follow these video limits. Each device can lower them further.</p>
         <p data-quality-big>{bigWhat(q)}</p>
       </details>
     </section>

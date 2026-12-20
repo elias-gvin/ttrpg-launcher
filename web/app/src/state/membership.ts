@@ -2,7 +2,7 @@ import type { HelloMsg, RosterEntry } from '../protocol/messages';
 import { admit, type Admission, type Game } from './game';
 import { GuestApproval } from './guestApproval';
 
-type Grant = { uuid: string; key: string; guest?: string };
+type Grant = { uuid: string; key: string; guest?: string; source?: Pick<HelloMsg, 'show' | 'who'> };
 type Accepted = Extract<Admission, { ok: true }>;
 
 /** The public roster may go on the wire. Invitations and transport IDs stay
@@ -21,6 +21,10 @@ export class Membership {
   connection(id: string) {
     const uuid = this.grants.get(id)?.uuid;
     return uuid && this.connected(id) === uuid ? uuid : undefined;
+  }
+
+  recordingSource(id: string) {
+    return this.grants.get(id)?.source;
   }
 
   permanent(id: string) {
@@ -46,7 +50,8 @@ export class Membership {
       return 'rename';
     }
     if (grant) this.drop(id);
-    this.grants.set(id, { uuid, key: msg.key, guest: msg.guest });
+    const source = result.rec && msg.show ? { show: msg.show, who: msg.who } : undefined;
+    this.grants.set(id, { uuid, key: msg.key, guest: msg.guest, source });
     this.roster.set(id, { id, name: result.name, role: result.role,
       ...(msg.guest && { guest: true as const }), ...(result.rec && { rec: true as const }) });
     return 'join';

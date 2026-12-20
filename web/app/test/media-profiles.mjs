@@ -48,9 +48,10 @@ try {
     room.sdk = {connections};
     window.demoRoom = room;
     room.budget.current = 1850 + 2 * 80; // Includes two Auto audio reserves.
-    async function apply(override) {
-      const obs = new Set(['obs']);
-      room.setCaps('high',obs,obs,override);
+    const obs = new Set(['obs']);
+    async function apply(mode, quality = 'high', preset = 'best') {
+      const live = mode ? new Map([['obs',mode]]) : new Map();
+      room.setCaps(quality,obs,preset,live);
       await new Promise(resolve => setTimeout(resolve,300));
       return senders.map(s => s.getParameters().encodings[0].maxBitrate / 1000);
     }
@@ -63,8 +64,24 @@ try {
     }
     room.priority = 'call';
     const preferred = await apply();
-    const changed = await apply(new Map([['obs','low']]));
-    return {profiles,preferred,changed};
+    // A fixed live mode supersedes both the link ceiling and a Call default.
+    const previousBudget = room.budget.current;
+    room.budget.current = 10000;
+    room.requests.set('obs','low');
+    const active = [
+      await apply('call','low'), await apply('call','high'),
+      await apply('best','low','call'), await apply('balanced','low','call'),
+      await apply('low'), await apply('call'), await apply(),
+    ];
+    // Pinning the OBS link wins over the default. A player cannot request Best.
+    room.requests.set('call','best');
+    room.requests.set('obs','balanced');
+    const pinned = await apply(undefined,'low','call');
+    room.requests.clear();
+    const defaults = [await apply(undefined,'low','balanced'), await apply(undefined,'high','call')];
+    room.budget.current = previousBudget;
+    const changed = await apply('low');
+    return {profiles,preferred,changed,active,pinned,defaults};
   });
   assert.deepEqual(rates, {
     profiles: [
@@ -72,6 +89,8 @@ try {
       {profile:'high', caps:[96000,96000], video:[472,1181]},
       {profile:'auto', caps:[null,null], video:[500,1250]},
     ], preferred:[954,795],changed:[1000,250],
+    pinned: [250,500], defaults: [[250,500],[1000,1000]],
+    active: [[250,250],[1000,1000],[250,2500],[250,500],[1000,250],[1000,1000],[1000,250]],
   });
   const stats = await page.evaluate(async () => {
     const { Diagnostics } = await import('/src/rtc/diagnostics.ts');

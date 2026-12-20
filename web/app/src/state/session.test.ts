@@ -46,7 +46,11 @@ vi.mock('../rtc/room', () => {
     setProfile(name: string) { this.opts.name = name; }
     // Video caps: the fake keeps what it was told last.
     caps: { quality: string; recorders: string[] } = { quality: 'auto', recorders: [] };
-    setCaps(quality: string, recorders: Set<string>) { this.caps = { quality, recorders: [...recorders] }; }
+    recQuality = 'best';
+    setCaps(quality: string, recorders: Set<string>, recQuality: string) {
+      this.caps = { quality, recorders: [...recorders] };
+      this.recQuality = recQuality;
+    }
     // Screen share: the fake keeps only who shares and who watches whom.
     localScreen: unknown = null;
     screen: unknown = null;
@@ -859,7 +863,8 @@ describe('room quality and the recording page (N1, N2)', () => {
   async function withRecorder() {
     const t = await table();
     const key = game.guestLinks.find((g) => g.id === 'rec')!.key;
-    const rec = new Session({ room: game.room, password: game.password, id: 'g_rec_1', name: 'Recording', gmId: game.gmId, key, guest: 'rec', watch: true });
+    const rec = new Session({ room: game.room, password: game.password, id: 'g_rec_1', name: 'Recording', gmId: game.gmId, key, guest: 'rec', watch: true,
+      rec: { show: 'person', who: game.gmId, names: false, sound: true } });
     await (rec.room as unknown as { join(): Promise<void> }).join();
     tick(t.gm, rec); tick(t.gm, rec);
     await settle();
@@ -880,6 +885,21 @@ describe('room quality and the recording page (N1, N2)', () => {
     t.gm.recheck();
     await settle();
     for (const s of [t.gm, t.a, t.b]) expect(caps(s).quality).toBe('auto');
+  });
+
+  it('shares all OBS defaults with senders and keeps the selected camera private to the GM', async () => {
+    const t = await withRecorder();
+    expect(t.gm.recordingSource('g_rec_1')).toEqual({ show: 'person', who: game.gmId });
+    expect(t.a.recordingSource('g_rec_1')).toBeUndefined();
+    for (const recQuality of ['call', 'balanced', 'low', undefined] as const) {
+      game = { ...game, recQuality };
+      t.gm.recheck();
+      await settle();
+      for (const s of [t.gm, t.a, t.b]) {
+        expect((s.room as unknown as { recQuality: string }).recQuality).toBe(recQuality ?? 'best');
+        expect(caps(s).quality).toBe('auto');
+      }
+    }
   });
 
   it('changes call audio live, independently of camera and recording video quality', async () => {
