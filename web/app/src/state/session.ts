@@ -15,7 +15,7 @@ import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from '
 import type { ChatAckMsg, DeleteMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
 import { Capture } from './capture';
 import type { SeatRule } from './access';
-import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
+import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardAckMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
@@ -2500,6 +2500,10 @@ export class Session {
           && this.room.peers.get(msg.from)?.uuid === uuid && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
         return;
       }
+      if (msg.t === 'boardAck') {
+        this.boardHost.ack(msg.from, uuid, msg.id);
+        return;
+      }
       if (msg.t === 'bget') {
         // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
         if (this.boardOn && this.roster.has(msg.from) && this.room.peers.get(msg.from)?.uuid === uuid) {
@@ -2626,8 +2630,9 @@ export class Session {
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.
       if (this.phase !== 'in' || uuid !== this.rosterUuid || !this.boardOn) return;
-      if (msg.t === 'board') this.boardClient.take(msg);
-      else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
+      if (msg.t === 'board') {
+        if (this.boardClient.take(msg)) this.room.send(make<BoardAckMsg>(this.opts.id, { t: 'boardAck', id: msg.id }), uuid);
+      } else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });
     } else if (msg.t === 'chat') {
       if (this.phase !== 'in' || uuid !== this.rosterUuid || msg.period !== this.clock.period) return;
       for (const item of msg.items) if (item.deleted) this.clearAttachment(item.id);

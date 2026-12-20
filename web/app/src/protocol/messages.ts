@@ -170,6 +170,7 @@ export interface BoardMsg extends Base { t: 'board'; id: string; i: number; n: n
 /** GM to one page (N10): the part of the board the GM looks at, in board units (centre, width, height). */
 export interface BoardViewMsg extends Base, BoardView { t: 'bview' }
 /** To the GM only (N10): "send me the whole board, and its changes from now on". */
+export interface BoardAckMsg extends Base { t: 'boardAck'; id: string }
 export interface BoardGetMsg extends Base { t: 'bget' }
 /** Sent only to permanent seats, including destinations currently offline. */
 export interface SeatsMsg extends Base { t: 'seats'; seats: { id: string; name: string; uuid?: string }[] }
@@ -217,7 +218,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -391,6 +392,9 @@ export function parse(data: unknown): Parsed {
     case 'gone':
       if (typeof d.id !== 'string' || d.id.length > 200) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as GoneMsg };
+    case 'boardAck':
+      return typeof d.id === 'string' && d.id.length > 0 && d.id.length <= 40
+        ? { ok: true, msg: d as unknown as BoardAckMsg } : bad;
     case 'board': {
       const n = d.n;
       const i = d.i;

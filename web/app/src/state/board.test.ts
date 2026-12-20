@@ -148,7 +148,11 @@ describe('BoardHost and BoardClient', () => {
     const at = new Map<string, string>();
     const sent: { uuid: string; kind: 'piece' | 'view' }[] = [];
     const host = new BoardHost({
-      piece: (uuid, p) => { sent.push({ uuid, kind: 'piece' }); clients.get(uuid)?.take(JSON.parse(JSON.stringify(p))); },
+      piece: (uuid, p) => {
+        sent.push({ uuid, kind: 'piece' });
+        const seat = [...at].find(([, u]) => u === uuid);
+        if (seat && clients.get(uuid)?.take(JSON.parse(JSON.stringify(p)))) host.ack(seat[0], uuid, p.id);
+      },
       view: (uuid, v) => { sent.push({ uuid, kind: 'view' }); clients.get(uuid)?.takeView(v); },
       uuidOf: (id) => at.get(id),
     });
@@ -162,6 +166,63 @@ describe('BoardHost and BoardClient', () => {
     return { host, join, at, sent };
   }
   const drain = async () => { for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(20); };
+
+  it('isolates a stalled viewer and catches it up with the latest map, picture and view without another edit', async () => {
+    const clients = { slow: new BoardClient(), fast: new BoardClient() };
+    let stuck = false;
+    const host = new BoardHost({
+      uuidOf: id => id, buffered: id => stuck && id === 'slow' ? HIGH_WATER + 1 : 0,
+      piece: (id, p) => {
+        if (clients[id as keyof typeof clients].take(p)) host.ack(id, id, p.id);
+      },
+      view: (id, v) => clients[id as keyof typeof clients].takeView(v),
+    });
+    for (const id of Object.keys(clients)) host.subscribe(id, id);
+    await drain();
+    stuck = true;
+    const grid = { gridModeEnabled: true, gridSize: 24, gridStep: 4 };
+    const image = el('i', 1, { type: 'image', fileId: 'pic' });
+    host.setScene([image], { pic: png('pic') }, '#fff', grid);
+    await drain();
+    expect(clients.fast.grid).toEqual(grid);
+    expect(clients.slow.grid).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(31_000);
+    host.setScene([image, el('r')], {}, '#fff', grid);
+    host.setView({ x: 7, y: 1, w: 200, h: 100 });
+    await drain();
+    stuck = false;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(clients.slow.grid).toEqual(grid);
+    expect(clients.slow.files.get('pic')).toEqual(png('pic'));
+    expect(clients.slow.els).toEqual(clients.fast.els);
+    expect(clients.slow.view?.x).toBe(7);
+    host.reset();
+  });
+
+  it('recovers a dropped delta, rejecting late pieces and acks from another connection', async () => {
+    const client = new BoardClient();
+    let drop = false;
+    let lost!: BoardPiece;
+    const host = new BoardHost({
+      uuidOf: () => 'u', buffered: () => 0, view() {},
+      piece: (_, p) => {
+        if (drop) { lost = p; host.ack('ann', 'other', p.id); }
+        else if (client.take(p)) host.ack('ann', 'u', p.id);
+      },
+    });
+    host.subscribe('ann', 'u');
+    await drain();
+    drop = true;
+    host.setScene([el('lost')], {});
+    await drain();
+    drop = false;
+    host.setScene([el('latest')], {});
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(client.els.map(e => e.id)).toEqual(['latest']);
+    client.take(lost);
+    expect(client.els.map(e => e.id)).toEqual(['latest']);
+    host.reset();
+  });
 
   it('shares grid-only edits and restores the current grid for new subscribers', async () => {
     const { host, join } = wire();
