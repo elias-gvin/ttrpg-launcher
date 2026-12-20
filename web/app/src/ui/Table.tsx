@@ -600,8 +600,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     if (!session.isGm || !share) return;
     for (const t of share.getAudioTracks()) t.enabled = !away;
   }, [away, share, session.isGm]);
-  // "Speaker big" (N6): who has the big place while nothing is shared. Never this page's
-  // own person: only the others count, and the GM is big before anyone speaks.
   // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
   const gmMusic = useGmMusic(session, away, link.fake);
   // Back after the page closed (2026-12-19): music from an input again by itself; a share or tab music, one line with the button.
@@ -619,7 +617,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   }, [room.status, resuming]);
   useEffect(() => { if (session.screenOn) setLostShare(false); }, [session.screenOn]);
   useEffect(() => { if (session.musicOn) setLostTabMusic(false); }, [session.musicOn]);
-  const bigId = useSpeaker(layout === 'speaker', peers.map((p) => p.id), voices.speaking, session.gmId);
+  const candidates = peers.map(p => p.id);
+  if (!watch) candidates.push(id);
+  const bigId = useSpeaker(layout === 'speaker', candidates, voices.speaking, session.gmId === id ? undefined : session.gmId);
 
   // The icon rail: beside the panels on a wide screen, in the bottom bar on a phone (N13).
   const rail = (
@@ -664,7 +664,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
               avatar={p.avatar}
               avatarLarge={session.bigPictureOf(p.id)}
               onWantLarge={session.saveData ? undefined : () => session.wantBigPicture(p.id)}
-              featured={(layout === 'speaker' && p.id === bigId) || (peers.length === 1 && !share && !session.boardOn)}
+              featured={(layout === 'speaker' && p.id === bigId) || (layout !== 'speaker' && peers.length === 1 && !share && !session.boardOn)}
               onBig={session.saveData ? undefined : (big) => session.drawnBig(p.id, big)}
               stream={p.stream}
               mic={p.mic}

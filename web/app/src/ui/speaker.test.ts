@@ -67,8 +67,8 @@ describe('"Speaker big": who is big (N6)', () => {
     expect(big).toEqual(['gm', 'gm', 'ann', 'ann', 'ann']);
   });
 
-  it('never makes this page\'s own person big, and keeps the last other speaker while only they talk', () => {
-    const big = run(['gm', 'ann'], [
+  it('includes local speech and switches back under the same timing rules', () => {
+    const big = run(['gm', 'ann', 'me'], [
       [0, ['me']],
       [5000, ['me']],
       [5100, ['ann']],
@@ -76,7 +76,7 @@ describe('"Speaker big": who is big (N6)', () => {
       [9000, ['me']],
       [20000, ['me']],
     ], 'gm');
-    expect(big).toEqual(['gm', 'gm', 'gm', 'ann', 'ann', 'ann']);
+    expect(big).toEqual(['gm', 'me', 'me', 'ann', 'ann', 'me']);
   });
 
   it('stays while the big person still talks, even when someone else talks too', () => {

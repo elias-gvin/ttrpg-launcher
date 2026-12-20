@@ -4,8 +4,7 @@
 // cough or a "yes" does not make the screen jump. Pauses between phrases do not start the
 // count again (GM, 2026-12-19: measured, a person who paused for half a second never got
 // the big place): the talking time adds up as long as no pause is longer than PAUSE_MS.
-// While nobody talks the last speaker stays big (GM, same day). This page's own person is
-// never made big here: nobody needs to watch themselves talk (and they are not in "others").
+// While nobody talks the last speaker stays big. Local speech uses the same timing.
 // The choice itself is a pure function, so it is unit-tested; the hook only keeps its
 // state and wakes the page when a switch is due.
 
@@ -34,9 +33,9 @@ export interface SpeakerState {
 export const NO_SPEAKER: SpeakerState = { big: null, candidate: null, talked: 0, at: 0, on: false, heard: 0 };
 
 export interface SpeakerInput {
-  /** The people who can be big: everyone shown except this page's own person, in the order shown. */
+  /** The people who can be big: visible participants, including the local tile. */
   others: string[];
-  /** Who is speaking now (Voices). May hold this page's own ID too: it is ignored. */
+  /** Who is speaking now (Voices). Includes local speech. */
   speaking: ReadonlySet<string>;
   /** Big before anyone has spoken, and when the big person leaves: the GM, if shown. */
   first?: string;
@@ -47,7 +46,7 @@ export interface SpeakerInput {
 
 export function nextSpeaker(s: SpeakerState, { others, speaking, first, now, hold = SWITCH_MS, pause = PAUSE_MS }: SpeakerInput): SpeakerState {
   if (others.length === 0) return NO_SPEAKER;
-  // Keep the last person who spoke, also while nobody talks or only this page's own person does.
+  // Keep the last person who spoke, also while nobody talks.
   const big = s.big && others.includes(s.big) ? s.big : first && others.includes(first) ? first : others[0];
   const none = { big, candidate: null, talked: 0, at: now, on: false, heard: 0 };
   const talking = others.filter((id) => speaking.has(id));
