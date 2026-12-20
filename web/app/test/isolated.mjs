@@ -74,7 +74,7 @@ try {
   });
   await page.waitForSelector('[data-chat-input]', { hidden: true });
   await page.evaluate(() => window.showChat(false));
-  await page.waitForSelector('[data-act=chat-paste-send]:disabled');
+  await page.waitForSelector('[data-act=chat-send]:disabled');
   await page.focus('[data-chat-input]');
   await page.keyboard.press('Enter');
   assert.deepEqual(await page.evaluate(() => [window.calls, document.querySelector('[data-chat-input]').value,
@@ -82,9 +82,10 @@ try {
   await page.evaluate(() => window.showChat(true));
   await page.waitForSelector('[data-act=chat-send]:enabled');
   await page.keyboard.press('Enter');
-  assert.deepEqual(await page.evaluate(() => window.calls), [{ draft: { kind: 'text', text: 'secret' }, to: 'a' }]);
+  assert.deepEqual(await page.evaluate(() => window.calls), [{ name:'test.txt', to:'a', caption:'secret' }]);
+  await page.waitForSelector('[data-chat-paste]', {hidden:true});
   await page.type('[data-chat-input]', '/br d20');
-  await page.waitForSelector('[data-act=chat-paste-send]:disabled');
+
   assert.ok(await page.$eval('[data-act=chat-attach]', el => el.disabled));
   console.log('Draft and pending attachment keep their audience. Rolls block attachments.');
 

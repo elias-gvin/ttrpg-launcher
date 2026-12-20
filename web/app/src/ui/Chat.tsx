@@ -51,7 +51,8 @@ function useChatDraft() {
   const [pasted, setPasted] = useState<File | null>(null);
   const [comment, setComment] = useState('');
   const [includeGm, include] = useState(false);
-  return { text, setText, recipient, setRecipient, pasted, setPasted, comment, setComment, includeGm, include };
+  const [busy, setBusy] = useState(false);
+  return { busy, setBusy, text, setText, recipient, setRecipient, pasted, setPasted, comment, setComment, includeGm, include };
 }
 
 /** A phone's full-screen chat would cover a warning above the table. */
@@ -114,6 +115,8 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
   }, [history.length, windowSize]);
 
   const send = () => {
+    if (busy) return;
+    if (pasted && !rolling) return void sendAttachment(pasted);
     const draft = parseInput(text);
     if (draft.kind === 'empty') return;
     if (draft.kind === 'help') return setNote(draft.text);
@@ -164,61 +167,45 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
       choose(offers[Math.max(0, at)]);
     } else if (e.key === 'Escape') setText('');
   };
-  // A picture or another file (N4): from the paperclip, pasted into the input, or dropped.
-  // It goes to whoever "To" says. A picture is shown in the chat; any other file becomes a
-  // chip that people download.
-  const [busy, setBusy] = useState(false);
+  const { busy, setBusy } = draft;
   const [viewing, setViewing] = useState<string | null>(null);
   const canAttach = !commenting && can && session.canAskGm && !busy && !disconnected && !rolling;
-  const sendPicture = async (file: Blob | null) => {
-    if (!file || !canAttach) return;
+  const stage = (file: File | null) => {
+    if (!file || busy || pasted) return;
+    if (!canAttach) return setNote(rolling ? 'Finish the roll before attaching a file.' : notSent());
+    if (!file.size) return setNote(`“${file.name}” is empty.`);
+    if (!isPicture(file) && file.size > MAX_FILE_BYTES)
+      return setNote(`“${file.name}” is ${sizeText(file.size)}. The limit is ${MAX_MB}.`);
+    setNote(undefined);
+    setPasted(file);
+    input.current?.focus();
+  };
+  const sendAttachment = async (file: File) => {
+    if (!canAttach) return;
     setBusy(true);
     setNote(undefined);
+    const caption = text.trim() || undefined;
     try {
-      let sent: boolean;
-      if (isPicture(file)) {
-        const pic = await preparePicture(file);
-        sent = session.sayImage(pic.blob, pic.image, to || undefined);
-      } else {
-        const name = file instanceof File && file.name ? file.name : 'file';
-        if (file.size === 0) throw new Error(`“${name}” is empty and was not sent.`);
-        if (file.size > MAX_FILE_BYTES) throw new Error(`“${name}” is ${sizeText(file.size)}; the limit is ${MAX_MB}.`);
-        sent = session.sayFile(file, name, to || undefined);
-      }
-      if (!sent) setNote(notSent());
-      else atEnd.current = true;
+      const pic = isPicture(file) ? await preparePicture(file) : undefined;
+      const sent = pic
+        ? session.sayImage(pic.blob, pic.image, to || undefined, caption)
+        : session.sayFile(file, file.name || 'file', to || undefined, caption);
+      if (!sent) return setNote(notSent());
+      setPasted(null);
+      setText('');
+      atEnd.current = true;
     } catch (e) {
       setNote((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  // A pasted picture goes at once, like a screenshot. Any other pasted file is asked about
-  // first: a paste of copied files is easy to do by mistake, and a file cannot be taken back.
   const onPaste = (e: React.ClipboardEvent) => {
     const files = [...e.clipboardData.files];
-    const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
-    if (!file) return;
+    if (!files.length) return;
     e.preventDefault();
-    setNote(undefined);
-    if (rolling) {
-      setNote('Finish the roll before attaching a file.');
-      return;
-    }
-    if (isPicture(file)) {
-      setPasted(null);
-      void sendPicture(file);
-    } else setPasted(file);
+    stage(files.find(f => f.type.startsWith('image/')) ?? files[0]);
   };
-  const sendPasted = () => {
-    if (!canAttach) return;
-    const file = pasted;
-    setPasted(null);
-    input.current?.focus();
-    if (file) void sendPicture(file);
-  };
-  // Dropping a picture anywhere on the chat panel sends it (GM, 2026-12-17). The whole
-  // panel is the target: small targets get missed.
   const [dropping, setDropping] = useState(false);
   const drags = useRef(0);
   const hasFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
@@ -247,7 +234,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
     const files = [...e.dataTransfer.files];
     if (files.length > 1) setNote('One file at a time: only the first was taken.');
     const file = files.find((f) => f.type.startsWith('image/')) ?? files[0];
-    if (file) void sendPicture(file);
+    if (file) stage(file);
   };
   // A file dropped beside the chat must not make the browser open it and leave the table.
   useEffect(() => {
@@ -294,7 +281,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
   return (
     <aside className="chat" data-chat={history.length} data-dropping={dropping ? '1' : undefined} style={{ width }} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {handle}
-      {dropping && <div className="chat-drop" data-chat-drop>{canAttach ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
+      {dropping && <div className="chat-drop" data-chat-drop>{canAttach ? <>📎 Drop to attach{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
         {watch ? (
@@ -390,7 +377,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           )}
           <label className="chat-to" hidden={rolling}>
             <span className="dim small">To</span>
-            <select data-chat-to value={to} onChange={(e) => setRecipient(e.target.value === audience.id ? audience : people.find(p => p.id === e.target.value))} className={to ? 'private' : ''}>
+            <select data-chat-to disabled={busy} value={to} onChange={(e) => setRecipient(e.target.value === audience.id ? audience : people.find(p => p.id === e.target.value))} className={to ? 'private' : ''}>
               <option value="">Everyone</option>
               {isGm && session.watchers() > 0 && <option value={audience.id}>Spectators</option>}
               {disconnected && <option value={to} disabled>{recipient.name} · disconnected</option>}
@@ -414,8 +401,8 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
                 </div>
               </div>
             )}
-            <button type="button" className={'chat-tool' + (text.startsWith('/') ? ' on' : '')} data-act="chat-slash" disabled={!can} title="Commands: dice rolls" aria-label="Show the commands" onClick={slash}>/</button>
-            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!canAttach} title={`Send a picture or a file (up to ${MAX_MB}). You can also paste or drag one in. Pictures show in the chat; other files are sent to download.`} aria-label="Send a picture or a file" onClick={() => void chooseFile().then(sendPicture)}>📎</button>
+            <button type="button" className={'chat-tool' + (text.startsWith('/') ? ' on' : '')} data-act="chat-slash" disabled={!can || busy} title="Commands: dice rolls" aria-label="Show the commands" onClick={slash}>/</button>
+            <button type="button" className="chat-tool" data-act="chat-attach" disabled={!canAttach || !!pasted} title={`Attach a picture or a file (up to ${MAX_MB}). You can also paste or drag one in. Pictures show in the chat; other files are sent to download.`} aria-label="Attach a picture or a file" onClick={() => void chooseFile().then(stage)}>📎</button>
             <input
               ref={input}
               onKeyDown={onKey}
@@ -423,7 +410,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
               data-chat-input
               value={text}
               maxLength={MAX_TEXT}
-              disabled={!can}
+              disabled={!can || busy}
               // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
               title={!can && !session.checking && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
               placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message…'}
@@ -431,20 +418,16 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
               aria-label="Message"
               autoComplete="off"
             />
-            <button className="primary" data-act="chat-send" disabled={!can || !text.trim() || (disconnected && !rolling) || (blind && !session.canAskGm)}>Send</button>
+            <button className="primary" data-act="chat-send" disabled={busy || (pasted && !rolling ? !canAttach : !can || !text.trim() || (disconnected && !rolling) || (blind && !session.canAskGm))}>Send</button>
           </div>
-          {pasted
-            ? (
-              <div className="chat-paste" data-chat-paste>
-                <span className="chat-paste-to">{rolling ? 'Finish the roll before sending a file.' : `File to ${toName ?? recipient?.name ?? 'Everyone'}`}</span>
-                <span className="chat-paste-what">Send “{pasted.name || 'file'}” · {sizeText(pasted.size)}?</span>
-                <button type="button" className="primary" data-act="chat-paste-send" disabled={!canAttach} onClick={sendPasted}>Send</button>
-                <button type="button" className="quiet" data-act="chat-paste-cancel" onClick={() => { setPasted(null); input.current?.focus(); }}>Cancel</button>
-              </div>
-            )
-            : note
-            ? <div className="chat-note" data-chat-note>{note}</div>
-            : busy && <div className="dim small">Sending…</div>}
+          {pasted && <div className="chat-paste" data-chat-paste>
+            <span className="chat-paste-what" title={pasted.name}>{pasted.name || 'file'}</span>
+            <span className="dim">{sizeText(pasted.size)}</span>
+            <button type="button" className="quiet" data-act="chat-paste-cancel" disabled={busy}
+              onClick={() => { setPasted(null); setNote(undefined); input.current?.focus(); }}>Remove</button>
+          </div>}
+          {note && <div className="chat-note" role="status" data-chat-note>{note}</div>}
+          {busy && <div className="dim small">Sending…</div>}
         </form>
       )}
       {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.hasFiles ? () => session.keepChatPicture(viewed.id) : undefined} />}
@@ -504,6 +487,7 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
     return (
       <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="image" data-from={it.name}>
         {head}
+        {it.text && <div className="chat-text">{withLinks(it.text)}</div>}
         <button type="button" className="chat-img" data-act="chat-img" title="Open full size" onClick={onView}>
           <img src={it.image.thumb} alt={`Picture from ${it.name}`} style={{ aspectRatio: `${it.image.w} / ${it.image.h}` }} />
         </button>
@@ -516,6 +500,7 @@ function Item({ it, me, gmId, onReveal, onView, media, onGet }: { it: ChatItem; 
     return (
       <div className={'chat-item' + (it.to ? ' private' : '')} data-chat-item="file" data-from={it.name}>
         {head}
+        {it.text && <div className="chat-text">{withLinks(it.text)}</div>}
         <div className="chat-file" data-media={state}>
           <span className="chat-file-name" title={it.file.name}>📄 {it.file.name}</span>
           <span className="dim small chat-file-size">· {sizeText(it.file.bytes)}</span>

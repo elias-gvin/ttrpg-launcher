@@ -315,6 +315,7 @@ try {
     // To everyone.
     await say(ann, 'a map is coming');
     await paste(ann);
+    await click(ann, '[data-act=chat-send]');
     for (const p of [gm, ann, bob, eye]) await until('the picture message', async () => (await pictures(p)) === 1, 20000);
     // Bob opens it: the full picture comes from the GM's page.
     await click(bob, '[data-act=chat-img]');
@@ -327,6 +328,7 @@ try {
     // Private, Ann to Bob.
     await say(ann, 'and one for you', 'Bob');
     await paste(ann);
+    await click(ann, '[data-act=chat-send]');
     await until('Bob gets the private picture', async () => (await pictures(bob)) === 2, 20000);
     await sleep(1000);
     for (const p of [gm, eye]) if ((await pictures(p)) !== 1) throw new Error('a private picture was shown to someone else');
@@ -354,6 +356,7 @@ try {
       const panel = document.querySelector('.chat');
       for (const t of ['dragenter', 'dragover', 'drop']) panel.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true }));
     }, content);
+    await click(ann, '[data-act=chat-send]');
     const files = async (p) => (await chat(p)).filter((x) => x.kind === 'file');
     for (const p of [gm, ann, bob, eye]) await until('the file chip', async () => (await files(p)).length === 1, 20000);
     const chip = (await files(bob))[0].text;
@@ -407,7 +410,7 @@ try {
     if ((await files(gm)).length !== 1 || await has(ann, '[data-chat-paste]')) throw new Error('a cancelled paste was sent');
     await pasteFile();
     await until('the question again', () => has(ann, '[data-chat-paste]'), 5000);
-    await click(ann, '[data-act=chat-paste-send]');
+    await click(ann, '[data-act=chat-send]');
     await until('the pasted file', async () => (await files(bob)).length === 2, 20000);
     // An address with a user name in it is not a link: it leads somewhere else than it reads.
     await say(ann, 'login at https://example.org@example.com/x');

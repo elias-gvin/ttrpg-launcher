@@ -133,6 +133,7 @@ export interface MuteMsg extends Base { t: 'mute' }
  * it, so a message sent twice is shown once.
  */
 export interface SayMsg extends Base {
+  caption?: string;
   t: 'say'; period: number; id: string; to?: string; text?: string; roll?: string; blind?: boolean;
   /** A picture: this announces it, its pieces follow as "part" messages with the same id. */
   image?: ChatImage;
@@ -351,6 +352,8 @@ export function parse(data: unknown): Parsed {
       if (image && !validImage(d.image)) return { ok: false, reason: 'malformed' };
       const file = d.file !== undefined;
       if (file && !validFile(d.file)) return { ok: false, reason: 'malformed' };
+      if (d.caption !== undefined && (!(image || file) || typeof d.caption !== 'string' || d.caption.length > MAX_TEXT))
+        return { ok:false, reason:'malformed' };
       // Exactly one of: a text, a roll, a picture, a file.
       if (typeof d.id !== 'string' || d.id.length > 40 || [text, roll, image, file].filter(Boolean).length !== 1) return { ok: false, reason: 'malformed' };
       if ((d.to !== undefined && typeof d.to !== 'string') || (d.blind !== undefined && typeof d.blind !== 'boolean')) {

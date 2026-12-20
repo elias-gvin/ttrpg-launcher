@@ -1342,27 +1342,28 @@ export class Session {
    * Send a picture. It travels like any chat message, through the GM's page, in small
    * pieces. Returns false when it could not be sent.
    */
-  sayImage(blob: Blob, image: ChatImage, to?: string): boolean {
+  sayImage(blob: Blob, image: ChatImage, to?: string, caption?: string): boolean {
     if (blob.size > MAX_IMAGE_BYTES) return false;
-    return this.sayAttached(blob, { image: { ...image, bytes: blob.size, type: blob.type, file: undefined } }, to);
+    return this.sayAttached(blob, { image: { ...image, bytes: blob.size, type: blob.type, file: undefined } }, to, caption);
   }
 
   /**
    * Send a file that is not a picture (N4): the same way as a picture, as a chip that
    * people download. Returns false when it could not be sent.
    */
-  sayFile(blob: Blob, name: string, to?: string): boolean {
+  sayFile(blob: Blob, name: string, to?: string, caption?: string): boolean {
     if (blob.size === 0 || blob.size > MAX_FILE_BYTES) return false;
     // The type the sender's browser named only travels as a word on the chip; the bytes are
     // kept as plain bytes everywhere, so no page ever holds them as, say, text/html.
     const file = { name: safeFileName(name), type: safeType(blob.type), bytes: blob.size };
-    return this.sayAttached(new Blob([blob], { type: OCTET }), { file }, to);
+    return this.sayAttached(new Blob([blob], { type: OCTET }), { file }, to, caption);
   }
 
-  private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string): boolean {
+  private sayAttached(blob: Blob, what: { image: ChatImage } | { file: ChatFile }, to?: string, caption?: string): boolean {
+    if (caption && caption.length > MAX_TEXT) return false;
     if (!this.canSay || !this.canAskGm || (to && !this.chatPeople().some(p => p.id === to))) return false;
     const id = `${Date.now().toString(36)}${(this.said++).toString(36)}`;
-    const msg = make<SayMsg>(this.opts.id, { t: 'say', period: this.clock.period, id, to: to || undefined, ...what, ...this.gmReadsMark(to) });
+    const msg = make<SayMsg>(this.opts.id, { t: 'say', period: this.clock.period, id, to: to || undefined, caption, ...what, ...this.gmReadsMark(to) });
     if (this.opts.gm) {
       void this.accept(msg, blob);
       return true;
@@ -1665,6 +1666,7 @@ export class Session {
       if (held?.url) URL.revokeObjectURL(held.url);
       return;
     }
+    if (picture && msg.caption) item.text = msg.caption;
     if (to !== undefined) {
       item.to = to;
       item.toName = nameOf(to);

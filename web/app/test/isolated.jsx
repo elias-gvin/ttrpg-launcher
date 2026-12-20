@@ -55,7 +55,7 @@ window.showChat = (present, open = true) => {
     watchers: () => 0,
     chatPeople: () => present ? [{ id: 'a', name: 'Ann' }] : [],
     say: (draft, to) => window.calls.push({ draft, to }),
-    sayFile: () => window.calls.push('file'),
+    sayFile: (_, name, to, caption) => window.calls.push({name, to, caption}),
   };
   root.render(<Chat open={open} session={session} me="gm" watch={false} />);
 };
