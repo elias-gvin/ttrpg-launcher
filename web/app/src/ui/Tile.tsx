@@ -130,19 +130,24 @@ export function Tile(p: TileProps) {
     const el = video.current;
     if (!el) return;
     if (el.srcObject !== p.stream) el.srcObject = p.stream;
+    // OBS can see the roster before any tracks arrive. Replacing a stream
+    // interrupts the old play() promise, which must never mute its successor.
+    if (!p.stream?.active) return;
+    el.muted = silent.current;
+    let current = true;
     // Browsers may refuse to start sound before the first click; the click on Join counts.
     // Where there was no click (a recording page in a normal tab), play muted rather than
     // stay black, and give the sound back on the first click.
     let undo: (() => void) | undefined;
-    void el.play().catch(() => {
-      if (el.muted) return;
+    void el.play().catch(error => {
+      if (!current || error?.name !== 'NotAllowedError' || el.muted) return;
       el.muted = true;
       void el.play().catch(() => undefined);
       const unmute = () => { el.muted = silent.current; undo?.(); };
       window.addEventListener('pointerdown', unmute);
       undo = () => window.removeEventListener('pointerdown', unmute);
     });
-    return () => undo?.();
+    return () => { current = false; undo?.(); };
   }, [p.stream]);
 
   // React sets "muted" only when the element is made; later changes go through here.

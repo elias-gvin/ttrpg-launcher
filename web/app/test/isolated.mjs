@@ -421,8 +421,29 @@ try {
     const audio = document.querySelectorAll('[data-rec=music] audio');
     return audio.length === 1 && audio[0].srcObject === window.music;
   }));
-  assert.deepEqual(errors, []);
   console.log('The music-only output excludes participant and screen streams.');
+
+  // OBS joins without clicking. A microphone arriving after the roster used to
+  // abort play() on the empty stream and mute the next stream permanently.
+  await page.evaluate(() => window.recordMix());
+  const gmVideo = '[data-rec=all] [data-peer=gm] video';
+  await page.waitForFunction(sel => document.querySelector(sel)?.srcObject?.active === false &&
+    document.querySelector('[data-rec=all] audio')?.currentTime > 0, {}, gmVideo);
+  await page.evaluate(() => window.addMic());
+  await page.waitForFunction(sel => document.querySelector(sel)?.currentTime > 0.1, {}, gmVideo);
+  assert.ok(await page.evaluate(sel => {
+    const gm = document.querySelector(sel), music = document.querySelector('[data-rec=all] audio');
+    return [gm, music].every(el => !el.muted && !el.paused && el.volume > 0) &&
+      gm.srcObject === window.gmVoice && music.srcObject === window.music;
+  }, gmVideo));
+  await page.evaluate(() => window.recordMix('all', false));
+  await page.waitForFunction(sel => document.querySelector(sel)?.srcObject?.active === false, {}, gmVideo);
+  await page.evaluate(() => window.addMic());
+  await page.waitForFunction(sel => document.querySelector(sel)?.srcObject === window.gmVoice, {}, gmVideo);
+  assert.equal(await page.$eval(gmVideo, el => el.muted), true);
+  assert.equal(await page.$('[data-rec=all] audio'), null);
+  assert.deepEqual(errors, []);
+  console.log('Full table plays a late GM microphone alongside music and honours silent links.');
 } finally {
   await browser?.close();
   await server.close();

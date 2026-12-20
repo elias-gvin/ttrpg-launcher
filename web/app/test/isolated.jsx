@@ -196,3 +196,30 @@ window.recordMusic = () => {
   Room.prototype.watchScreen = function () { this.screen = new MediaStream(); };
   root.render(<Recorder id="rec" link={{ room: 'test', gm: 'gm' }} rec={{ show: 'music', names: false, sound: true }} />);
 };
+
+// The roster can arrive before the first microphone or camera track in OBS.
+window.recordMix = (show = 'all', sound = true) => {
+  const ctx = new AudioContext();
+  const tone = hz => {
+    const source = ctx.createOscillator(), sink = ctx.createMediaStreamDestination();
+    source.frequency.value = hz;
+    source.connect(sink);
+    source.start();
+    return sink.stream;
+  };
+  window.music = tone(550);
+  window.gmVoice = tone(330);
+  Room.prototype.join = async function () {
+    const gm = { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream(), mic: true, cam: false };
+    this.peers.set('gm', gm);
+    this.onMessage({ t: 'roster', from: 'gm', startedAt: Date.now(), gmName: 'GM', music: true,
+      people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
+    window.addMic = () => {
+      gm.stream = window.gmVoice;
+      this.onChange();
+    };
+  };
+  Room.prototype.watchMusic = function () { this.music = this.opts.want.music ? window.music : null; };
+  Room.prototype.watchScreen = function () {};
+  root.render(<Recorder key={show + sound} id="rec" link={{ room: 'test', gm: 'gm' }} rec={{ show, who: 'gm', names: false, sound }} />);
+};
