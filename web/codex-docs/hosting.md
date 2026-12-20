@@ -20,10 +20,10 @@ Pages uses [branch controls](https://developers.cloudflare.com/pages/configurati
 | Pages setting | Value |
 | --- | --- |
 | Root directory | `web/app` |
-| Build command | `npm test -- --testTimeout=20000 && npm run build` |
+| Build command | `npm test -- --no-file-parallelism --testTimeout=20000 && npm run build` |
 | Output directory | `dist` |
 
-The layout test can exceed five seconds on a shared builder. Only Pages raises the per-test limit to 20 seconds. All tests must pass before the build runs.
+Pages runs test files one at a time to reduce contention during the Markdown timing checks. Their 200 ms threshold stays in place. The layout test can exceed five seconds on a shared builder, so Pages allows up to 20 seconds per test. All tests must pass before the build runs.
 
 Pages serves [static assets](https://developers.cloudflare.com/pages/functions/pricing/) from `dist/`. Keep game folders, invitation keys, logs and recordings off the web host. VDO.Ninja continues to provide signalling and relay services when needed.
 
