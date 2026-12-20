@@ -1,3 +1,4 @@
+import { SeatSwitch, type SeatIdentity } from './seatSwitch';
 import { CameraRelay, relayConfig } from './relay';
 import { features } from '../config';
 import { loadPrefs } from '../state/prefs';
@@ -60,6 +61,7 @@ export interface RoomOptions {
   watch?: boolean;
   /** Guests, spectators and OBS need the roster before they may exchange live media. */
   waitForSession?: boolean;
+  seat?: SeatIdentity;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
   receive?: VideoRequest;
@@ -146,7 +148,13 @@ export class Room {
   /** Guest preview and device changes must never unmute a pending publication. */
   private guestStream: MediaStream | null = null;
 
+  private readonly handoff?: SeatSwitch;
+  private switchViewer?: SDK;
+  private switchTimer?: ReturnType<typeof setTimeout>;
+  seatStatus?: 'occupied' | 'switching' | 'retry' | 'moved';
+
   constructor(private readonly opts: RoomOptions) {
+    if (opts.seat) this.handoff = new SeatSwitch(opts.seat);
     this.admitted = !opts.waitForSession;
   }
 
@@ -535,7 +543,63 @@ export class Room {
     }
   }
 
+  private closeViewer() {
+    clearTimeout(this.switchTimer);
+    const viewer = this.switchViewer;
+    this.switchViewer = undefined;
+    void viewer?.disconnect().catch(() => undefined);
+  }
+
+  // A separate data-only view reaches the original device even when the GM is away.
+  // Never publish under a second identity or send the personal link to a viewer.
+  async switchHere() {
+    const seat = this.handoff;
+    if (!seat || !this.sdk || (this.seatStatus !== 'occupied' && this.seatStatus !== 'retry')) return;
+    this.seatStatus = 'switching';
+    this.onChange();
+    const viewer = this.switchViewer = new VDONinjaSDK({password:this.opts.password || undefined, salt:'vdo.ninja'});
+    const current = () => this.switchViewer === viewer;
+    const retry = () => { if (current()) void this.retrySeat(); };
+    this.switchTimer = setTimeout(retry, 12000);
+    let nonce: string | undefined;
+    viewer.addEventListener('dataChannelOpen', e => {
+      if (current()) viewer.sendData({move:'request'}, (e as CustomEvent).detail.uuid);
+    });
+    viewer.addEventListener('dataReceived', e => {
+      const {data, uuid} = (e as CustomEvent).detail;
+      if (!current()) return;
+      if (nonce && data?.move === 'released' && nonce === data.nonce) {
+        clearTimeout(this.switchTimer);
+        this.switchTimer = setTimeout(retry, 900);
+      } else if (!nonce) {
+        void seat.confirm(data).then(proof => {
+          if (!current() || !proof) return;
+          nonce = proof.nonce;
+          viewer.sendData(proof, uuid);
+        }).catch(retry);
+      }
+    });
+    try {
+      await viewer.connect();
+      if (current()) await viewer.view(this.opts.id, {audio:false, video:false});
+    } catch { retry(); }
+  }
+
+  async retrySeat() {
+    const sdk = this.sdk;
+    if (!this.seatStatus || !sdk || !this.local || this.seatStatus === 'moved') return;
+    this.closeViewer();
+    this.seatStatus = undefined;
+    try {
+      await sdk.publish(this.local, {streamID:this.opts.id, label:this.opts.name});
+    } catch {
+      this.seatStatus = 'retry';
+    }
+    this.onChange();
+  }
+
   async leave(): Promise<void> {
+    this.closeViewer();
     this.relay?.stop();
     void this.stopScreen();
     void this.stopMusic();
@@ -546,7 +610,7 @@ export class Room {
     window.removeEventListener('pagehide', this.onPageHide);
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
-    this.sayBye();
+    if (!this.seatStatus || this.seatStatus === 'moved') this.sayBye();
     this.guestStream?.getTracks().forEach(t => t.stop());
     this.guestStream = null;
     const sdk = this.sdk;
@@ -608,6 +672,7 @@ export class Room {
   }
 
   private tick(): void {
+    if (this.seatStatus) return;
     this.send(make<PingMsg>(this.opts.id, { t: 'ping' }));
     const now = Date.now();
     let changed = false;
@@ -736,6 +801,11 @@ export class Room {
     const on = <T>(name: string, fn: (detail: T) => void) =>
       sdk.addEventListener(name, (e) => fn((e as CustomEvent).detail as T));
 
+    on<{ message?: string }>('alert', d => {
+      if (this.sdk !== sdk || !this.opts.seat || !d.message?.includes('Stream ID is already in use')) return;
+      this.seatStatus = 'occupied';
+      this.onChange();
+    });
     on<{ streamID?: string; uuid?: string; list?: unknown[] }>('listing', (d) => {
       if (d.streamID) void this.view(d.streamID, d.uuid);
       else for (const item of d.list ?? []) {
@@ -802,6 +872,17 @@ export class Room {
     on<{ uuid: string }>('dataChannelOpen', (d) => this.send(this.mediaMsg(), d.uuid));
 
     on<{ data: unknown; uuid: string }>('dataReceived', (d) => {
+      if (this.sdk !== sdk || this.seatStatus) return;
+      if (this.handoff && d.data && typeof d.data === 'object' && 'move' in d.data) {
+        void this.handoff.receive(d.data, d.uuid, (data, uuid) => sdk.sendData(data, uuid), () => {
+          if (this.sdk !== sdk) return;
+          this.seatStatus = 'moved';
+          this.onChange();
+          // Let the acknowledgement drain before closing the channel.
+          setTimeout(() => { if (this.sdk === sdk) void this.leave(); }, 150);
+        });
+        return;
+      }
       const r = parse(d.data);
       if (!r.ok) {
         if (r.reason === 'newer-version' && !this.newerVersionSeen) {

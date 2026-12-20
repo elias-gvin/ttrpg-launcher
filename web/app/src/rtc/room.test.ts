@@ -168,3 +168,16 @@ describe('waiting room media', () => {
     await room.leave();
   });
 });
+
+it('reports a seat conflict on a personal link and lets the user retry without kicking the first device', async () => {
+  const seat = {proof:{id:'p_a', revision:1, keyHash:'', publicKey:'', signature:''}, secret:'test'};
+  const r = new Room({...opts, id:'p_a', seat, waitForSession:false});
+  await r.join(stream(), {mic:false,cam:false});
+  event('alert', {message:'Stream ID is already in use.'});
+  expect(r.seatStatus).toBe('occupied');
+  expect(mock.view).not.toHaveBeenCalled();
+  expect(mock.sendData).not.toHaveBeenCalled();
+  await r.retrySeat();
+  expect(r.seatStatus).toBeUndefined();
+  await r.leave();
+});

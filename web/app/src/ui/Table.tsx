@@ -95,6 +95,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   );
   useSession(session);
   const room = session.room;
+  const draftRecovery = useRef('');
+  const moved = room.seatStatus === 'moved';
   const watch = link.role === 'watch';
   const [micOn, setMicOn] = useState(joined.micOn);
   const [switchingData, setSwitchingData] = useState(false);
@@ -223,6 +225,15 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!moved) return;
+    stream.getTracks().forEach(t => t.stop());
+    rawMic.current?.stop();
+    gateRef.current?.close();
+    gateRef.current = null;
+    session.dispose();
+  }, [moved, session, stream]);
 
   // Who is speaking: measured here, from the sound this page receives.
   const voices = useMemo(() => new Voices(), []);
@@ -672,6 +683,23 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
             />
           )),
         ];
+  if (room.seatStatus) {
+    const busy = room.seatStatus === 'switching';
+    return <div className="center"><div className="card narrow" data-seat-status={room.seatStatus}>
+      <h1>{moved ? 'You switched to another device' : 'This seat is already in use'}</h1>
+      {moved ? <>
+        <p>This device has left the table.</p>
+        {draftRecovery.current && <label>Unsent draft<textarea readOnly value={draftRecovery.current} /></label>}
+      </> : <>
+        <p>{busy ? 'Contacting the other device…' : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
+        <div className="row">
+          <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>Switch to this device</button>
+          <button disabled={busy} onClick={() => void room.retrySeat()}>Retry</button>
+          <button disabled={busy} onClick={leave}>Cancel</button>
+        </div>
+      </>}
+    </div></div>;
+  }
   return (
     <div className={'table' + (phone ? ' phone' : '')} data-status={room.status} data-phase={phase} data-session={checking ? 'checking' : active ? 'active' : idle ? 'idle' : undefined} data-peers={peers.length} data-away={away ? '1' : undefined} data-rang={session.rang}>
       <header className="topbar">
@@ -834,7 +862,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       {phonePanel && (
         <button className="panel-close" data-act="panel-close" aria-label="Close and go back to the table" title="Back to the table (Esc)" onClick={() => togglePanel(phonePanel)}>✕</button>
       )}
-      <Chat open={chatOpen} session={session} me={id} watch={watch} />
+      <Chat recovery={draftRecovery} open={chatOpen} session={session} me={id} watch={watch} />
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
       {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings', true))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}

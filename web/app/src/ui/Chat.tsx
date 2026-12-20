@@ -13,6 +13,7 @@ interface Props {
   me: string;
   /** Spectators have their own two audiences in the same chat. */
   watch: boolean;
+  recovery?: { current: string };
 }
 
 /** What "/" offers. Shown as soon as the person types a slash (GM, 2026-12-17: "I don't see any suggestions"). */
@@ -73,6 +74,10 @@ export function ChatDeliveryNotice({ session, inPanel = false }: { session: Sess
 /** Keep only the draft mounted while another panel is open. It dies with the table. */
 export function Chat({ open, ...props }: Props & { open: boolean }) {
   const draft = useChatDraft();
+  const recovery = props.recovery;
+  useLayoutEffect(() => {
+    if (recovery) recovery.current = [draft.text, draft.pasted?.name].filter(Boolean).join('\n');
+  }, [recovery, draft.text, draft.pasted]);
   return open ? <ChatPanel {...props} draft={draft} /> : null;
 }
 
