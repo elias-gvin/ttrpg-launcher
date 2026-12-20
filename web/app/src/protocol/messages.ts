@@ -93,6 +93,7 @@ export interface RosterMsg extends Base {
   noLog?: true;
   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
   board?: true;
+  ink?: string;
   /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
   music?: true;
 }
@@ -210,10 +211,11 @@ export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
 export type SyncMsg = Base & { t: 'sync' } & SyncBody;
 export type CaptureMsg = Base & { t: 'capture' } & CaptureBody;
-export interface MarksMsg extends Base { t:'marks'; layer:Layer }
+export interface MarksMsg extends Base { t:'marks'; layer:Layer; ink:string }
+export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -241,7 +243,7 @@ export function parse(data: unknown): Parsed {
     case 'relay':
       return channelId(d.channel) && typeof d.ready === 'boolean' ? {ok:true,msg:d as unknown as RelayMsg} : bad;
     case 'marks':
-      return validLayer(d.layer as Layer) ? {ok:true, msg:d as unknown as MarksMsg} : bad;
+      return typeof d.ink === 'string' && d.ink.length <= 40 && validLayer(d.layer as Layer) ? {ok:true, msg:d as unknown as MarksMsg} : bad;
     case 'mark':
       return typeof d.scene === 'string' && d.scene.length <= 80 && validEdit(d.edit as Edit)
         ? {ok:true, msg:d as unknown as EditMsg} : bad;
@@ -299,6 +301,7 @@ export function parse(data: unknown): Parsed {
     case 'bye':
     case 'ping':
     case 'mute':
+    case 'mget':
     case 'bget':
       return { ok: true, msg: d as unknown as Msg };
     case 'hello':
@@ -307,7 +310,8 @@ export function parse(data: unknown): Parsed {
         return { ok: false, reason: 'malformed' };
       }
       return { ok: true, msg: d as unknown as HelloMsg };
-    case 'roster': {
+    case 'roster':
+      if (typeof d.ink !== 'string' || d.ink.length > 40) delete d.ink; {
       const people = d.people;
       const good = Array.isArray(people) && people.every((p) =>
         p && typeof p === 'object' && typeof (p as RosterEntry).id === 'string'

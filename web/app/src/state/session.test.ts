@@ -85,7 +85,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -1472,6 +1472,17 @@ describe('the board (N10)', () => {
     t.b.annotate(pin);
     await settle();
     expect(t.gm.layer.marks).toHaveLength(2);
+    // Phone lost an update but already has the full board.
+    const send = t.gm.room.send.bind(t.gm.room);
+    t.gm.room.send = (msg, id) => { if (msg.t !== 'marks') send(msg, id); };
+    t.gm.allowMarks(true);
+    expect(t.a.layer.scene).not.toBe(t.gm.layer.scene);
+    t.gm.room.send = send;
+    tick(t.gm, t.gm);
+    expect(t.a.layer).toEqual(t.gm.layer);
+    t.a.annotate(pin);
+    t.b.annotate(pin);
+    await settle();
     t.w.wantBoard(true);
     await wait();
     expect(t.w.layer).toEqual(t.gm.layer);
