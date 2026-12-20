@@ -11,7 +11,7 @@ import type {
   AccessMsg, ApprovalMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
   ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
-  RingMsg, RosterMsg, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
+  RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
 } from '../protocol/messages';
 import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
 import { priority } from '../rtc/bandwidth';
@@ -35,6 +35,7 @@ import {
 } from './chat';
 import { roll as rollDice } from './dice';
 import { savesLog, type Game } from './game';
+import { rosterSettings } from './rosterSettings';
 import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { Copies } from './copies';
@@ -48,8 +49,6 @@ import { LegacyFiles } from './legacyFiles';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
-/** The GM's custom theme colours (N7), only with a base theme to go over. */
-const customOf = (game: Game | undefined) => (game?.theme && game.themeCustom ? { accent: game.themeCustom.accent, tint: game.themeCustom.tint } : undefined);
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
 /** What the GM's page brings to a session. */
 export interface GmSide {
@@ -147,7 +146,7 @@ export class Session {
   get startedAt() { return this.clock.startedAt; }
   private earlier: ChatItem[] = [];
   private readonly sentPresence = new Map<string, number>();
-  private lastRules?: SeatRule[];
+  private lastBroadcast?: { settings: string; rules?: SeatRule[] };
   private readonly sentRules = new Map<string, { at: number; rules: SeatRule[] }>();
   gmName = 'GM';
   /** People the GM let in, by stream ID. On the GM's page this is the source of truth. */
@@ -204,14 +203,7 @@ export class Session {
       }
       this.gmName = opts.name;
       if (this.startedAt !== null) this.chat = opts.history ?? [];
-      this.enforcedTheme = opts.gm.game()?.theme;
-      this.customTheme = customOf(opts.gm.game());
-      this.bigAvatars = !!opts.gm.game()?.bigAvatars;
-      this.quality = opts.gm.game()?.quality ?? 'auto';
-      this.room.audioQuality = audioQuality(opts.gm.game()?.audioQuality);
-      this.room.priority = priority(opts.gm.game()?.priority);
-      this.recCall = opts.gm.game()?.recQuality === 'call';
-      this.showPrivate = !!opts.gm.game()?.showPrivate;
+      this.applySettings(rosterSettings(opts.gm.game(), this.saveLog));
       this.boardOn = this.startedAt !== null && !!opts.board;
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
@@ -1657,10 +1649,8 @@ export class Session {
       if (uuid) this.room.send(make<DeniedMsg>(this.opts.id, { t: 'denied', reason: 'link' }), uuid);
       changed = true;
     }
-    // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    const qualityChanged = priority(game.priority) !== this.room.priority || (game.quality ?? 'auto') !== this.quality
-      || audioQuality(game.audioQuality) !== this.room.audioQuality || (game.recQuality === 'call') !== this.recCall;
-    if (changed || qualityChanged || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || !!game.showPrivate !== this.showPrivate) {
+    const last = this.lastBroadcast;
+    if (changed || !last || last.rules !== game.access?.rules || last.settings !== JSON.stringify(rosterSettings(game, this.saveLog))) {
       this.sendRoster();
       this.emit();
     }
@@ -1707,37 +1697,31 @@ export class Session {
     for (const fn of this.listeners) fn();
   }
 
+  private applySettings(msg: RosterSettings) {
+    this.enforcedTheme = msg.theme;
+    this.customTheme = msg.custom;
+    this.bigAvatars = !!msg.big;
+    this.quality = msg.quality ?? 'auto';
+    this.room.audioQuality = audioQuality(msg.audioQuality);
+    this.room.priority = priority(msg.priority);
+    this.recCall = msg.recCall === true;
+    this.showPrivate = !!msg.showPrivate;
+    this.noLog = !!msg.noLog;
+    this.spectatorLog = !!msg.logSpectators;
+  }
+
   private sendRoster(uuid?: string): void {
     if (!this.opts.gm || this.checking || this.phase !== 'in') return;
-    const theme = this.opts.gm.game()?.theme;
-    const custom = customOf(this.opts.gm.game());
-    const big = !!this.opts.gm.game()?.bigAvatars;
-    const quality = this.opts.gm.game()?.quality;
-    const showPrivate = !!this.opts.gm.game()?.showPrivate;
-    this.showPrivate = showPrivate;
-    this.enforcedTheme = theme;
-    this.customTheme = custom;
-    this.bigAvatars = big;
-    this.quality = quality ?? 'auto';
-    this.room.audioQuality = audioQuality(this.opts.gm.game()?.audioQuality);
-    this.room.priority = priority(this.opts.gm.game()?.priority);
-    this.recCall = this.opts.gm.game()?.recQuality === 'call';
+    const game = this.opts.gm.game();
+    const settings = rosterSettings(game, this.saveLog);
+    this.applySettings(settings);
     this.applyCaps();
     const roster = make<RosterMsg>(this.opts.id, {
       t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(this.boardOn && !this.screenOn ? { board: true as const, ink:this.layer.scene ? this.ink : '' } : {}),
       ...(this.musicOn ? { music: true as const } : {}),
-      ...(theme ? { theme } : {}),
-      ...(custom ? { custom } : {}),
-      ...(big ? { big: true } : {}),
-      ...(quality ? { quality } : {}),
-      ...(this.room.audioQuality !== 'auto' && { audioQuality: this.room.audioQuality }),
-      ...(features.adaptiveBitrate && { priority: this.room.priority }),
-      ...(this.recCall ? { recCall: true as const } : {}),
-      ...(showPrivate ? { showPrivate: true as const } : {}),
-      ...(this.saveLog ? {} : { noLog: true as const }),
-      ...(this.logsSpectators ? { logSpectators: true as const } : {}),
+      ...settings,
     });
     // Waiting links receive no information about the people at an idle table.
     for (const id of this.roster.keys()) {
@@ -1749,8 +1733,9 @@ export class Session {
     }
     // Never broadcast the offline directory or include invitation keys.
     const seats = this.seats();
-    const rules = this.opts.gm.game().access?.rules;
-    this.lastRules = rules;
+    const rules = game.access?.rules;
+    // A reply to a single reconnect does not update the other participants.
+    if (!uuid) this.lastBroadcast = { settings: JSON.stringify(settings), rules };
     const directory = make<SeatsMsg>(this.opts.id, { t: 'seats', seats });
     for (const seat of seats) {
       if (!seat.uuid || (uuid && uuid !== seat.uuid)) continue;
@@ -2005,16 +1990,7 @@ export class Session {
       this.ink = '';
     }
     this.boardOn = board;
-    this.enforcedTheme = msg.theme;
-    this.customTheme = msg.custom;
-    this.bigAvatars = !!msg.big;
-    this.quality = msg.quality ?? 'auto';
-    this.room.audioQuality = audioQuality(msg.audioQuality);
-    this.room.priority = priority(msg.priority);
-    this.recCall = msg.recCall === true;
-    this.showPrivate = !!msg.showPrivate;
-    this.noLog = !!msg.noLog;
-    this.spectatorLog = !!msg.logSpectators;
+    this.applySettings(msg);
     this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
     this.roster.clear();
     for (const e of msg.people) this.roster.set(e.id, e);

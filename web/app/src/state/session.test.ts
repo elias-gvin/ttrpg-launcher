@@ -776,6 +776,22 @@ describe('screen share, theme and names during the game', () => {
     expect(log.filter((e) => e.type === 'share').length).toBe(2);
   });
 
+  it('a reply to one returning player does not suppress a settings change for the others', async () => {
+    const { gm, a, b, w, ann } = await table();
+    game = { ...game, showPrivate: true, audioQuality: 'voice' };
+    // A repeat hello can arrive between saving the game and the settings effect.
+    a.room.send(make(ann.id, { t: 'hello', name: ann.name, key: ann.key, chatReceipts: true }), 'u-' + game.gmId);
+    expect(a.showPrivate).toBe(true);
+    gm.recheck();
+    for (const page of [gm, a, b, w]) {
+      expect(page.showPrivate).toBe(true);
+      expect(page.room.audioQuality).toBe('voice');
+    }
+    const send = vi.spyOn(gm.room, 'send');
+    gm.recheck();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('a theme the GM sets for everyone reaches every page, and goes away again', async () => {
     const t = await table();
     expect(t.a.enforcedTheme).toBeUndefined();

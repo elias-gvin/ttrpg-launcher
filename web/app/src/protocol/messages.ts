@@ -63,14 +63,9 @@ export interface RosterEntry {
   liveVideo?: VideoRequest;
   guest?: true;
 }
-/** GM to everyone: who is at the table, and when the session started. */
-export interface RosterMsg extends Base {
+/** Public game settings carried with a roster. Omitted switches restore defaults. */
+export interface RosterSettings {
   logSpectators?: true;
-  /** Only request receipts from pages that advertise them. */
-  chatReceipts?: true;
-  t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
-  /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
-  screen?: boolean;
   /** The theme the GM set for everyone in this game; absent: each person's own. */
   theme?: 'dark' | 'light';
   /**
@@ -85,12 +80,21 @@ export interface RosterMsg extends Base {
   audioQuality?: Exclude<AudioQuality, 'auto'>;
   /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
   recCall?: true;
-  relay?: string;
   priority?: Priority;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
   /** This session writes no log (the GM's "Save full game log" was off when it started, N3). */
   noLog?: true;
+}
+
+/** GM to everyone: who is at the table, and when the session started. */
+export interface RosterMsg extends Base, RosterSettings {
+  /** Only request receipts from pages that advertise them. */
+  chatReceipts?: true;
+  t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
+  /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
+  screen?: boolean;
+  relay?: string;
   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
   board?: true;
   ink?: string;
