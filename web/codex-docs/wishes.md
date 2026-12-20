@@ -24,7 +24,7 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | [Q12](../docs/OPEN-QUESTIONS.md#L18) | Replaced | An entire player mockup is too coarse an approval. Preserve individually agreed behavior and review the running UI. |
 | [Q13](../docs/OPEN-QUESTIONS.md#L22) | Keep | Web table works independently. Personal launcher automation remains welcome when it saves effort. |
 | [Q14](../docs/OPEN-QUESTIONS.md#L23) | Replaced | Plain modules vs bundler settled in the implementation with Vite, React and TypeScript. See Engineering. |
-| [Q15](../docs/OPEN-QUESTIONS.md#L24) | Open | Static hosting without a server to operate. Provider and domain undecided. |
+| [Q15](../docs/OPEN-QUESTIONS.md#L24) | Keep | [Cloudflare Pages](hosting.md) serves the static app for free. Separate stable and test addresses keep rehearsals independent of live games. A custom domain remains optional. |
 | [Q16](../docs/OPEN-QUESTIONS.md#L25) | Keep | Game art in files and published scenes. A separate public art host adds setup. |
 | [Q17](../docs/OPEN-QUESTIONS.md#L26) | Keep | GM now wants limited simultaneous drawing behind a flag. Keep full scene collaboration deferred. See G21. |
 | [Q18](../docs/OPEN-QUESTIONS.md#L27) | Keep | Edit your own notes in the app and externally. Preserve portable documents. |
@@ -203,7 +203,7 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 
 | ID | Status | Wish or finding | Reason and boundary |
 | --- | --- | --- | --- |
-| G17 | Keep | Name the web app **TTRPG.Ninja**. GM owns the GitHub rename. | The product now covers play itself. Domain and hosting remain open. |
+| G17 | Keep | Name the web app **TTRPG.Ninja**. The GM renamed the [GitHub repository](https://github.com/elias-gvin/ttrpg-ninja). | The product now covers play itself. See [hosting](hosting.md) for the two public addresses. |
 | F11 | Keep | Move file exchange, folder access and sync into their own settings section for GM and players. Link there from Files. | Remove duplicate file browsing under People. Keep failures visible at the table and retain explicit copy and storage choices. |
 | U20 | Open | Review People, Players and Seats against the glossary. | Membership persists between visits. Guests and spectators have no permanent seats. |
 | U21 | Keep | Configurable feedback destinations and screenshot attachments. Leave real addresses empty. | A copied report needs a clear destination. People should control which images leave their device. |

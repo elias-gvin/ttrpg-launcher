@@ -10,7 +10,7 @@
 
 | GM choice | Scope and rationale |
 | --- | --- |
-| G17 · TTRPG.Ninja | The web product covers the game itself. The GM will rename the GitHub repository. No domain or hosting decision follows from the name. |
+| G17 · TTRPG.Ninja | The GM renamed the [repository](https://github.com/elias-gvin/ttrpg-ninja) for the web product. [Cloudflare Pages](hosting.md) publishes stable releases from `main` and previews from `test`. A custom domain remains optional. |
 | M02 · D with C as default | The GM can choose which video to favor under limited upload, the call or OBS. By default reduce requested rates proportionally. Keep device limits effective. See the [examples and open choices](media.ru.md). |
 | M05 · Optional SFU | The [first relay](relay.md) covers the GM camera. Keep normal P2P play independent of it. Meshcast is an acceptable first candidate given the GM’s trust in VDO.Ninja. Preserve a path to a home server or rented host. Avoid adding unrelated hosted dependencies. |
 | G21 · Limited simultaneous board editing | Small player contributions are enough. Keep GM control over the scene. The [first implementation](round-two.md#experiment-boundaries) uses temporary marks with GM approval. |

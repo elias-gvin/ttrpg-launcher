@@ -10,6 +10,10 @@ Tools for running online tabletop RPG sessions. Two projects live side by side:
 The two can be used together (the launcher opens the web tool's GM console)
 or apart.
 
+Use [TTRPG.Ninja](https://ttrpg-ninja.pages.dev/) for games and the
+[test table](https://test.ttrpg-ninja.pages.dev/) for rehearsals with disposable
+data. See [hosting and releases](web/codex-docs/hosting.md) for how to publish a change.
+
 ## Docs
 
 Start with the [shared reading guide for the GM, Claude and Codex](web/codex-docs/README.md) for current decisions and the wish register.

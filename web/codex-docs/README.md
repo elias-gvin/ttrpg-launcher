@@ -26,6 +26,7 @@ The GM wants implementation and technical verification first. The GM will play a
 | What did the GM want and why did it change? | [Wish register including Q01–Q78](wishes.md) and [decision details](decisions.md) |
 | What should guide a new choice? | [First principles](principles.md) |
 | Which tools and technical choices are in use? | [Technical decisions and frameworks](technology.md) and [running the app](../app/README.md) |
+| Which branch publishes each site? | [Hosting and releases](hosting.md) |
 | What should be tested? | [GM checklist](playtest.ru.md) and [developer scenarios](rehearsal.md) |
 
 ## Working across agents
