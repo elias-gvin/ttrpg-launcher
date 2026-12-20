@@ -581,6 +581,9 @@ export class Room {
     });
     try {
       await viewer.connect();
+      // The signalling server only routes play requests to publishers in this room
+      // after the viewer joins it. The viewer itself never publishes a stream.
+      if (current()) await viewer.joinRoom({ room: this.opts.room });
       if (current()) await viewer.view(this.opts.id, {audio:false, video:false});
     } catch { retry(); }
   }

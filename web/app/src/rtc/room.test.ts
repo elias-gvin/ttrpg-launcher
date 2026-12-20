@@ -7,6 +7,7 @@ import { Room, type RoomOptions } from './room';
 
 const mock = vi.hoisted(() => ({
   view: vi.fn(async (_id: string, _want: object) => {}),
+  joinRoom: vi.fn(),
   stopViewing: vi.fn(),
   sendData: vi.fn((_msg: unknown, _uuid?: string) => true),
   announce: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('@vdoninja/sdk', () => ({
     announce = mock.announce;
     async connect() {}
     async disconnect() {}
-    async joinRoom() {}
+    joinRoom = mock.joinRoom;
     async publish(stream: MediaStream) { mock.published = stream; }
     async removeTrack(track: MediaStreamTrack) { mock.published?.removeTrack(track); }
     async replaceTrack(old: MediaStreamTrack, next: MediaStreamTrack) {
@@ -210,7 +211,10 @@ it('hands a seat between two rooms using a separate data-only viewer, then publi
     return true;
   });
   try {
+    mock.joinRoom.mockClear();
     await pc.switchHere();
+    expect(mock.joinRoom).toHaveBeenCalledExactlyOnceWith({ room: options.room });
+    expect(mock.joinRoom).toHaveBeenCalledBefore(mock.view);
     expect(mock.view).toHaveBeenCalledExactlyOnceWith(player.id, { audio: false, video: false });
     expect(phone.seatStatus).toBeUndefined();
     event('dataChannelOpen', { uuid: 'phone' });
