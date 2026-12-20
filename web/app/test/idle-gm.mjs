@@ -86,6 +86,10 @@ try {
   await wait('[data-anchor=files] [data-sync]');
   assert.ok(await page.$('[data-anchor=files] [data-act=sync-host]:checked'));
   assert.ok(await page.$('[data-anchor=files] [data-act=sync-mine]:not(:checked)'));
+  const approve = '[data-section=guests] input[type=checkbox]';
+  assert.equal(await page.$eval(approve, el => el.checked), false);
+  await page.click(approve);
+  await wait(approve + ':checked');
   const gmSync = '[data-anchor=files] [data-sync]';
   await page.click(gmSync + ' summary');
   await page.click(gmSync + ' [data-act=sync-host]');
@@ -95,6 +99,9 @@ try {
   }), { host: false });
   await page.reload();
   await wait(gmSync);
+  assert.ok(await page.$(approve + ':checked'));
+  const guestKey = await page.$eval('[data-guest=guest] [data-link]', b =>
+    new URLSearchParams(new URL(b.dataset.link).hash.slice(1)).get('k'));
   assert.ok(await page.$(gmSync + ' [data-act=sync-host]:not(:checked)'));
   await page.click(gmSync + ' summary');
   await page.click(gmSync + ' [data-act=sync-host]');
@@ -251,6 +258,18 @@ try {
   await wait(idle);
   await act('table-start');
   await wait(active);
+  await page.evaluate(async key => {
+    const { make } = await import('/src/protocol/messages.ts');
+    const room = window.testRoom;
+    room.peers.set('g_request', { id: 'g_request', uuid:'local-guest', name:'Waiting', stream:new MediaStream(), link:'ok' });
+    room.onMessage(make('g_request', { t:'hello', name:'Waiting', key, guest:'guest' }), 'local-guest');
+  }, guestKey);
+  await wait('.join-requests');
+  assert.match(await page.$eval('.join-requests', el => el.innerText), /Waiting/);
+  await page.click('.join-requests button:last-child');
+  await page.waitForSelector('.join-requests', { hidden:true });
+  await page.evaluate(() => { window.testRoom.peers.delete('g_request'); window.testRoom.onChange(); });
+  console.log('The guest approval preference survives reload. The GM can decline a waiting guest.');
   await wait('[data-act=music-menu]');
   await act('files-toggle');
   await act('file-settings');

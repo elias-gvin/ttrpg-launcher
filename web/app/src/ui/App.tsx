@@ -26,6 +26,7 @@ const goodbye: Record<LeftReason, { title: string; text: string; again: boolean 
   left: { title: 'You left the table', text: 'You can close this tab, or come back in.', again: true },
   ended: { title: 'The session has ended', text: 'You can use your link again for the next session.', again: false },
   removed: { title: 'The GM disconnected you', text: 'You can use the same link to return.', again: true },
+  declined: { title: 'The GM declined your request', text: 'You can ask to join again later.', again: true },
   denied: { title: 'This link does not work any more', text: 'The GM made a new link, or this one was revoked. Ask your GM for the current link.', again: false },
 };
 

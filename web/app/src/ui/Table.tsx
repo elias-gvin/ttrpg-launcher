@@ -25,7 +25,7 @@ import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, t
 import { setLiveDevices, type LiveDevices } from './liveDevices';
 import { Tile } from './Tile';
 
-export type LeftReason = 'left' | 'denied' | 'removed' | 'ended';
+export type LeftReason = 'left' | 'declined' | 'denied' | 'removed' | 'ended';
 
 interface Props {
   link: JoinLink;
@@ -256,7 +256,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
   useEffect(() => {
-    if (phase === 'denied' || phase === 'removed' || phase === 'ended') {
+    if (phase === 'declined' || phase === 'denied' || phase === 'removed' || phase === 'ended') {
       stream.getTracks().forEach((t) => t.stop());
       onLeft(phase);
     }
@@ -744,6 +744,18 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
       {!chatOpen && <ChatDeliveryNotice session={session} />}
+      {session.isGm && !!session.joinRequests.length && (
+        <div className="join-requests" aria-live="polite">
+          {session.joinRequests.map(request => (
+            <div className="table-state" key={request.id}>
+              <strong>{request.name}</strong>
+              <span>{request.role === 'watch' ? 'Spectator' : 'Guest player'} wants to join</span>
+              <button className="primary" onClick={() => session.decideJoin(request, true)}>Admit</button>
+              <button onClick={() => session.decideJoin(request, false)}>Decline</button>
+            </div>
+          ))}
+        </div>
+      )}
       {(checking || idle) && (
         <div className="table-state" role="status">
           <strong>{checking ? 'Checking session…' : 'Session not started'}</strong>
@@ -819,9 +831,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       {/* Above the tiles, not over them: the person's own camera picture made it hard to read (GM, 2026-12-16). */}
       {connected && phase === 'waiting' && !checking && (
         <div className="not-started" data-waiting="1">
-          {link.guest || watch ? <>
+          {session.awaitingApproval ? <b>Waiting for GM approval…</b> : link.guest || watch ? <>
             <b>Waiting for the session</b>
-            <span>This page joins automatically when the GM starts the session.</span>
+            <span>You can join once the GM starts the session.</span>
           </> : <>
             <b>Waiting for the GM</b>
             <span>This invitation needs the GM at the table. Ask for a fresh personal link to join without the GM.</span>

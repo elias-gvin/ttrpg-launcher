@@ -633,7 +633,11 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   return (
     <section data-section="guests" data-anchor="guests">
       <div className="set-title">Guest and spectator links</div>
-      <p className="small dim">Anyone with one of these links can join during a session.</p>
+      <label className="inline">
+        <input type="checkbox" checked={!!game.approveGuests} disabled={p.readOnly}
+          onChange={e => void p.onSave({ ...game, approveGuests: e.target.checked ? true : undefined })} />
+        Require GM approval for guests and spectators
+      </label>
       <div className="list">
         {rows.map((row) => {
           const g = game.guestLinks.find((x) => x.id === row.id);

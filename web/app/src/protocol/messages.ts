@@ -55,7 +55,7 @@ export interface ByeMsg extends Base { t: 'bye' }
 export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
-export interface HelloMsg extends Base { t: 'hello'; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true }
+export interface HelloMsg extends Base { t: 'hello'; visit?: string; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true }
 export interface RosterEntry {
   id: string; name: string; role: 'player' | 'watch';
   /** A recording page (OBS): a spectator nobody sees or counts, sent the recording quality. */
@@ -98,7 +98,8 @@ export interface RosterMsg extends Base {
   music?: true;
 }
 /** GM to one page: not let in (stale link), or disconnected by the GM. */
-export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' }
+export interface ApprovalMsg extends Base { t: 'approval'; waiting: boolean }
+export interface DeniedMsg extends Base { t: 'denied'; reason: 'link' | 'removed' | 'declined' }
 /** GM to everyone: the session is over. */
 export interface EndMsg extends Base { t: 'end'; startedAt: number; at: number }
 /** A seat proves its own invite. Only public, GM-signed grants are forwarded. */
@@ -216,7 +217,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -309,7 +310,10 @@ export function parse(data: unknown): Parsed {
     case 'mget':
     case 'bget':
       return { ok: true, msg: d as unknown as Msg };
+    case 'approval':
+      return typeof d.waiting === 'boolean' ? { ok: true, msg: d as unknown as ApprovalMsg } : bad;
     case 'hello':
+      if (d.visit !== undefined && (typeof d.visit !== 'string' || d.visit.length !== 36)) return bad;
       if (d.resume !== undefined && !time(d.resume)) return bad;
       if (typeof d.key !== 'string' || typeof d.name !== 'string' || (d.guest !== undefined && typeof d.guest !== 'string')) {
         return { ok: false, reason: 'malformed' };
@@ -352,7 +356,7 @@ export function parse(data: unknown): Parsed {
       return { ok: true, msg: d as unknown as RosterMsg };
     }
     case 'denied':
-      if (d.reason !== 'link' && d.reason !== 'removed') return { ok: false, reason: 'malformed' };
+      if (d.reason !== 'link' && d.reason !== 'removed' && d.reason !== 'declined') return { ok: false, reason: 'malformed' };
       return { ok: true, msg: d as unknown as DeniedMsg };
     case 'say': {
       const text = typeof d.text === 'string' && d.text.length > 0 && d.text.length <= MAX_TEXT;

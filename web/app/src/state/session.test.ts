@@ -85,7 +85,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -186,6 +186,71 @@ it('deletes an attachment with its caption, including from the history replayed 
 });
 
 const texts = (s: Session) => s.chatView().map((i: ChatItem) => i.text ?? `roll:${i.roll?.total ?? 'hidden'}`);
+
+describe('optional GM approval for shared links', () => {
+  async function shared(guest: 'guest' | 'rec') {
+    const link = game.guestLinks.find(g => g.id === guest)!;
+    const page = new Session({ room: game.room, password: game.password, gmId: game.gmId, id: 'g_' + guest,
+      name: 'Guest', key: link.key, guest, watch: guest === 'rec' });
+    await (page.room as unknown as { join(): Promise<void> }).join();
+    tick(page);
+    return page;
+  }
+
+  it('keeps waiting guests out of the roster and chat, deduplicates, admits and declines independently', async () => {
+    const { gm, a, w } = await table({ approveGuests: true });
+    const guest = await shared('guest');
+    const rec = await shared('rec');
+    tick(gm, w, guest, w);
+    expect([a.phase, rec.phase, w.phase, guest.phase]).toEqual(['in', 'in', 'waiting', 'waiting']);
+    expect(w.awaitingApproval && guest.awaitingApproval).toBe(true);
+    expect(gm.joinRequests.map(p => p.role)).toEqual(['watch', 'player']);
+    expect(gm.roster.has('g_guest')).toBe(false);
+    gm.say({ kind: 'text', text: 'playing' });
+    await settle();
+    expect(guest.chat).toHaveLength(0);
+    const [watch, player] = gm.joinRequests;
+    gm.decideJoin(player, true);
+    gm.decideJoin(watch, false);
+    expect(guest.phase).toBe('in');
+    expect(guest.awaitingApproval).toBe(false);
+    expect(w.phase).toBe('declined');
+    tick(guest, gm, guest);
+    expect(gm.joinRequests).toEqual([]);
+  });
+
+  it('rechecks revoked invitations and can turn off approval while someone waits', async () => {
+    const { gm, w } = await table({ approveGuests: true });
+    const guest = await shared('guest');
+    const [stale] = gm.joinRequests;
+    game.guestLinks = game.guestLinks.filter(g => g.id !== 'watch');
+    gm.recheck();
+    gm.decideJoin(stale, true);
+    expect(w.phase).toBe('denied');
+    expect(gm.joinRequests).toHaveLength(1);
+    game.approveGuests = undefined;
+    gm.recheck();
+    expect(guest.phase).toBe('in');
+    expect(gm.joinRequests).toHaveLength(0);
+  });
+
+  it('keeps approval across a brief disconnect, clears requests at End and asks again next session', async () => {
+    const { gm, w } = await table({ approveGuests: true });
+    const guest = await shared('guest');
+    gm.decideJoin(gm.joinRequests[0], true);
+    await w.room.leave();
+    await (w.room as unknown as { join(): Promise<void> }).join();
+    tick(w, w, w, w, w);
+    expect(gm.roster.has('w1')).toBe(true);
+    expect(gm.joinRequests).toHaveLength(1);
+    await gm.end();
+    expect(gm.joinRequests).toEqual([]);
+    expect(guest.awaitingApproval).toBe(false);
+    gm.start();
+    tick(guest);
+    expect(guest.awaitingApproval).toBe(true);
+  });
+});
 
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
 

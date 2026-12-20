@@ -84,6 +84,7 @@ export interface Game {
    */
   saveLog?: false;
   logSpectators?: true;
+  approveGuests?: true;
   /**
    * "Show me private messages" (N9, left open in M3): the GM's chat also shows messages
    * between players, those sent while this is on. Every page is told. Absent: off.

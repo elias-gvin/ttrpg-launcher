@@ -974,6 +974,7 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
   color: var(--dim);
   font-size: 13px;
 }
+.join-requests { flex: none; max-height: 28dvh; overflow: auto; overflow-wrap: anywhere; }
 .table-state strong { color: var(--text); }
 .table-state button { padding: 6px 12px; }
 .gs-bar .end-ask { flex-wrap: wrap; padding-block: 6px; }
