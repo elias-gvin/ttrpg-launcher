@@ -82,6 +82,8 @@ try {
   await page.waitForSelector('[aria-label="Redo my last action"]:enabled');
   await page.click('[aria-label="Redo my last action"]');
   await page.waitForFunction(() => window.inkSession.layer.marks.length===1);
+  await touch.send('Emulation.setTouchEmulationEnabled', {enabled:false});
+  await touch.detach();
   await page.setViewport(viewport);
   console.log('Read-only board and live grid changes survive remount across viewer modes.');
   await page.evaluate(() => window.showChat(true));

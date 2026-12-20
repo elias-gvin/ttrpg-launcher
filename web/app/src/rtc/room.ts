@@ -646,6 +646,9 @@ export class Room {
 
   /** True means a channel accepted the packet, not that the other person received it. */
   trySend(msg: Msg, uuid: string | undefined): boolean {
+    // A conflicting publisher can still have viewer channels to the table.
+    // In particular, closing that tab must never announce the old device's departure.
+    if (this.seatStatus && !(this.seatStatus === 'moved' && msg.t === 'bye')) return false;
     try {
       return this.sdk?.sendData(msg, uuid) === true;
     } catch {

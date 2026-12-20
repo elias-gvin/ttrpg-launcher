@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { make, type HelloMsg, type PingMsg } from '../protocol/messages';
 import { recWant } from '../protocol/link';
+import { prepareAccess } from '../state/access';
+import { newGame, newPlayer } from '../state/game';
 import { Room, type RoomOptions } from './room';
 
 const mock = vi.hoisted(() => ({
   view: vi.fn(async (_id: string, _want: object) => {}),
   stopViewing: vi.fn(),
-  sendData: vi.fn(() => true),
+  sendData: vi.fn((_msg: unknown, _uuid?: string) => true),
   announce: vi.fn(),
   published: null as MediaStream | null,
   events: new EventTarget(),
@@ -175,9 +177,51 @@ it('reports a seat conflict on a personal link and lets the user retry without k
   await r.join(stream(), {mic:false,cam:false});
   event('alert', {message:'Stream ID is already in use.'});
   expect(r.seatStatus).toBe('occupied');
+  event('dataChannelOpen', {uuid});
+  window.dispatchEvent(new Event('pagehide'));
   expect(mock.view).not.toHaveBeenCalled();
   expect(mock.sendData).not.toHaveBeenCalled();
   await r.retrySeat();
   expect(r.seatStatus).toBeUndefined();
   await r.leave();
+});
+
+it('hands a seat between two rooms using a separate data-only viewer, then publishes on the new device', async () => {
+  const player = newPlayer('Ann');
+  const game = await prepareAccess({ ...newGame('Test'), players: [player] });
+  const seat = { proof: game.access!.rules[0], secret: game.access!.secrets[player.id] };
+  const options = { ...opts, id: player.id, seat, waitForSession: false };
+  const phone = new Room(options);
+  const pc = new Room(options);
+  const media = { mic: true, cam: false };
+  const old = mock.events;
+  await phone.join(stream(), media);
+  mock.events = new EventTarget();
+  const next = stream();
+  await pc.join(next, media);
+  event('alert', { message: 'Stream ID is already in use.' });
+  mock.published = null;
+  const viewer = mock.events = new EventTarget();
+  const relay = (target: EventTarget, uuid: string, data: unknown) =>
+    target.dispatchEvent(new CustomEvent('dataReceived', { detail: { uuid, data } }));
+  mock.sendData.mockImplementation((data, to) => {
+    if (to === 'phone') return relay(old, 'viewer', data);
+    if (to === 'viewer') return relay(viewer, 'phone', data);
+    return true;
+  });
+  try {
+    await pc.switchHere();
+    expect(mock.view).toHaveBeenCalledExactlyOnceWith(player.id, { audio: false, video: false });
+    expect(phone.seatStatus).toBeUndefined();
+    event('dataChannelOpen', { uuid: 'phone' });
+    await vi.waitFor(() => expect(phone.status).toBe('left'));
+    expect(phone.seatStatus).toBe('moved');
+    expect(mock.published).toBeNull();
+    await vi.waitFor(() => expect(mock.published).toBe(next), { timeout: 3000 });
+    expect(pc.seatStatus).toBeUndefined();
+  } finally {
+    mock.sendData.mockImplementation(() => true);
+    await pc.leave();
+    await phone.leave();
+  }
 });
