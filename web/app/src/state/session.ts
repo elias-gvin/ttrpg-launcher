@@ -15,6 +15,7 @@ import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from '
 import type { ChatAckMsg, DeleteMsg, SpectatorMsg, SyncMsg, CaptureMsg } from '../protocol/messages';
 import { Capture } from './capture';
 import type { SeatRule } from './access';
+import { BoardSaves } from './boardSaves';
 import { make, type AccessMsg, type ApprovalMsg, type PresenceMsg, type TableChatMsg, type BoardAckMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
@@ -65,7 +66,7 @@ export interface GmSide {
   /** The saved board, or null when there is none. */
   loadBoard?(): Promise<string | null>;
   /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
-  setAsideBoard?(text: string): Promise<string>;
+  setAsideBoard?(text: string, reason?: 'before-restore'): Promise<string>;
   /** GM workspace including read-only sources for legacy imports. */
   files?: FileDisk;
 }
@@ -172,7 +173,10 @@ export class Session {
   private readonly removedIds = new Set<string>();
   private ticks = 0;
 
+  readonly boardSaves: BoardSaves;
+
   constructor(private readonly opts: SessionOptions) {
+    this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.want, receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
       seat: !opts.gm && opts.proof && opts.seatSecret && opts.proof.id === opts.id
         ? {proof:opts.proof, secret:opts.seatSecret} : undefined });
@@ -706,8 +710,8 @@ export class Session {
   }
 
   /** GM: copy a saved board that could not be read aside; resolves with the copy's file name. */
-  setAsideBoardFile(text: string): Promise<string> {
-    return this.opts.gm?.setAsideBoard?.(text) ?? Promise.reject(new Error('no folder to keep it in'));
+  setAsideBoardFile(text: string, reason?: 'before-restore'): Promise<string> {
+    return this.opts.gm?.setAsideBoard?.(text, reason) ?? Promise.reject(new Error('no folder to keep it in'));
   }
 
   /** GM: keep the board with the game (whatever the log switch says: the board is game content, not the session log). */

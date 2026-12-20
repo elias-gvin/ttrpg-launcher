@@ -21,8 +21,6 @@ import { MAX_IMAGE_BYTES, PART_CHARS } from './chat';
 export const SEND_MS = 150;
 /** The GM's view is sent this long after it stops moving (ms). */
 export const VIEW_MS = 200;
-/** The board is saved to the game's folder this long after the last change (ms). */
-export const SAVE_MS = 1000;
 /** The most pieces one payload may have: about 10 MB of text, a very large board. */
 export const MAX_BOARD_PARTS = 640;
 /** A picture on the board is sent only up to the size of a chat picture. */

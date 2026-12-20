@@ -382,6 +382,22 @@ try {
   }));
   await page.keyboard.press('Escape');
   console.log('The GM can record the board directly. Idle tables cannot request recording.');
+
+  await page.waitForSelector('[data-board=gm] .board-note[role=status]', { hidden: true });
+  await shortcut("'");
+  await wait('[data-board=gm][data-grid=false]');
+  let warned = false;
+  page.once('dialog', async d => { warned = d.type() === 'beforeunload'; await d.accept(); });
+  await page.reload();
+  await wait(active);
+  assert.ok(warned, 'reload should warn about the pending board write');
+  await act('restore-draft');
+  await wait('[data-board=gm][data-grid=false]');
+  await page.waitForSelector('[data-board=gm] .board-note[role=status]', { hidden: true });
+  await page.reload();
+  await wait('[data-board=gm][data-grid=false]');
+  assert.equal(await page.$('[data-act=restore-draft]'), null);
+  console.log('An immediate reload warns and restores the unsaved board once.');
   await act('end');
   await act('end-yes');
   await wait(idle);

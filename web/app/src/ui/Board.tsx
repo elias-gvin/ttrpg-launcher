@@ -12,7 +12,8 @@ import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMen
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
-import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, SAVE_MS, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { download } from './download';
 import { Marks } from './Marks';
 import { features } from '../config';
 import { BoardFiles, type BoardAction } from './BoardFiles';
@@ -75,49 +76,43 @@ function GmBoard({ session }: { session: Session }) {
   /** The saved board has been put in place; changes before that are Excalidraw starting up. */
   const ready = useRef(false);
   const seen = useRef('');
+  const reported = useRef(false);
   const [dialog, choose] = useState<BoardAction>();
-  const saved = useRef('');
+  const saves = session.boardSaves;
+  const [recovery, offer] = useState<{ text: string; decide: (restore: boolean) => void }>();
+  const [, refresh] = useState(0);
   /**
    * The saved board could not be read: this board is never saved, or the empty board would
    * be written over the GM's drawing a second later.
    */
   const noSave = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** What the others do not get: pictures too large, pictures of a kind they do not take, web embeds. */
   const [held, setHeld] = useState({ big: 0, kind: 0, embeds: 0 });
   const [tooLarge, setTooLarge] = useState(session.boardHost.tooLarge);
-  const saving = useRef<{ version: string } | null>(null);
-  const [saveError, setSaveError] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
 
-  /** The scene as Excalidraw last reported it: what is saved, also once Excalidraw is gone. */
-  const last = useRef<{ els: readonly OrderedExcalidrawElement[]; app: AppState; files: BinaryFiles } | null>(null);
-
-  const save = () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    const l = last.current;
-    if (!l || !ready.current || noSave.current) return;
-    const version = saveKey(l.els, l.files, l.app);
-    if (version === (saving.current?.version ?? saved.current)) return;
-    const write = { version };
-    saving.current = write;
-    const text = serializeAsJSON(l.els, l.app, l.files, 'local');
-    // Store serializes writes. Only the newest completion can clear the pending state.
-    session.saveBoardFile(text).then(() => {
-      saved.current = version;
-      if (saving.current === write) {
-        saving.current = null;
-        setSaveError(undefined);
-      }
-    }, (e: Error) => {
-      if (saving.current === write) {
-        saving.current = null;
-        setSaveError(`The board could not be saved: ${e?.message || e}`);
-      }
-    });
-  };
+  useEffect(() => {
+    saves.onChange = () => refresh(n => n + 1);
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saves.dirty) return;
+      saves.checkpoint();
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const hidden = () => { if (document.hidden) void saves.flush(); };
+    window.addEventListener('beforeunload', warn);
+    window.addEventListener('pagehide', saves.checkpoint);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      saves.onChange = () => {};
+      saves.checkpoint();
+      void saves.flush();
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('pagehide', saves.checkpoint);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [saves]);
 
   // Load the board saved with the game, then let changes through.
   const start = async (a: ExcalidrawImperativeAPI) => {
@@ -125,7 +120,20 @@ function GmBoard({ session }: { session: Session }) {
     // Else Excalidraw's own start could wipe the loaded board, and the empty one be saved over it.
     await gate.ready;
     try {
+      await saves.settled();
       text = await session.loadBoardFile();
+      const draft = await saves.recover(text);
+      if (!box.current) return;
+      let restore = false;
+      if (draft) {
+        restore = await new Promise<boolean>(decide => offer({ text: draft, decide }));
+        if (!box.current) return;
+        offer(undefined);
+        if (restore) {
+          if (text) await session.setAsideBoardFile(text, 'before-restore');
+          text = draft;
+        } else await saves.discard();
+      }
       if (!box.current) return;
       if (text !== null) {
         const data = await loadFromBlob(new Blob([text], { type: 'application/json' }), null, null);
@@ -134,10 +142,10 @@ function GmBoard({ session }: { session: Session }) {
         a.updateScene({ elements: data.elements, appState: sharedState(data.appState.viewBackgroundColor, boardGrid(data.appState)), captureUpdate: CaptureUpdateAction.NEVER });
         a.history.clear();
         a.scrollToContent();
-        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState as AppState);
+        if (!restore) seen.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), data.appState as AppState);
       } else {
         // No board yet: an untouched empty one is not written.
-        saved.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState());
+        seen.current = saveKey(a.getSceneElementsIncludingDeleted(), a.getFiles(), a.getAppState());
       }
     } catch (e) {
       // Never saved over: first a copy of the file that could not be read, then the GM is told.
@@ -188,14 +196,15 @@ function GmBoard({ session }: { session: Session }) {
 
   const report = (els: readonly OrderedExcalidrawElement[], app: AppState, files: BinaryFiles) => {
     if (!ready.current) return;
-    last.current = { els, app, files };
     viewport.current(app);
     mark(box.current, els, app);
     const v = viewOf(scrollOf(app), app.width, app.height);
     if (v) session.boardHost.setView(v);
     const key = saveKey(els, files, app);
-    if (key === seen.current) return;
+    if (key === seen.current && reported.current) return;
+    const changed = key !== seen.current;
     seen.current = key;
+    reported.current = true;
     session.boardHost.setScene(els as unknown as BoardEl[], files as unknown as Record<string, BoardFile>, app.viewBackgroundColor, boardGrid(app));
     const used = fileIdsOf(els as unknown as BoardEl[]);
     let big = 0;
@@ -210,13 +219,8 @@ function GmBoard({ session }: { session: Session }) {
     // (Excalidraw has no option to take the tool away, only the picture tool.)
     const embeds = els.filter((e) => !e.isDeleted && !validEl(e)).length;
     setHeld((h) => (h.big === big && h.kind === kind && h.embeds === embeds ? h : { big, kind, embeds }));
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(save, SAVE_MS);
+    if (changed && !noSave.current) saves.change(() => serializeAsJSON(els, app, files, 'local'));
   };
-
-  // Closing the board (or the table) saves what is waiting to be saved.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (saveTimer.current) save(); }, []);
 
   useEffect(() => {
     const host = session.boardHost;
@@ -270,9 +274,17 @@ function GmBoard({ session }: { session: Session }) {
         if (!a || !ready.current) throw new Error('Wait for the board to load.');
         return new Blob([serializeAsJSON(a.getSceneElements(), a.getAppState(), a.getFiles(), 'local')], {type:'application/json'});
       }} />}
-      {(notes.length > 0 || saveError) && (
+      {recovery && <dialog className="board-files" ref={d => { if (d && !d.open) d.showModal(); }} onCancel={e => e.preventDefault()}>
+        <h3>Unsaved board found</h3>
+        <p>Restoring this browser’s draft keeps a separate copy of the current board in the game folder.</p>
+        <button onClick={() => download(new Blob([recovery.text]), 'draft.excalidraw')}>Download draft</button>
+        <button onClick={() => recovery.decide(false)}>Discard draft</button>
+        <button className="primary" data-act="restore-draft" onClick={() => recovery.decide(true)}>Restore draft</button>
+      </dialog>}
+      {saves.dirty && !saves.error && !notes.length && <div className="board-note" role="status">Saving…</div>}
+      {(notes.length > 0 || saves.error) && (
         <div className="board-note bad" data-board-note>
-          {saveError && <div role="alert">{saveError} <button className="quiet" onClick={save}>Retry save</button></div>}
+          {saves.error && <div role="alert">{saves.error} <button className="quiet" onClick={saves.flush}>Retry save</button></div>}
           {notes.map((n) => <div key={n}>{n}</div>)}
         </div>
       )}

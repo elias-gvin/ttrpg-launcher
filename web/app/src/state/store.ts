@@ -397,9 +397,9 @@ export class Store {
    * as board.unreadable-<time>.excalidraw next to it, so nothing the GM drew is lost.
    * Returns the name of the copy.
    */
-  async setAsideBoard(gameId: string, text: string): Promise<string> {
+  async setAsideBoard(gameId: string, text: string, reason = 'unreadable'): Promise<string> {
     if (this.readOnly) throw new Error('the folder is read-only');
-    const name = `board.unreadable-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.excalidraw`;
+    const name = `board.${reason}-${new Date().toISOString().slice(0, 23).replace(/:/g, '-')}.excalidraw`;
     await this.inTurn(async () => {
       const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
       const w = await (await dir.getFileHandle(name, { create: true })).createWritable();

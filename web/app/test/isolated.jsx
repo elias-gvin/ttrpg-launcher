@@ -1,3 +1,4 @@
+import { BoardSaves } from '../src/state/boardSaves';
 // Loaded only by isolated.mjs. Use real UI components without joining an external room.
 import { createRoot } from 'react-dom/client';
 import Board from '../src/ui/Board';
@@ -37,6 +38,7 @@ window.viewer = (role) => {
 };
 
 const board = {
+  boardSaves: new BoardSaves('isolated', text => board.saveBoardFile(text)),
   layer:emptyLayer(),
   isGm: true,
   log() {},

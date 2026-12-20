@@ -190,9 +190,9 @@ export function GmApp() {
       await store.saveBoard(live.gameId, text);
     },
     loadBoard: async () => (live && store ? store.loadBoard(live.gameId) : null),
-    setAsideBoard: async (text) => {
+    setAsideBoard: async (text, reason) => {
       if (!live || !store) throw new Error('no folder');
-      return store.setAsideBoard(live.gameId, text);
+      return store.setAsideBoard(live.gameId, text, reason);
     },
     // Everyone's files and notes (N11), in games/<id>/files/<person>/.
     ...(live && store ? { files: store.filesOf(live.gameId) } : {}),
