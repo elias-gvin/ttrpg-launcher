@@ -58,7 +58,7 @@ describe('chat delivery', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('supports earlier v9 pages without waiting for receipts and never retries idle chat', () => {
+  it('supports peers without receipts and never retries idle chat', () => {
     const { out, send } = setup();
     send.mockReturnValueOnce(false);
     out.history('ann', 'connection', [packet('missed')].values());

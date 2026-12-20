@@ -8,7 +8,7 @@ The [minimum for a real game](decisions.md#minimum-for-the-gms-games) includes a
 
 The GM describes a locked room. One player reads the map, another sends a secret, a third checks a character sheet. The GM changes the music, asks for a blind roll and watches everyone’s faces. How many times does someone have to stop playing to operate the software?
 
-**Codex’s proposed measure of success** is the number and duration of those interruptions compared with the GM’s existing setup. The launcher helps before play. The web table should earn its place during play.
+**Codex’s proposed measure of success** is the number and duration of those interruptions compared with the GM’s existing setup. The former launcher helped before play. The web table should earn its place during play.
 
 ## What the GM wants
 
@@ -51,7 +51,7 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | What is the simplest useful boundary? | Separate a recurring game from one sitting. Prefer an independent handout over a shared editor until ongoing updates justify it. |
 | What evidence shows it worked? | Check the saved file, the recipient’s page and the recording. Write down the reason and the evidence separately. |
 
-These applications synthesize the [original principles](../docs/PRD.md#L84) and later GM decisions. A previous workaround can identify a problem without specifying the preferred solution. In particular, Draw.io tabs and covering rectangles do not define the board design.
+These applications synthesize the [original principles](archive/original/PRD.md#L84) and later GM decisions. A previous workaround can identify a problem without specifying the preferred solution. In particular, Draw.io tabs and covering rectangles do not define the board design.
 
 ## Principles Codex proposes adding
 
@@ -75,4 +75,4 @@ The physical-table analogy helps decide where to draw the line. When the GM step
 
 ### Earlier sources
 
-[Original wishes](../docs/PRD.md#L30) · [Complexity, settings and principles](../docs/OPEN-QUESTIONS.md#L92) · [File ownership and saving](../docs/DEV-PLAN.md#L832) · [The GM’s decentralization question](../docs/DEV-PLAN.md#L1218)
+[Original wishes](archive/original/PRD.md#L30) · [Complexity, settings and principles](archive/original/OPEN-QUESTIONS.md#L92) · [File ownership and saving](archive/original/DEV-PLAN.md#L832) · [The GM’s decentralization question](archive/original/DEV-PLAN.md#L1218)

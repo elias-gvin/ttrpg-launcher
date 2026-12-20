@@ -1,35 +1,31 @@
-# TTRPG tools
+# TTRPG.Ninja
 
-Tools for running online tabletop RPG sessions. Two projects live side by side:
+A browser table for online tabletop roleplaying games. Run a call, draw a map, roll dice, share handouts and play music in the same window.
 
-| Folder | What it is | Status |
-|---|---|---|
-| [launcher/](launcher/) | **RPG Session Launcher.** A command-line tool that starts a game's applications and pages (OBS, Chromium, Discord, VDO.Ninja links) and hands out player invitations. | MVP built, not yet used in a real session |
-| [web/](web/) | **TTRPG.Ninja** uses the VDO.Ninja SDK for a browser table with a shared board, dice, music and OBS outputs. | Working implementation |
+**[VDO.Ninja](https://vdo.ninja/) is the main inspiration for TTRPG.Ninja.** Its approach to joining by link and bringing individual feeds into OBS shaped the table. The app uses the [VDO.Ninja SDK](https://github.com/steveseguin/ninjasdk) for connections between browsers.
 
-The two can be used together (the launcher opens the web tool's GM console)
-or apart.
+## Play
 
-Use [TTRPG.Ninja](https://ttrpg-ninja.pages.dev/) for games and the
-[test table](https://test.ttrpg-ninja.pages.dev/) for rehearsals with disposable
-data. See [hosting and releases](web/codex-docs/hosting.md) for how to publish a change.
+- **GM** — [open the table](https://ttrpg-ninja.pages.dev/) in a desktop Chromium browser, choose storage, create a game and send each player their personal invitation. Use **Join table** to meet before play or **Start session** to begin.
+- **Player** — open your invitation, check your microphone and camera, and join. You can use a phone. Keep the link private because it grants access to your seat.
+- **Recording** — add a full table or separate feeds to OBS as Browser Sources. Check the mix before the session. A separate audio source can duplicate sound already present in another feed.
 
-## Docs
+The GM keeps game data locally. Players have their own files. With peer sync enabled, participating browsers can retain copies of eligible files. Review **Files & Storage** before adding private material. The call uses external signalling and may use relays.
 
-Start with the [shared reading guide for the GM, Claude and Codex](web/codex-docs/README.md) for current decisions and the wish register.
+## Develop
 
-- [launcher/docs/PRD.md](launcher/docs/PRD.md): launcher requirements; its §17 records the decisions made.
-- [launcher/README.md](launcher/README.md): installing, using and extending the launcher.
-- [web/docs/PRD.md](web/docs/PRD.md): web tool requirements and delivery order.
+From the repository root, with Node.js and npm installed, run
 
-## Layout
-
-```text
-flake.nix, flake.lock   Nix flake (currently builds the launcher)
-launcher/               the launcher: Python package, tests, examples, Nix files, docs
-web/                    the web tool: app, original docs and separate Codex notes
-presets/                your private game and machine presets (git-ignored, its own repository)
+```sh
+cd web/app
+npm ci
+npm run dev
 ```
 
-The launcher's commands are unchanged; see its README. For development run
-`nix develop` at the repository root, then work inside `launcher/`.
+Open [the local table](http://127.0.0.1:5173/). See the [app guide](web/app/README.md) for storage, feature flags, tests and build commands.
+
+## Project notes
+
+- [Documentation guide](web/codex-docs/README.md) · [Glossary](web/codex-docs/glossary.md) · [Wishes](web/codex-docs/wishes.md) · [Decisions](web/codex-docs/decisions.md)
+- [Rehearsal site](https://test.ttrpg-ninja.pages.dev/) for disposable games · [Branches and releases](web/codex-docs/hosting.md)
+- [Original requirements and design history](web/codex-docs/archive/README.md)

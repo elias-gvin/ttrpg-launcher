@@ -66,7 +66,7 @@ export interface RosterEntry {
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base {
   logSpectators?: true;
-  /** Optional v9 extension. Only request receipts from pages that advertise them. */
+  /** Only request receipts from pages that advertise them. */
   chatReceipts?: true;
   t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
   /** The GM is sharing a screen: fetch the GM's screen stream and show it. */

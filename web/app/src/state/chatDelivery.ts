@@ -99,7 +99,7 @@ export class ChatDelivery {
     while (ch.history && ch.pending.size < 4 && ready()) {
       const { rest, next } = ch.history;
       if (this.capable.get(ch.id) === ch.uuid) this.submit(ch, next);
-      else if (!this.io.send(next, ch.uuid)) break; // Earlier v9 peers have no receipts.
+      else if (!this.io.send(next, ch.uuid)) break; // This peer did not advertise receipts.
       const batch = rest.next();
       ch.history = batch.done ? undefined : { rest, next: batch.value, since: now };
     }

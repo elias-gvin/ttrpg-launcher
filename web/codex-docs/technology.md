@@ -2,7 +2,7 @@
 
 [Guide](README.md) · [Product terms](glossary.md) · [Review evidence](review-0aabb43.md)
 
-Starting point at `0aabb43`, with [implementation notes through `e015665`](delivery.md). See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The [VDO.Ninja comparison](media.ru.md) covers the current media paths and proposed changes.
+See the [stabilization notes](stabilization.ru.md) for changes since the [review of 25f4201](review-25f4201.ru.md) and the [first delivery](delivery.md) for the earlier design. See the [manifest](../app/package.json) for declared ranges and [lockfile](../app/package-lock.json) for resolved versions. The [VDO.Ninja comparison](media.ru.md) covers the current media paths and proposed changes.
 
 ## What runs today
 
@@ -11,26 +11,27 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 | Delivery | [Vite 7 and React plugin](../app/vite.config.ts), static build, npm | One build for the GM, players and output pages. Serve over HTTPS or local development origin. No group-operated backend. Hosting and signalling are still dependencies. |
 | Browser UI | React 19, TypeScript 5.9, [CSS](../app/src/styles.css), [entry](../app/src/main.tsx) | Reuse components including the board editor. Device and responsive behavior need browser checks. |
 | Peer communication | [VDO.Ninja SDK 1.6.2](../app/src/rtc/room.ts), WebRTC streams and data channels | Custom table UI, external signalling and possible relays. Additional viewers cost upload. P2P media alone does not provide independent admission. |
-| Links and messages | [URL fragment and stream selection](../app/src/protocol/link.ts), [protocol v9](../app/src/protocol/messages.ts) | Invitation links carry access. Distinguish the credential, role and requested media. Mixed-version behavior requires explicit tests. |
-| Game and participation | [Game](../app/src/state/game.ts), [Session](../app/src/state/session.ts), [GM tab guard](../app/src/ui/gmLive.ts) | Session holds the room across play periods. [TableClock](../app/src/state/tableClock.ts) tracks Start, End, last GM contact and empty-table time. A browser heartbeat alone cannot prove continuity across devices. |
+| Links and messages | [URL fragment and stream selection](../app/src/protocol/link.ts), [protocol v10](../app/src/protocol/messages.ts) | Invitation links carry access. Distinguish the credential, role and requested media. Mixed-version behavior requires explicit tests. |
+| Game and participation | [Game](../app/src/state/game.ts), [Session](../app/src/state/session.ts), [Membership](../app/src/state/membership.ts), [GM tab guard](../app/src/ui/gmLive.ts) | Session holds the room across play periods. [TableClock](../app/src/state/tableClock.ts) tracks Start, End, last GM contact and empty-table time. A browser heartbeat alone cannot prove continuity across devices. |
 | Independent admission | [Web Crypto keys and public seat rules](../app/src/state/access.ts), [peer verification](../app/src/state/seatPeers.ts) | The GM signs per-seat revisions using ECDSA P-256. A fresh challenge binds the seat to the exchange. Only verified public rules are cached. Offline revocation takes effect on receipt. |
-| Storage | [File System Access](../app/src/state/store.ts), [preferences](../app/src/state/prefs.ts), [disk layout](../app/README.md#L20) | Plain JSON, Markdown, Excalidraw and JSON Lines logs. Folder access currently constrains GM browser support. Players choose [a dedicated folder or OPFS](../app/src/state/personalFiles.ts). [Pending copies and receipts](../app/src/state/copyQueue.ts) use IndexedDB. |
+| Storage | [File System Access](../app/src/state/store.ts), [preferences](../app/src/state/prefs.ts), [disk layout](../app/README.md#storage) | Plain JSON, Markdown, Excalidraw and JSON Lines logs. Folder access currently constrains GM browser support. Players choose [a dedicated folder or OPFS](../app/src/state/personalFiles.ts). [Pending copies and receipts](../app/src/state/copyQueue.ts) use IndexedDB. |
 | Notes | [File operations](../app/src/state/files.ts), [unsaved drafts](../app/src/state/unsaved.ts), [Markdown](../app/src/ui/markdown.ts), [undo](../app/src/state/history.ts) | Portable notes with a bounded editor history. Undo covers an open editor. [Local snapshots](../app/src/state/noteVersions.ts) survive reload. |
-| Chat and dice | [Audience projection](../app/src/state/chat.ts), [dice-roller 5.5](../app/src/state/dice.ts) | Reuse established notation. The GM normally routes chat. Regulars exchange messages and locally rolled public dice during an outage. A session ID scopes replay. Display starts at 300 items. |
-| Visuals | [Excalidraw 0.18](../app/src/ui/Board.tsx), [scene transport](../app/src/state/board.ts), [layout](../app/src/ui/layout.ts) | Existing pan, zoom, drawing and undo avoid maintaining an editor. Earlier alternatives and reasons are in [PRD §7.3](../docs/PRD.md#L508). |
+| Chat and dice | [Audience projection](../app/src/state/chat.ts), [routing](../app/src/state/chatRouting.ts), [dice-roller 5.5](../app/src/state/dice.ts) | Reuse established notation. The GM normally routes chat. Regulars exchange messages and locally rolled public dice during an outage. A session ID scopes replay. Display starts at 300 items. |
+| Visuals | [Excalidraw 0.18](../app/src/ui/Board.tsx), [draft recovery](../app/src/state/boardSaves.ts), [scene transport](../app/src/state/board.ts), [layout](../app/src/ui/layout.ts) | Existing pan, zoom, drawing and undo avoid maintaining an editor. Earlier alternatives and reasons are in [PRD §7.3](archive/original/PRD.md#L508). |
 | Audio | [Capture](../app/src/rtc/media.ts), [music](../app/src/rtc/music.ts), [voice detection](../app/src/rtc/voices.ts) | Separate mic, music and display sources. Tab capture depends on browser support and permission. Optional routed input supports existing players. |
 | Output | [Recorder](../app/src/ui/Recorder.tsx), OBS Browser Source | All, faces, screen including board, person, sound or music. Check actual audio routing before mixing. Current recording quality policy applies to all links in a game. |
 | Quality and testing | [Quality logic](../app/src/rtc/quality.ts), Vitest 3, Puppeteer Core 26 and Chromium | Unit tests isolate behavior. Browser scripts exercise pages. [Test instructions](../app/README.md#checks) and [manual playback](playtest.ru.md) cover different evidence. |
-| Desktop | [Python 3.11+ and setuptools](../../launcher/pyproject.toml), TOML, [Nix](../../flake.nix), native apps | Optional Linux launcher, no Python runtime dependencies declared. Keep private presets outside tracked examples. |
 
-## Decisions for the next implementation
+## Earlier implementation plan
+
+These questions reflect the earlier design discussion. [Delivery notes](delivery.md), [follow-up tasks](round-two.md) and the [playtest](feedback-2026-12-20.ru.md) record later outcomes.
 
 | Area | Agreed outcome | Engineering choice still open |
 | --- | --- | --- |
 | Lifecycle | Separate presence, admission, Start and End. Respect the two-minute grace period. | How peers reconcile partitions, elapsed time when all pages closed and conflicting GM state after restore. |
 | Access | GM-issued rules survive absence. Accept first-time invitations and respect known replacements. | Recovery after restoring an older workspace and second-device takeover protocol. |
 | Files | Local by default, ordinary folder or browser storage, transferable copies, optional separate [replicas](../app/src/state/replicas.ts). | External edit races, receipt durability across device changes, retention and conflict handling. |
-| History | Reconcile eligible events with the archive off. [Chat delivery](../app/src/state/chatDelivery.ts) uses optional v9 receipts. Permanent seats can export [local archives](../app/src/state/archive.ts). | Cross-device ordering and recovery when the last transient copy disappears. |
+| History | Reconcile eligible events with the archive off. [Chat delivery](../app/src/state/chatDelivery.ts) uses optional receipts introduced in v9. Permanent seats can export [local archives](../app/src/state/archive.ts). | Cross-device ordering and recovery when the last transient copy disappears. |
 | Phone participation | [Player layout](../app/src/ui/Table.tsx) and [stage](../app/src/ui/layout.ts) respond to the viewport. Keep [transfer settings](decentralization.md#phone-controls) independent of rotation. | Test real touch input, video subscriptions, received bytes, low space and interrupted transfers on iOS and Android. |
 | Recording | OBS links, event timestamps and optional [local MediaRecorder capture](../app/src/state/capture.ts) with direct collection. [Automatic editing is out of scope](decisions.md#recording-scope). | Long sessions, quality per link, clock drift and transfer on slow networks. |
 | Compatibility | Version app, wire protocol and storage independently. Guard newer formats and explain incompatible peers. | Supported version ranges and migration tests. |
@@ -59,9 +60,13 @@ The checked-in configuration enables peer sync, board annotations, adaptive bitr
 3. **Mixed versions and rollback** need explicit checks. Exercise both flag states, one peer without support, reconnect and re-enable with existing data. Verify graceful fallback and no unexpected traffic. For active writers, define a safe finish or recovery path before supporting runtime changes. Disabling a flag must never delete files or recordings.
 4. **Retirement** follows evidence of stability. Remove obsolete rollout flags and keep meaningful user choices. Avoid a toggle for every routine change or a general plugin system.
 
+## Desktop history
+
+The GM retired the standalone launcher on 20 December to focus on browser play. The [archived specification](archive/launcher/PRD.md) preserves the Linux automation goals. The earlier implementation used Python 3.11+, setuptools, TOML and Nix with no Python runtime dependencies. Keep private presets outside tracked examples.
+
 ## Alternatives and engineering preferences
 
-- **Keep optional.** Linux PipeWire routes an external player into a device input. MPRIS could expose metadata and controls. EasyEffects could provide voice effects. The Python launcher is one possible integration point. None may become a prerequisite for the browser experience.
+- **Keep optional.** Linux PipeWire routes an external player into a device input. MPRIS could expose metadata and controls. EasyEffects could provide voice effects. The earlier proposal considered the Python launcher for this integration. None may become a prerequisite for the browser experience.
 - **Defer.** Bun is a GM question about dependencies, not an approved migration. Review the dependency tree, lockfile changes and install scripts before changing tooling. The app already uses TypeScript. Community plugins, PWA, bundled Git, a shared editor and an LLM stack are outside this implementation.
 - **Codex recommendation.** Keep Room as the transport boundary. Gradually separate table membership, session transitions, personal storage and delivery from Session. Reuse audience filtering for catch-up and live traffic. Test each extracted behavior against the same cases before replacing its old path.
 - **Compatibility caution.** Code still uses “player” for both guests and permanent participants in some places. Check the guest marker and recorder flag before granting storage, voting on timeouts or sending history. See [admission](../app/src/state/game.ts#L204).

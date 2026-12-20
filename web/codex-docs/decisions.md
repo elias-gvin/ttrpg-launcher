@@ -34,7 +34,7 @@ The ability to watch a recording later is critical. Preserve separate OBS output
 
 For music, sharing audio from a browser tab is a candidate for the standard setup. Verify it on supported browsers. A routed input and desktop player controls can still be convenient for the GM. For recording, keep OBS support for the GM’s games. Whether every group needs a built-in way to record without OBS remains open.
 
-**Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](../app/README.md#who-is-let-in) already implement the link workflow. See [recording scope](#recording-scope) for the first browser implementation.
+**Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](archive/app-manual.md#who-is-let-in) already implement the link workflow. See [recording scope](#recording-scope) for the first browser implementation.
 
 ## Mobile player view
 
@@ -78,11 +78,11 @@ The layout follows available space. Rotating a phone or resizing a desktop windo
 | Public and blind rolls have explicit audiences independent of the chat recipient. | A roll should have predictable visibility. The location where it is calculated is a separate choice. |
 | Defer community plugins. Earlier notes favored game-level switches. | Avoid installation, distribution and compatibility work until concrete use cases justify it. See the scope clarification above. |
 
-Sources include [v1 choices](../docs/V1-SCOPE.md), [settings and themes](../docs/OPEN-QUESTIONS.md#L110), [visuals, music, sessions, files and modules](../docs/OPEN-QUESTIONS.md#L160) and [later file rules](../docs/DEV-PLAN.md#L832). These choices were recorded at different times. Their implementation status varies.
+Sources include [v1 choices](archive/original/V1-SCOPE.md), [settings and themes](archive/original/OPEN-QUESTIONS.md#L110), [visuals, music, sessions, files and modules](archive/original/OPEN-QUESTIONS.md#L160) and [later file rules](archive/original/DEV-PLAN.md#L832). These choices were recorded at different times. Their implementation status varies.
 
 ## What prompted this discussion
 
-The GM saw a message that the call continued after the GM left, but the useful actions had stopped working. The GM suggested keeping player files exclusively local and having everyone write a log. The goal was to remove dependence on a single machine. See [the original question](../docs/DEV-PLAN.md#L1218).
+The GM saw a message that the call continued after the GM left, but the useful actions had stopped working. The GM suggested keeping player files exclusively local and having everyone write a log. The goal was to remove dependence on a single machine. See [the original question](archive/original/DEV-PLAN.md#L1218).
 
 ## Decisions from the follow-up discussion · 19 December 2026
 
