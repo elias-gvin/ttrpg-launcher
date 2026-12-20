@@ -244,7 +244,7 @@ export class Session {
     }
     if (this.filesHost || this.personal) {
       const mobile = !!this.personal && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-      if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), mobile, {
+      if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), opts.gm ? 'gm' : 'player', mobile, {
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
         congested: () => this.room.budget?.reduced ?? false,
@@ -535,9 +535,8 @@ export class Session {
 
   /**
    * The music this page could play: on the GM's page what is sent, elsewhere the GM's
-   * music stream once it arrived. The GM's page plays it only when the source is the music
-   * device or the GM asked to hear it (Music.tsx): an input that already reaches the GM's
-   * speakers, played again, would loop back into itself.
+   * music stream once it arrived. The GM opts in to local playback per source to avoid
+   * duplicating a browser tab or feeding a monitored output back into itself.
    */
   get musicStream(): MediaStream | null {
     return this.opts.gm ? this.room.localMusic : this.musicOn ? this.room.music : null;

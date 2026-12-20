@@ -129,9 +129,9 @@ The first index preserves all 78 numbers in Claude’s [question log](../docs/OP
 | U13 | Keep | Show only a few recent files then expand. Offer easy folder access where supported. Respect the newer ownership boundary. | [File UX](../docs/DEV-PLAN.md#L621) |
 | U14 | Keep | Apply one model to all invitations and OBS sources, including per-link quality. Which fields travel with the link, how old URLs behave and whether live changes require a separate action are open. | [Explicit request](../docs/DEV-PLAN.md#L650) · [Proposal](media.ru.md) |
 | U15 | Keep | Verify real bitrate, resolution, microphone response and layouts. A stored setting is insufficient evidence. Include Best versus Same as the call. | [Measurements](../docs/DEV-PLAN.md#L679) |
-| U16 | Out | A master slider for all voices and duplicate quality settings per player were cut. Save data and M03 address actual local bandwidth needs separately. | [Cuts](../docs/V1-SCOPE.md#L22) |
+| U16 | Out | A master slider for all voices and duplicate quality settings per player were cut. Low bandwidth mode and M03 address actual local bandwidth needs separately. | [Cuts](../docs/V1-SCOPE.md#L22) |
 | U17 | Keep | Simplified phone view for players. Prioritize the table, chat and audio. Allow play without a permanent participant grid or camera video. Account for screen space, bandwidth and storage. Keep GM hosting on desktop. | [Mobile player view](decisions.md#mobile-player-view) |
-| U18 | Keep | One **Save data** switch on the phone to cut optional traffic. The GM clarified the intended setting was data usage. Keep file sync independently opt-in. The exact streams and defaults are proposals. | [Phone controls](decentralization.md#phone-controls) |
+| U18 | Keep | Offer **Low bandwidth mode** only in the mobile layout. Pause automatic transfers without changing the saved file sync preference. | [Phone controls](decentralization.md#phone-controls) |
 | U19 | Keep | Keep the application interface in English on all devices, including new warnings and mobile controls. Russian discussion and playtest notes can stay in Russian. | [Working across agents](README.md#working-across-agents) |
 
 ## Later decisions with Codex
@@ -171,8 +171,8 @@ These rows preserve the later conversation, including changes to older wishes. L
 | F04 | Replaced | GM browsing player documents or dropping a file directly into another folder → administrative metadata only and explicit Send a copy. Trust does not require opening others’ work casually. | [Files](decisions.md#files) |
 | F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. | [Delivery](decentralization.md#send-a-copy) |
 | F06 | Later | Automatically updated shared rules, lore and sheets would help. Independent copies first. No coediting or GM edits to someone else’s original. | [Files](decisions.md#files) |
-| F07 | Keep | Optional peer sync for seats and GM. Independently opt into syncing own files and storing others’ replicas. Default both off. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
-| F08 | Keep | Simple phone sync settings. Start off, default to the player's own files after opt-in, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
+| F07 | Keep | The GM stores copies for others by default. Permanent players sync their own files by default. Keep the two switches independent and respect saved choices. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
+| F08 | Keep | Simple phone sync settings. Sync the player's own files by default, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
 | F09 | Keep | Exclude credentials, settings, log archives, snapshots and unrelated metadata. Isolate other people’s replicas from normal browsing, export, search and LLM agents. Protection method open under the trust model. | [Boundaries](decentralization.md#storage-trust-and-agents) |
 | F10 | Open | Snapshot depth, replica quotas, encryption, expiration, mobile volunteering and handling divergent edits. Keep unavailable distinct from empty. | [Questions](decisions.md#remaining-questions) |
 

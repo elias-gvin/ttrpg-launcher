@@ -1,6 +1,4 @@
-// Game settings: one long sheet per game, with a list on the left whose entries jump to a
-// place on the sheet and unfold what they name (design version 12, accepted by the GM on
-// 2026-12-18; reasons in DEV-PLAN.md, "Building version 12 of Game settings").
+// One long sheet per game. The sidebar links to the main sections only.
 //
 // Order from the top: the workspace (the folder all games live in), the game (a drop-down
 // of the games in that folder), then the game's settings as cards. The GM's own name,
@@ -55,22 +53,17 @@ interface Props {
 
 const base = () => location.origin + location.pathname;
 
-/** What a shortcut unfolds on the way. */
-type Unfold = 'streams';
-
-/**
- * The list on the left: sections, and under some of them shortcuts to a place inside.
- */
-const NAV: { id: string; label: string; sub?: { id: string; label: string; unfold?: Unfold }[] }[] = [
-  { id: 'people', label: 'People', sub: [{ id: 'guests', label: 'Guest and spectator links' }] },
-  { id: 'files', label: 'Files & Storage' },
-  { id: 'you', label: 'You' },
-  { id: 'devices', label: 'Mic, camera and sound' },
-  { id: 'look', label: 'Layout and appearance', sub: [{ id: 'theme', label: 'Theme' }] },
-  { id: 'quality', label: 'Call quality' },
-  { id: 'recording', label: 'Streaming and recording', sub: [{ id: 'streams', label: 'Separate streams', unfold: 'streams' }, { id: 'game-log', label: 'Game log' }] },
-  { id: 'game', label: 'The whole game' },
-];
+const sections = {
+  people: 'People',
+  files: 'Files & Storage',
+  you: 'Profile',
+  devices: 'Audio & Video',
+  look: 'Appearance',
+  quality: 'Call Quality',
+  recording: 'Recording & Logs',
+  game: 'Manage Game',
+};
+const NAV = Object.keys(sections) as (keyof typeof sections)[];
 
 export function GameSettings(p: Props) {
   const { store, games, current: game } = p;
@@ -103,11 +96,8 @@ export function GameSettings(p: Props) {
   };
 
   // A jump must be seen (the worry with one long page): scroll there, and outline the place for a moment.
-  // A shortcut to a folded part opens it on the first click and folds it on the second (GM, 2026-12-18 14:45);
-  // it scrolls there both times, so the change is seen.
-  const go = (key: string, anchor: string, unfold?: Unfold) => {
-    pin(key);
-    if (unfold === 'streams') setStreamsOpen(!streamsOpen);
+  const go = (anchor: string) => {
+    pin(anchor);
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>(`[data-anchor="${anchor}"]`);
       if (!el) return;
@@ -120,7 +110,7 @@ export function GameSettings(p: Props) {
   useEffect(() => {
     if (p.jumpToFiles?.current) {
       p.jumpToFiles.current = false;
-      go('files', 'files');
+      go('files');
     }
   }, [p.jumpToFiles]);
 
@@ -133,13 +123,11 @@ export function GameSettings(p: Props) {
         {/* The folder is the workspace for all games, so it sits above any one game (GM, 2026-12-16 and 12-18):
             changing it changes the list of games below. */}
         <span className="workspace" data-section="storage">
-          <span className="label">📁 WORKSPACE</span>
+          <span className="label">Workspace</span>
           <span className="mono" title="The folder where all games and settings are saved. The browser only tells a page the folder's name, not its full path.">{store.folderName}/</span>
-          <span className="faint small ws-count">· {games.length} {games.length === 1 ? 'game' : 'games'} in this folder</span>
+          <span className="faint small ws-count">· {games.length} {games.length === 1 ? 'game' : 'games'}</span>
           <span className="grow" />
-          {folderBlocked
-            ? <span className="dim small ws-reason">{folderBlocked}</span>
-            : <span className="faint small ws-hint">Copy this workspace or open another one</span>}
+          {folderBlocked && <span className="dim small ws-reason">{folderBlocked}</span>}
           <button className="ws-btn" data-act="workspace-change" disabled={!!folderBlocked}
             title={folderBlocked || `Storage format v${store.formatVersion}`}
             onClick={() => void p.onChangeFolder()}>Change folder…</button>
@@ -172,31 +160,12 @@ export function GameSettings(p: Props) {
       <div className="gs">
         {sheet && (
           <nav className="gs-nav" aria-label="Places on this page">
-            {NAV.map((n) => {
-              const inside = here !== n.id && !!n.sub?.some((x) => (x.unfold ?? x.id) === here);
-              return (
-                <div key={n.id}>
-                  <button className={'gs-nav-top' + (inside ? ' inside' : '')} data-nav={n.id} aria-current={here === n.id ? 'location' : undefined} onClick={() => go(n.id, n.id)}>{n.label}</button>
-                  {n.sub?.map((x) => {
-                    const key = x.unfold ?? x.id;
-                    return (
-                      <button
-                        key={x.label}
-                        className="gs-nav-sub"
-                        data-nav={key}
-                        aria-current={here === key ? 'location' : undefined}
-                        aria-expanded={x.unfold ? streamsOpen : undefined}
-                        title={x.unfold ? (streamsOpen ? 'Open: click to fold' : 'Folded: click to go there and open') : undefined}
-                        onClick={() => go(key, x.id, x.unfold)}
-                      >
-                        {x.unfold && <span className="arrow" aria-hidden>{streamsOpen ? '▾' : '▸'}</span>}
-                        {x.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
+            {NAV.map(id => (
+              <button key={id} className="gs-nav-top" data-nav={id}
+                aria-current={here === id ? 'location' : undefined} onClick={() => go(id)}>
+                {sections[id]}
+              </button>
+            ))}
             <ReportProblem role="GM (Game settings)" />
           </nav>
         )}
@@ -222,41 +191,41 @@ export function GameSettings(p: Props) {
 
           {sheet && (
             <>
-              <Card id="people" title="People" sub="Who is in this game and how they get in.">
+              <Card id="people">
                 <Players key={game.id} game={game} store={store} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
                 <Guests key={game.id} game={game} readOnly={readOnly} onSave={p.onSave} />
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="files" title="Files & Storage" sub="Your files belong to this game. Send a copy works even with peer sync off.">
+              <Card id="files" sub="Send a copy works even with peer sync off.">
                 <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} session={liveHere ? p.session : null} />
               </Card>
 
-              <Card id="you" title="You" sub="Your name and picture in this game. The same block a player has in their settings.">
-                <You game={game} fallbackName={store.gmName} readOnly={readOnly} liveHere={liveHere} onSave={p.onSave} />
+              <Card id="you" sub="This game">
+                <You game={game} fallbackName={store.gmName} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="devices" title="Mic, camera and sound" sub="This device, the same in every game. The same rows a player has behind the gear at the table.">
+              <Card id="devices" sub="This device">
                 <DevicesCard live={liveHere} />
                 <MediaSettings session={liveHere ? p.session : null} />
               </Card>
 
-              <Card id="look" title="Layout and appearance" sub="The same picture controls a player gets; the rows marked GM only are added for you.">
+              <Card id="look">
                 {/* Keyed by game: a colour pick still waiting to be saved goes to its own game when another is opened. */}
                 <Look key={game.id} game={game} readOnly={readOnly} tableOpen={p.liveGameId !== null} onSave={p.onSave} />
               </Card>
 
-              <Card id="quality" title="Call quality" sub="Limits camera and screen video for the call. Recording links follow these limits when set to Same as the call.">
+              <Card id="quality" sub="Recording links set to Same as the call follow these limits.">
                 <VideoQuality game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="recording" title="Streaming and recording" sub="Everything that leaves the table as a stream or a file. Recording links are watch-only; nobody sees them in the call.">
+              <Card id="recording" sub="OBS links are watch-only and invisible to the table.">
                 {liveHere && p.session && <ActiveRecordings session={p.session} />}
                 <Recording key={game.id} game={game} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
                 <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
               </Card>
 
-              <Card id="game" title="The whole game" sub="Rarely needed. Each asks first.">
+              <Card id="game">
                 <WholeGame key={game.id} game={game} readOnly={readOnly} live={liveHere} onSave={p.onSave} onReset={() => p.onResetLinks(game)} onRemove={() => setRemoving(true)} />
               </Card>
             </>
@@ -277,7 +246,7 @@ export function GameSettings(p: Props) {
  * the list follows the page again.
  */
 function useHere(on: boolean): [string, (key: string) => void] {
-  const [here, setHere] = useState(NAV[0].id);
+  const [here, setHere] = useState<string>(NAV[0]);
   const pinned = useRef<{ key: string; settled: boolean } | null>(null);
   const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settle = () => {
@@ -286,9 +255,6 @@ function useHere(on: boolean): [string, (key: string) => void] {
   };
   useEffect(() => {
     if (!on) return;
-    // In page order: each section, and the shortcuts with a place of their own.
-    const keys = NAV.flatMap((n) => [n.id, ...(n.sub ?? []).filter((x) => !x.unfold || x.id !== n.id).map((x) => x.unfold ?? x.id)]);
-    const anchorOf = (key: string) => NAV.flatMap((n) => n.sub ?? []).find((x) => (x.unfold ?? x.id) === key)?.id ?? key;
     const spy = () => {
       if (pinned.current) {
         if (!pinned.current.settled) return settle();
@@ -296,11 +262,11 @@ function useHere(on: boolean): [string, (key: string) => void] {
       }
       const line = 90;
       const doc = document.documentElement;
-      let now = keys[0];
-      if (window.scrollY + window.innerHeight >= doc.scrollHeight - 2 && window.scrollY > 0) now = NAV[NAV.length - 1].id;
+      let now = NAV[0];
+      if (window.scrollY + window.innerHeight >= doc.scrollHeight - 2 && window.scrollY > 0) now = NAV[NAV.length - 1];
       else {
-        for (const k of keys) {
-          const el = document.querySelector(`[data-anchor="${anchorOf(k)}"]`);
+        for (const k of NAV) {
+          const el = document.querySelector(`[data-anchor="${k}"]`);
           if (el && el.getBoundingClientRect().top <= line) now = k;
         }
       }
@@ -320,13 +286,11 @@ function useHere(on: boolean): [string, (key: string) => void] {
   return [here, pin];
 }
 
-/** One section of the sheet. `badge` marks what only the GM has; the rest looks like a player's settings. */
-function Card(p: { id: string; title: string; sub?: string; badge?: string; children: React.ReactNode }) {
+function Card(p: { id: keyof typeof sections; sub?: string; children: React.ReactNode }) {
   return (
     <div className="gs-card" data-card={p.id} data-anchor={p.id}>
       <div className="gs-card-head">
-        <h2>{p.title}</h2>
-        {p.badge && <span className="gs-badge">{p.badge}</span>}
+        <h2>{sections[p.id]}</h2>
       </div>
       {p.sub && <div className="faint small">{p.sub}</div>}
       {p.children}
@@ -424,7 +388,7 @@ function RemoveGame(p: { game: Game; onCancel: () => void; onRemove: () => Promi
 }
 
 /** The GM's name and picture in this game: the same rows as "You in this game" in the settings panel. */
-function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere: boolean; onSave: SaveGame }) {
+function You(p: { game: Game; fallbackName: string; readOnly: boolean; onSave: SaveGame }) {
   const name = p.game.gmName || p.fallbackName;
   return (
     <section className="set" data-section="start">
@@ -436,25 +400,23 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; liveHere:
         }}
         readOnly={p.readOnly}
         hooks="gm"
-        note={(p.liveHere ? 'Players at the table see changes when you press Save.' : 'Saved with Save. May differ from game to game.') + ' The same block is in Settings at the table.'}
       />
     </section>
   );
 }
 
-function LinkOptions({ text }: { text: string }) {
+function LinkOptions({ text, inMenu }: { text: string; inMenu?: boolean }) {
   const box = useRef<HTMLDialogElement>(null);
   const [receive, request] = useState<VideoRequest>();
-  const [data, save] = useState(false);
   const link = parseLink(new URL(text).hash);
   if (!link || link.rec?.show === 'sound' || link.rec?.show === 'music') return null;
-  const custom = buildLink(text, { ...link, receive, saveData: data && !link.rec ? true : undefined });
+  const custom = buildLink(text, { ...link, receive });
   return <>
-    <button className="quiet small" data-act="link-options" onClick={() => box.current?.showModal()}>Options…</button>
+    <button className={inMenu ? "item" : "quiet small"} data-act="link-options" onClick={() => box.current?.showModal()}>{inMenu ? "Link options…" : "Options…"}</button>
     <dialog className="board-files" ref={box} onClick={e => e.stopPropagation()}>
       <div className="stack">
         <h2>{link.rec ? 'Recording link' : 'Invitation settings'}</h2>
-        <small>These choices only affect this copy when opened. Existing links and live sources stay unchanged.</small>
+        <small>Only this copy changes. Existing links and live sources stay the same.</small>
         <label>Receive video
           <select value={receive ?? ''} onChange={e => request(e.target.value as VideoRequest || undefined)}>
             <option value="">Follow game settings</option>
@@ -462,7 +424,6 @@ function LinkOptions({ text }: { text: string }) {
             {QUALITIES.filter(q => q.id !== 'auto').map(q => <option key={q.id} value={q.id}>Up to {q.label}</option>)}
           </select>
         </label>
-        {!link.rec && <label><input type="checkbox" checked={data} onChange={e => save(e.target.checked)} /> Start with Save data</label>}
         <small>Senders and network conditions can reduce quality. Keep this link private.</small>
         <div className="row end"><button onClick={() => box.current?.close()}>Close</button><CopyButton text={custom} custom /></div>
       </div>
@@ -470,7 +431,7 @@ function LinkOptions({ text }: { text: string }) {
   </>;
 }
 
-function CopyButton({ text, path = false, custom = false }: { text: string; path?: boolean; custom?: boolean }) {
+function CopyButton({ text, path, custom, obs }: { text: string; path?: boolean; custom?: boolean; obs?: boolean }) {
   const [result, setResult] = useState<{ text: string; ok: boolean }>();
   useEffect(() => {
     if (!result?.ok) return;
@@ -489,9 +450,8 @@ function CopyButton({ text, path = false, custom = false }: { text: string; path
   return (
     <>
       <button type="button" className="quiet" data-link={path || custom ? undefined : text} data-custom-link={custom ? text : undefined} onClick={copy}>
-        {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : '⧉ Copy link'}
+        {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : obs ? 'Copy OBS link' : 'Copy link'}
       </button>
-      {!path && !custom && <LinkOptions text={text} />}
       {result?.text === text && !result.ok && (
         <label className="manual-copy small" role="alert">
           Copy failed. Select and copy manually.
@@ -565,9 +525,9 @@ function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Se
   return <>
     <div className="gs-path">
       <code>{path}</code><CopyButton text={path} path />
-      {!p.readOnly && 'showOpenFilePicker' in window && <button className="set-step" data-act="open-folder" onClick={openFolder}>Open folder</button>}
+      {!p.readOnly && 'showOpenFilePicker' in window && <button className="set-step" data-act="open-folder" onClick={openFolder}>Browse…</button>}
     </div>
-    <p className="small dim">Use Files at the table to edit and share. Picking files from elsewhere in the folder dialog adds a copy here.</p>
+    {!p.readOnly && 'showOpenFilePicker' in window && <p className="small dim">Files selected elsewhere are copied here.</p>}
     {note && <p role="status">{note}</p>}
     <SyncOptions session={p.session} scope={JSON.stringify([game.room, game.gmId])} />
   </>;
@@ -588,15 +548,13 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
   return (
     <section data-section="players">
       <div className="set-title">Permanent seats</div>
-      <p className="small dim">Each player gets one personal link. Keep it across sessions and use it to meet between games.</p>
+      <p className="small dim">Personal links work during and between sessions.</p>
       <div className="list">
         <div className="line-wrap">
           <div className="line" data-gm-row>
             <Avatar name={game.gmName || p.store.gmName} image={game.gmAvatar} />
             <span className="name-fixed">{game.gmName || p.store.gmName}</span>
-            <span className="status small">you, the GM</span>
-            <span className="grow" />
-            <span className="faint small no-link">no link needed</span>
+            <span className="status small">You</span>
           </div>
         </div>
         {game.players.map((pl) => {
@@ -621,11 +579,14 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                 <span className={'status small' + (st.live ? ' live' : '')}>{st.live ? '● ' : ''}{st.text}</span>
                 <span className="grow" />
                 <CopyButton text={playerLink(base(), game, pl)} />
+                {p.readOnly && <LinkOptions text={playerLink(base(), game, pl)} />}
                 {!p.readOnly && (
                   <div className="picker" onClick={(e) => e.stopPropagation()}>
                     <button className="quiet" aria-label={`More for ${pl.name}`} onClick={() => setMenu(menu === pl.id ? null : pl.id)}>⋮</button>
                     {menu === pl.id && (
                       <div className="popover down right">
+                        <LinkOptions text={playerLink(base(), game, pl)} inMenu />
+                        <hr />
                         <button className="item" data-act="new-link" onClick={() => { void set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setMenu(null); }}>
                           ↻ Replace personal link
                         </button>
@@ -664,8 +625,8 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
     return () => window.removeEventListener('click', close);
   }, [menu]);
   const rows = [
-    { id: 'guest', title: 'Guest player', text: 'Types a name, talks and rolls. Shown as “Name (Guest)”.' },
-    { id: 'watch', title: 'Spectator', text: 'Watches, listens and can text spectators or spectators and the GM. Everyone can see the spectator list.' },
+    { id: 'guest', title: 'Guest player', text: 'Can talk, chat and roll dice.' },
+    { id: 'watch', title: 'Spectator', text: 'Can watch, listen and chat with spectators and the GM. Names are visible to everyone.' },
   ];
   return (
     <section data-section="guests" data-anchor="guests">
@@ -680,11 +641,14 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
               <span className="link-title">{row.title}</span>
               <span className="faint small grow">{replaced === row.id ? 'Replaced ✓ the old link is off, copy the new one.' : row.text}</span>
               <CopyButton text={guestLink(base(), game, g)} />
+              {p.readOnly && <LinkOptions text={guestLink(base(), game, g)} />}
               {!p.readOnly && (
                 <div className="picker" onClick={(e) => e.stopPropagation()}>
                   <button className="quiet" aria-label={`More for the ${row.title.toLowerCase()} link`} onClick={() => setMenu(menu === row.id ? null : row.id)}>⋮</button>
                   {menu === row.id && (
                     <div className="popover down right">
+                      <LinkOptions text={guestLink(base(), game, g)} inMenu />
+                      <hr />
                       {/* Behind the menu as on a player's row: it is rare, and it cuts off everyone who has the link. */}
                       <button className="item" data-act="new-guest-link" onClick={async () => {
                         setMenu(null);
@@ -750,15 +714,15 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
     { key: 'faces', name: 'Faces', what: 'all cameras with names, no sound', choices: { show: 'faces', names: true, sound: false } },
     { key: 'music', name: 'Music only', what: 'no voices or shared audio', choices: { show: 'music', names: false, sound: true } },
     { key: 'sound', name: 'Sound only', what: 'voices, music and shared audio, no picture', choices: { show: 'sound', names: false, sound: true } },
-    ...people.map((x) => ({ key: x.id, name: x.name, what: 'camera and voice of one person', choices: { show: 'person' as RecShow, who: x.id, names: false, sound: true } })),
+    ...people.map((x) => ({ key: x.id, name: x.name, what: '', choices: { show: 'person' as RecShow, who: x.id, names: false, sound: true } })),
   ];
   return (
     <>
       <section className="gs-front" data-section="record-all">
         <div className="gs-front-main">
-          <b>Record everything</b>
-          <span className="faint small">The table as players see it: faces, what is shown, all sound in one. Paste into OBS as a Browser Source.</span>
-          <span className="faint small">{game.recQuality === 'call' ? 'Default links follow call limits. This updates live sources immediately. Explicit Best and Same as the call links keep their choice.' : 'Default links use higher video limits. This updates live sources immediately. Explicit Best and Same as the call links keep their choice.'}</span>
+          <b>Full table</b>
+          <span className="faint small">Video and audio for an OBS Browser Source.</span>
+          <span className="faint small">Quality changes apply live to links following game settings.</span>
           {replaced && <span className="small set-enforced">Replaced ✓ every old recording link is off, copy the new ones.</span>}
         </div>
         {/* A switch on the link the GM uses most (GM, 2026-12-18: "I'd probably have some switch anyway. Especially, for the Record everything").
@@ -767,13 +731,15 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
           <button role="radio" aria-checked={game.recQuality !== 'call'} className={game.recQuality !== 'call' ? 'on' : ''} data-rec-quality="best" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: undefined })}>Best</button>
           <button role="radio" aria-checked={game.recQuality === 'call'} className={game.recQuality === 'call' ? 'on' : ''} data-rec-quality="call" disabled={p.readOnly} onClick={() => void p.onSave({ ...game, recQuality: 'call' })}>Same as the call</button>
         </div>
-        <span className="gs-link mono" title={everything}>{everything}</span>
-        <CopyButton text={everything} />
+        <CopyButton text={everything} obs />
+        {p.readOnly && <LinkOptions text={everything} />}
         {!p.readOnly && (
           <div className="picker" onClick={(e) => e.stopPropagation()}>
             <button className="quiet" aria-label="More for the recording links" onClick={() => setMenu(!menu)}>⋮</button>
             {menu && (
               <div className="popover down right">
+                <LinkOptions text={everything} inMenu />
+                <hr />
                 <button className="item" data-act="new-rec-link" onClick={async () => {
                   setMenu(false);
                   setReplaced(false);
@@ -793,22 +759,28 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
         <button className="gs-fold-btn" data-act="streams" aria-expanded={p.open} onClick={() => p.onOpen(!p.open)}>
           <span className="arrow">{p.open ? '▾' : '▸'}</span>
           <b>Separate streams · {streams.length}</b>
-          <span className="faint small">only what is shown, only the sound, one per person</span>
         </button>
         {/* Stays in the page while folded, so the choices below are kept. */}
         <div className="gs-fold-body" hidden={!p.open}>
           <div className="list" data-section="streams">
-            {streams.map((st) => (
-              <div className="line" key={st.key} data-stream={st.key}>
-                <Avatar name={st.name} />
-                <span className="link-title">{st.name}</span>
-                <span className="faint small grow">{st.what}</span>
-                <CopyButton text={recordingLink(base(), game, st.choices)} />
-              </div>
-            ))}
+            {streams.map(st => {
+              const url = recordingLink(base(), game, st.choices);
+              return (
+                <div key={st.key}>
+                  {st.key === game.gmId && <div className="set-title">Camera &amp; microphone</div>}
+                  <div className="line" data-stream={st.key}>
+                    {st.choices.show === 'person' && <Avatar name={st.name} />}
+                    <span className="link-title">{st.name}</span>
+                    <span className="faint small grow">{st.what}</span>
+                    <CopyButton text={url} />
+                    <LinkOptions text={url} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <div data-section="recording" className="gs-builder">
-            <div className="faint small">Any other combination: choose, copy, then choose again for the next OBS source.</div>
+            <div className="faint small">Custom OBS source</div>
             <div className="rowbox">
               <label className="inline small">Shows
                 <select data-rec-show value={rec.show} onChange={(e) => setRec({ ...rec, show: e.target.value as RecShow })}>
@@ -831,7 +803,7 @@ function Recording(p: { game: Game; readOnly: boolean; open: boolean; onOpen: (o
                 {rec.show === 'person' ? 'Voice' : rec.show === 'music' ? 'Music' : 'Full mix (voices, music and shared audio)'}
               </label>
               <span className="grow" />
-              <CopyButton text={link} />
+              <CopyButton text={link} /><LinkOptions text={link} />
             </div>
           </div>
           <div className="faint small">Use one full mix or combine individual voices with Music only. Mixing both duplicates audio. Existing links keep their original sound settings.</div>
@@ -865,16 +837,16 @@ function GameLog(p: { game: Game; readOnly: boolean; session: Session | null; on
           Save full game log
           <span className="faint">
             {on
-              ? ' · The GM and permanent players can save session events, speech timing, rolls and direct messages. The GM also saves chat attachments. Changes apply next session.'
-              : ' · off: nothing of a session is saved. The chat lives only in the open pages, so a reload of your page loses it and its pictures, and blind rolls from before it can no longer be revealed.'}
+              ? ' · The GM and permanent players can save session events, speech timing, rolls and direct messages. The GM also saves chat attachments.'
+              : ' · Reloading clears chat and attachments. Earlier blind rolls can no longer be revealed.'}
           </span>
           {running !== undefined && (
             <>
               <br />
               <span data-game-log-note>
                 {running === on
-                  ? 'A change takes effect at the next session start.'
-                  : <b>{running ? 'This session is still being saved' : 'This session is not being saved'}; the change takes effect at the next session start.</b>}
+                  ? 'Changes apply next session.'
+                  : <b>{running ? 'This session is still being saved' : 'This session is not being saved'}. Changes apply next session.</b>}
               </span>
             </>
           )}
@@ -907,7 +879,7 @@ function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: SaveGame })
         />
         <span>
           Show direct messages in my chat
-          <span className="faint"> · Players see a notice while this is on. New messages between players appear in your chat marked “Direct”.</span>
+          <span className="faint"> · Players are notified. Only new messages appear.</span>
         </span>
       </label>
     </section>
@@ -915,10 +887,10 @@ function PrivateMessages(p: { game: Game; readOnly: boolean; onSave: SaveGame })
 }
 
 const QUALITY_WHAT: Record<Quality, string> = {
-  auto: 'Auto follows the number of people: fewer people, sharper cameras. Right for most tables.',
-  low: 'Low is for weak connections: small pictures, 15 frames a second.',
-  balanced: 'Balanced: medium cameras for everyone.',
-  high: 'High: sharp cameras; needs a good upload at every seat.',
+  auto: 'Auto adjusts video quality to the group size.',
+  low: 'Smaller video at 15 fps for weak connections.',
+  balanced: 'Medium video quality for everyone.',
+  high: 'Sharper video requires more upload bandwidth from everyone.',
 };
 
 /** The most people at the table with which Auto still sends a big tile at full size (from the rule itself, never typed). */
@@ -933,15 +905,11 @@ const autoFullUpTo = () => {
  * in the big screen"; measured 2026-12-19, DEV-PLAN). Said plainly, so nobody has to guess.
  */
 function bigWhat(q: Quality): string {
-  const what = bigWhatFor(q);
-  return q === 'high' || q === 'auto' ? what + ' Measured with Chrome; a player on Firefox may still send a smaller picture.' : what;
-}
-
-function bigWhatFor(q: Quality): string {
-  const big = `A camera shown big (Speaker big, the only other person, or any tile wider than ${BIG_TILE_PX} px)`;
-  if (q === 'high') return `${big} comes at full size, up to camera resolution, at no extra upload.`;
-  if (q === 'auto') return `${big} comes at full size, up to camera resolution, while the table has up to ${autoFullUpTo()} people; with more it is as sharp as a small tile.`;
-  return `${big} is no sharper than a small tile: too little for up to camera resolution to stay smooth. Choose High, or Auto with up to ${autoFullUpTo()} people, for that.`;
+  const big = 'Large tiles (Speaker view, one other person or over ' + BIG_TILE_PX + ' px)';
+  const limit = q === 'high' ? 'can use full camera resolution.'
+    : q === 'auto' ? 'can use full camera resolution with up to ' + autoFullUpTo() + ' people.'
+    : 'use the same resolution as small tiles.';
+  return big + ' ' + limit + ' Based on Chrome. Firefox may send a smaller picture.';
 }
 
 /**
@@ -963,14 +931,17 @@ function VideoQuality(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
           ))}
         </div>
       </div>
-      <div className="faint small">{QUALITY_WHAT[q]} The shared screen always stays sharper than a camera.</div>
+      <div className="faint small">{QUALITY_WHAT[q]}</div>
       {features.adaptiveBitrate && <label>When upload is limited
         <select value={priority(p.game.priority)} disabled={p.readOnly} onChange={e => void p.onSave({...p.game,priority:priority(e.target.value)})}>
           <option value="proportional">Reduce all video proportionally</option>
           <option value="call">Favor the call</option><option value="recording">Favor OBS</option>
         </select>
       </label>}
-      <div className="faint small" data-quality-big>{bigWhat(q)}</div>
+      <details className="small dim">
+        <summary>Connection details</summary>
+        <p data-quality-big>{bigWhat(q)}</p>
+      </details>
     </section>
   );
 }
@@ -1046,7 +1017,6 @@ function DevicesCard(p: { live: boolean }) {
         speakerId={prefs.speakerId}
         onSpeaker={(deviceId) => change({ speakerId: deviceId })}
         check={{ on: !!track, toggle: () => (track ? stop() : void open(prefs.micId, cleanup)), problem }}
-        camNote="You see yourself on your own tile once the table is open."
         soundNote="Used the next time you join the table."
       />
     </div>
@@ -1212,48 +1182,42 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: Sa
     clearGame();
   };
   const lookChanged = own.font !== 'default' || (forAll ? !!draft : !!own.accent || !!own.background);
-  const forAllNote = forAll ? '; for everyone' : '';
 
   return (
     <div className="gs-rows" data-set="look" data-section="theme">
       <div className="set-row tall">
-        <span className="set-label grow">Layout<span className="faint"> · where the faces go while a screen is shared</span></span>
-        <div className="gs-pick"><LayoutPicker value={own.layout} onChange={setOwn.layout} full /></div>
+        <span className="set-label grow">Layout</span>
+        <div className="gs-pick"><LayoutPicker value={own.layout} onChange={setOwn.layout} /></div>
       </div>
       <div className="set-row tall" data-anchor="theme">
         <span className="set-label grow">Theme{forAll && <span className="faint"> · for everyone at this table</span>}</span>
         <div className="gs-pick"><ThemePicker value={forAll ? gameBase : own.theme} onChange={pickTheme} locked={forAll && p.readOnly} noSystem={forAll} /></div>
       </div>
       <div className="set-row">
-        <span className="set-label grow">Accent colour<span className="faint"> · the first one is the theme's own colour{forAllNote}</span></span>
+        <span className="set-label grow">Accent colour</span>
         <AccentPicker value={forAll ? (draft && draft.accent !== BASES[gameBase].accent ? draft.accent : undefined) : own.accent} own={forAll ? BASES[gameBase].accent : accentOfTheme(own.theme)} onChange={pickAccent} locked={forAll && p.readOnly} />
       </div>
       <div className="set-row" data-theme-custom-row>
-        <span className="set-label grow">Background<span className="faint"> · mixed into the page and panels; text stays readable{forAllNote}</span></span>
+        <span className="set-label grow">Background</span>
         <BackgroundPicker base={forAll ? gameBase : baseFor(own.theme)} value={forAll ? (draft && draft.tint !== plainTint(gameBase) ? draft.tint : undefined) : own.background} onChange={pickBackground} locked={forAll && p.readOnly} />
       </div>
       <div className="set-row tall">
-        <span className="set-label grow">Font<span className="faint"> · for this computer{forAll ? '; each player keeps their own' : ''}</span></span>
+        <span className="set-label grow">Font</span>
         <div className="gs-pick"><FontPicker value={own.font} onChange={setOwn.font} /></div>
       </div>
       <ScaleRow scale={own.scale} onScale={setOwn.scale} />
-      <div className="set-row">
-        <span className="grow" />
-        <ResetLook changed={lookChanged} onReset={resetLook} note={forAll ? "Your font, and the game's accent colour and background" : undefined} />
-      </div>
+      {lookChanged && <div className="row end">
+        <ResetLook onReset={resetLook} note={forAll ? "Reset your font and the game's colours" : undefined} />
+      </div>}
+      <div className="set-title">For everyone</div>
       <label className="set-row check">
         <input type="checkbox" data-game-theme-all checked={forAll} disabled={p.readOnly} onChange={(e) => setForAll(e.target.checked)} />
         <span className="grow">
-          Same theme for every player in this game <span className="gs-badge">GM only</span>
+          Use my theme for everyone
           <br />
-          <span className="faint small">
-            {forAll
-              ? `On: players get the ${custom ? 'custom ' : ''}${gameBase} theme chosen above with its accent colour and background, and those rows in their settings are greyed out; font and size stay each player's own. “System” is off, because a game cannot follow each computer.`
-              : 'On: players get your theme, accent colour and background, and those rows in their settings are greyed out; font and size stay each player\'s own. Off: the rows above are for this computer only.'}
-          </span>
+          <span className="faint small">Locks the theme and colours. Players can still choose their own font and size.</span>
         </span>
       </label>
-      {/* Not decided yet (GM, 2026-12-17: "under a feature flag in the GM's settings"); may change or go. */}
       <label className="set-row check" data-section="trying">
         <input
           type="checkbox"
@@ -1262,11 +1226,7 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: Sa
           disabled={p.readOnly}
           onChange={(e) => void p.onSave({ ...p.game, bigAvatars: e.target.checked || undefined })}
         />
-        <span className="grow">
-          Big pictures when the camera is off <span className="gs-badge">GM only</span> <span className="gs-badge quiet">being tried</span>
-          <br />
-          <span className="faint small">A person's picture fills most of their tile instead of a small circle. For everyone at this table.</span>
-        </span>
+        <span className="grow">Large avatars when cameras are off</span>
       </label>
     </div>
   );

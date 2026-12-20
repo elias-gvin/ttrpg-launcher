@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers, listDevices } from '../rtc/media';
-import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MUSIC_DEVICE, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
+import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
 import { ChevronIcon, MusicIcon } from './icons';
@@ -19,10 +19,6 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
   const [level, setLevelState] = useState(() => clampLevel(loadPrefs().musicLevel ?? 1));
   const [deviceId, setDeviceId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  // Whether the GM's page plays what it sends. Only the music device by default: any other
-  // input (a microphone, "Monitor of" the real speakers) already reaches the GM, and
-  // playing it again here would feed it back into itself.
-  const [hear, setHear] = useState(false);
   const [label, setLabel] = useState<string | undefined>();
   /** The music is sent but the browser holds its sound until a click on this page (a page opened again). */
   const [held, setHeld] = useState(false);
@@ -79,7 +75,6 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     setHeld(!next.running);
     const name = input.getAudioTracks()[0]?.label ?? '';
     setLabel(source.kind === 'device' ? name : undefined);
-    setHear(source.kind === 'device' && isMusicDevice(name));
     // The ID the browser actually opened (the one asked for, or the default input when none was).
     const opened = source.kind === 'device' ? input.getAudioTracks()[0]?.getSettings().deviceId || source.deviceId : undefined;
     setDeviceId(opened);
@@ -104,7 +99,7 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     if (!session.musicOn && mix.current) close();
   });
 
-  return { level, setLevel, start, stop, deviceId, busy, hear, setHear, label, held };
+  return { level, setLevel, start, stop, deviceId, busy, label, held };
 }
 
 export type GmMusic = ReturnType<typeof useGmMusic>;
@@ -128,7 +123,6 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
   const suggested = pickMusicDevice(list, loadPrefs().musicId);
   // The music device first, then the rest as the browser lists them.
   const inputs = [...list].sort((a, b) => Number(isMusicDevice(b.label)) - Number(isMusicDevice(a.label)));
-  const hasDevice = list.some((d) => isMusicDevice(d.label));
   const pick = (source: MusicSource) => {
     p.onClose();
     void music.start(source);
@@ -151,6 +145,14 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
       {p.open && (
         <div className="popover up music-menu" data-menu="music" role="menu">
           <span className="small dim menu-head">Music source</span>
+          <button
+            className={'item' + (on && session.musicSource === 'tab' ? ' current' : '')}
+            data-act="music-tab"
+            role="menuitemradio"
+            aria-checked={on && session.musicSource === 'tab'}
+            disabled={music.busy}
+            onClick={() => pick({ kind: 'tab' })}
+          >{on && session.musicSource === 'tab' ? 'Another browser tab…' : 'Browser tab…'}</button>
           {inputs.map((d, i) => {
             const current = on && session.musicSource === 'device' && music.deviceId === d.deviceId;
             return (
@@ -166,27 +168,14 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
                 title={isOutputMonitor(d.label) ? MONITOR_WARNING : undefined}
                 data-music-monitor={isOutputMonitor(d.label) ? '1' : undefined}
                 onClick={() => pick({ kind: 'device', deviceId: d.deviceId })}
-              >🎚 {d.label || `Input ${i + 1}`}{isOutputMonitor(d.label) ? ' ⚠' : ''}{current ? ' ✓' : ''}</button>
+              >{d.label || `Input ${i + 1}`}{isOutputMonitor(d.label) ? ' ⚠' : ''}{current ? ' ✓' : ''}</button>
             );
           })}
-          <button
-            className={'item' + (on && session.musicSource === 'tab' ? ' current' : '')}
-            data-act="music-tab"
-            role="menuitemradio"
-            aria-checked={on && session.musicSource === 'tab'}
-            disabled={music.busy}
-            onClick={() => pick({ kind: 'tab' })}
-          >🌐 {on && session.musicSource === 'tab' ? 'Another browser tab…' : 'Music from a browser tab…'}</button>
-          {!hasDevice && (
-            <span className="small dim note" data-music-no-device>
-              No “{MUSIC_DEVICE}” device found. Any input works; a browser tab works without setting anything up.
-            </span>
-          )}
           {on && (
             <>
               <hr />
               <LevelSlider music={music} />
-              <button className="item danger" data-act="music-stop" onClick={() => { p.onClose(); void music.stop(); }}>⏹ Stop music</button>
+              <button className="item danger" data-act="music-stop" onClick={() => { p.onClose(); void music.stop(); }}>Stop music</button>
             </>
           )}
         </div>
@@ -198,74 +187,64 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
 function LevelSlider({ music }: { music: GmMusic }) {
   return (
     <label className="music-level" title="How loud the music is for everyone, before their own volume">
-      <span className="small">Sent to everyone</span>
+      <span className="small">Table volume</span>
       <input type="range" min={0} max={1} step={0.05} value={music.level} data-music-level onChange={(e) => music.setLevel(Number(e.target.value))} />
     </label>
   );
 }
 
-/**
- * The music bar: shown while music plays. Everyone: "🎵 Music", their own volume and
- * "Mute for me", kept on this device. The GM also: the level sent to everyone and Stop.
- * It plays the music too (silent while away).
- */
+/** Players keep their mute preference. The GM starts muted for each new source. */
 export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; speakerId?: string }) {
   const { session } = p;
   const [volume, setVolume] = useState(() => clampLevel(loadPrefs().musicVolume ?? DEFAULT_VOLUME));
-  const [muted, setMuted] = useState(() => loadPrefs().musicMuted === true);
+  const [muted, setMuted] = useState(() => session.isGm || loadPrefs().musicMuted === true);
   if (!session.musicOn) return null;
   const stream = session.musicStream;
-  // The local monitor plays the post-gain stream. Never feed it into the mix again.
+  const gm = session.isGm && p.music;
   const fromTab = session.isGm && session.musicSource === 'tab';
-  // The GM's page plays a device's sound only when asked (useGmMusic: feedback otherwise).
-  const play = !session.isGm || !!p.music?.hear;
   const monitor = session.isGm && !fromTab && !!p.music?.label && isOutputMonitor(p.music.label);
   return (
-    <div className="music-bar" data-music-bar data-music-playing={stream ? '1' : '0'}>
-      <span className="music-name" title={fromTab ? 'Music from a browser tab' : 'Music from the GM'}>🎵<span className="wide-only"> Music</span></span>
-      {fromTab && <span className="small dim" data-music-from-tab>{play ? "Tab · echo possible" : "Tab"}</span>}
-          {play && (<>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            disabled={muted}
-            data-music-volume
-            aria-label="Music volume for me"
-            title="Music volume, on this device only"
-            onChange={(e) => {
-              const v = clampLevel(Number(e.target.value));
-              setVolume(v);
-              savePrefs({ musicVolume: v });
-            }}
-          />
-          <button
-            className={'quiet music-mute' + (muted ? ' on' : '')}
-            data-act="music-mute"
-            aria-pressed={muted}
-            title={muted ? 'Play the music on this device again' : 'No music on this device; the others still hear it'}
-            onClick={() => {
-              setMuted(!muted);
-              savePrefs({ musicMuted: !muted });
-            }}
-          >{muted ? '🔇' : '🔈'}<span className="wide-only">{muted ? ' Unmute' : ' Mute for me'}</span></button>
-          </>)}
-          {session.isGm && p.music && (
-            <label className="small music-hear" title="Play what you send on this page too. Leave off when you already hear the source, or it loops back.">
-              <input type="checkbox" checked={p.music.hear} data-music-hear onChange={(e) => p.music!.setHear(e.target.checked)} /> {fromTab ? 'Monitor outgoing audio' : 'Hear it here'}
-            </label>
-          )}
-          {stream && play && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
-      {monitor && <span className="small warn" data-music-monitor-warning title={MONITOR_WARNING}>⚠ Players will hear themselves</span>}
-      {session.isGm && p.music && (
+    <div className={gm ? 'music-bar gm' : 'music-bar'} data-music-bar data-music-playing={stream ? '1' : '0'}>
+      <span className="music-name" data-music-from-tab={fromTab || undefined}>
+        <MusicIcon size={16} /><span className="wide-only">{fromTab ? 'Tab music' : 'Music'}</span>
+      </span>
+      {gm && (
         <>
-          <span className="sep" />
-          <LevelSlider music={p.music} />
-          <button className="quiet danger" data-act="music-stop-bar" title="Stop the music for everyone" onClick={() => void p.music!.stop()}>⏹ Stop</button>
+          <LevelSlider music={gm} />
+          <button className="quiet danger" data-act="music-stop-bar" title="Stop the music for everyone" onClick={() => void gm.stop()}>Stop</button>
+          <span className="small dim">My volume</span>
         </>
       )}
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.05}
+        value={volume}
+        disabled={muted}
+        data-music-volume
+        aria-label="Music volume for me"
+        title="Music volume, on this device only"
+        onChange={(e) => {
+          const v = clampLevel(Number(e.target.value));
+          setVolume(v);
+          savePrefs({ musicVolume: v });
+        }}
+      />
+      <button
+        className={'quiet music-mute' + (muted ? ' on' : '')}
+        data-act="music-mute"
+        aria-pressed={muted}
+        aria-label={muted ? 'Unmute music for me' : 'Mute music for me'}
+        title={muted ? (fromTab ? 'Listen to the outgoing music. You may hear the tab twice.' : 'Play the music on this device')
+          : 'Mute music on this device only'}
+        onClick={() => {
+          setMuted(!muted);
+          if (!session.isGm) savePrefs({ musicMuted: !muted });
+        }}
+      >{muted ? '🔇' : '🔈'}<span className="wide-only">{muted ? ' Unmute for me' : ' Mute for me'}</span></button>
+      {stream && (!session.isGm || !muted) && <MusicSound stream={stream} volume={volume} muted={muted || p.away} speakerId={p.speakerId} />}
+      {monitor && <span className="small warn" data-music-monitor-warning title={MONITOR_WARNING}>⚠ Players will hear themselves</span>}
       {!stream && !session.isGm && <span className="small dim">connecting…</span>}
     </div>
   );

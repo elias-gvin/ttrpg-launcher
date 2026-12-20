@@ -9,7 +9,7 @@ import type { Session } from '../state/session';
 export function MediaSettings({ session, watch }: { session: Session | null; watch?: boolean }) {
   const [prefs, set] = useState(loadPrefs);
   const save = (p: Partial<Prefs>) => set(savePrefs(p));
-  return <details className="file-options">
+  return <details className="file-options media-options">
     <summary>Video on this device</summary>
     {!watch && <label>Camera target
       <select value={prefs.cameraHeight ?? 720} onChange={e => save({cameraHeight:Number(e.target.value) as Prefs['cameraHeight']})}>
@@ -23,12 +23,12 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
           <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
         </select>
       </label>)}
-    {!watch && features.adaptiveBitrate && <label>Shared upload budget on next join
+    {!watch && features.adaptiveBitrate && <label>Shared upload budget
       <select value={prefs.uploadKbps ?? 5000} onChange={e => save({uploadKbps:Number(e.target.value)})}>
         {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
       </select>
     </label>}
-    <small>Camera changes apply when reopened. Connection limits apply next join. Save data still takes priority.</small>
+    <small>Camera changes apply when reopened. Bandwidth limits apply next join.</small>
     {!watch && features.browserRecording && <>
       <label>Local video per source
         <select value={prefs.clipRate ?? 950} onChange={e => save({clipRate:Number(e.target.value) as Prefs['clipRate']})}>
@@ -39,7 +39,7 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
     </>}
     {session && relayConfig && <RelayControls session={session} />}
     {session && <Network session={session} />}
-    {session?.saveData && <small>Save data is on.</small>}
+    {session?.saveData && <small>Low bandwidth mode is on.</small>}
   </details>;
 }
 
@@ -55,7 +55,8 @@ function RelayControls({session}: {session:Session}) {
     <p>{target.host} will handle the GM camera. Voice, chat and files stay direct. Access depends on this server’s policy.</p>
     {relay.issue && <p role="alert">{relay.issue}</p>}
     {!inactive ? <button onClick={() => relay.stop()}>Return to direct video</button>
-    : !session.canRelay ? <p>Requires a live GM relay, full video and Save data off.</p>
+    : session.saveData ? <p>Turn off Low bandwidth mode to use the relay.</p>
+    : !session.canRelay ? <p>Requires a live GM relay and full video.</p>
     : session.isGm && !session.room.outgoing?.getVideoTracks()[0]?.enabled ? <p>Turn on the camera first.</p>
     : <form onSubmit={e => {
       e.preventDefault();

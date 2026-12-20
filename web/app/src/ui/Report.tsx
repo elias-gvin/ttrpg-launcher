@@ -23,8 +23,7 @@ export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?
   };
   return (
     <div className="report faint small" data-report>
-      Something not working?{' '}
-      <button ref={opener} className="quiet" data-act="report-problem" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>✉ Report a problem</button>
+      <button ref={opener} className="quiet" data-act="report-problem" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Report a problem</button>
       {open && createPortal(<ReportForm role={role} to={to} onClose={close} />, document.body)}
     </div>
   );
@@ -102,7 +101,7 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); return; }
           // Tab stays inside the form while it is open.
           if (e.key !== 'Tab' || !form.current) return;
-          const all = [...form.current.querySelectorAll<HTMLElement>('textarea, button:not([disabled]), a[href], input')];
+          const all = [...form.current.querySelectorAll<HTMLElement>('textarea, button:not([disabled]), a[href], input, summary')];
           const first = all[0];
           const last = all[all.length - 1];
           if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -130,13 +129,15 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
         {shots.length > 0 && <small>Check for invitation links and private messages. Attach images manually. Only text is copied or passed to email. Closing clears previews.</small>}
         {FEEDBACK_URL && <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">Give feedback on {new URL(FEEDBACK_URL).hostname} ↗</a>}
         <div className="small dim" data-report-where>
-          Goes with it: the app version, your browser, the time and your role: {role}.{' '}
-          {to
-            ? <>Send opens your mail program with the letter to <b>{to}</b> filled in; you see it there before it goes.</>
-            : FEEDBACK_URL ? <>Copy the report and paste it on the feedback page. Nothing is sent automatically.</>
-            : <><b>No address for reports is set yet, so nothing is sent from here.</b> Copy report puts the whole report on the clipboard: paste it into a message to whoever looks after this app.</>}
+          {to ? <>Send opens your mail program with a draft for <b>{to}</b>.</>
+            : FEEDBACK_URL ? 'Paste your report on the feedback page. Nothing is sent automatically.'
+            : 'No address configured. Copy or save your report. Nothing is sent.'}
         </div>
-        {copied === 'yes' && <div className="small set-enforced" data-report-done>Copied ✓ Paste it into a message to whoever looks after this app.</div>}
+        <details className="small dim">
+          <summary>What’s included</summary>
+          Your description, app version, browser, time and role ({role}). Screenshots must be attached separately.
+        </details>
+        {copied === 'yes' && <div className="small set-enforced" role="status" data-report-done>Report copied.</div>}
         {sent && <div className="small set-enforced" data-report-done>Your mail program should open with the letter. If nothing opened, use Copy report instead.</div>}
         {copied === 'no' && (
           <div className="report-byhand">
@@ -147,8 +148,8 @@ function ReportForm({ role, to, onClose }: { role: string; to: string; onClose: 
         <div className="row end">
           <button type="button" data-act="report-cancel" onClick={leave}>{done ? 'Close' : 'Cancel'}</button>
           <button type="button" onClick={() => download(new Blob([asText()]), 'report.txt')}>Save text</button>
-          <button type="button" className={to ? '' : 'primary'} data-act="report-copy" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : '⧉ Copy report'}</button>
-          {to && <button type="button" className="primary" data-act="report-send" onClick={send}>✉ Send</button>}
+          <button type="button" className={to ? '' : 'primary'} data-act="report-copy" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : 'Copy report'}</button>
+          {to && <button type="button" className="primary" data-act="report-send" onClick={send}>Send</button>}
         </div>
       </div>
     </div>

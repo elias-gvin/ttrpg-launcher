@@ -129,27 +129,33 @@ function storageChanged(session: Session) {
   session.lastCopy = '';
 }
 
-export function PlayerFileSettings({ session }: { session: Session }) {
+export function PlayerFileSettings({ session, expanded }: { session: Session; expanded: boolean }) {
   const storage = session.personal;
   const [change, setChange] = useState(false);
   const [error, fail] = useState('');
   if (!storage) return null;
   const blocked = unsavedOf(session).notes.size > 0;
-  return <section className="set" data-set="files">
-    <strong>Files &amp; Storage</strong>
-    <div>{storage.location}</div>
-    {storage.inBrowser && <small>Only in this browser profile on this device. Clearing site data removes these files.</small>}
-    {storage.host && !storage.inBrowser && 'showOpenFilePicker' in window &&
-      <button onClick={() => void storage.browse().catch(() => fail('Could not open this folder. Check access.'))}>Open folder</button>}
+  return <details className="file-options storage-options" data-set="files" open={expanded}>
+    <summary>Files &amp; Storage</summary>
+    <div className="storage-location">
+      <div>
+        {storage.location}
+        {storage.inBrowser && <small>Clearing site data removes your local files from this browser.</small>}
+      </div>
+      {storage.host && !change && <div className="storage-actions">
+        {!storage.inBrowser && 'showOpenFilePicker' in window &&
+          <button onClick={() => void storage.browse().catch(() => fail('Could not open this folder. Check access.'))}>Open folder</button>}
+        <button data-act="files-change" disabled={blocked} onClick={() => setChange(true)}>Change storage…</button>
+      </div>}
+    </div>
     {error && <span role="alert">{error}</span>}
-    {change || !storage.host ? <LocationChoice storage={storage} done={ok => {
+    {(change || !storage.host) && <LocationChoice storage={storage} syncMine={session.sync?.flags.mine} done={ok => {
       if (ok) storageChanged(session);
       setChange(false);
-    }} /> : <button data-act="files-change" disabled={blocked} onClick={() => setChange(true)}>Change storage…</button>}
+    }} />}
     {blocked && <small>Save your changes before switching storage.</small>}
-    <small>Send a copy works even with peer sync off.</small>
     <SyncOptions session={session} />
-  </section>;
+  </details>;
 }
 
 export function Files(props: FilesProps) {
@@ -180,6 +186,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<FileEntry | null>(() => memory.opened);
   const [naming, setNaming] = useState<string | null>(null);
+  const [actions, setActions] = useState<string>();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [boarding, setBoarding] = useState<string | null>(null);
@@ -399,8 +406,24 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
                   title={kept || opened?.name === f.name ? 'Save and close this file before sending' : 'Send a copy'}
                   aria-label={`Send a copy of ${f.name}`} onClick={() => setSharing(sharing === f.name ? undefined : f.name)}>Send</button>
               )}
-              <button className="files-act" data-act="file-rename" title="Rename" aria-label={`Rename ${f.name}`} onClick={() => { renameTyped.current = null; setRenaming(f.name); }}>✎</button>
-              <button className="files-act" data-act="file-delete" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(deleting === f.name ? null : f.name)}>🗑</button>
+              <button className="files-act" data-act="file-more" aria-label={"More actions for " + f.name}
+                aria-expanded={actions === f.name} onClick={() => {
+                  setActions(actions === f.name ? undefined : f.name);
+                  setDeleting(null);
+                }}>⋮</button>
+              {actions === f.name && (
+                <div className="file-actions">
+                  <button className="quiet" data-act="file-rename" onClick={() => {
+                    setActions(undefined);
+                    renameTyped.current = null;
+                    setRenaming(f.name);
+                  }}>Rename</button>
+                  <button className="quiet bad" data-act="file-delete" onClick={() => {
+                    setActions(undefined);
+                    setDeleting(f.name);
+                  }}>Delete…</button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -424,26 +447,32 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
     );
   };
 
+  const syncStatus = session.sync && (session.sync.flags.mine || session.sync.flags.host)
+    ? (session.sync.paused ? 'Sync paused' : session.sync.status) : undefined;
+
   /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
   const listPart = (wide || !opened) && (
     <div className="files-col">
-      <div className="files-own" data-files-own>
-        <b>✎ Your files</b>
-        {session.personal && <span>{session.personal.location}</span>}
-        {session.sync && (session.sync.flags.mine || session.sync.flags.host) &&
-          <small role="status">{session.sync.paused ? 'Sync paused' : session.sync.status}</small>}
-        {session.sync?.error && <span role="alert" className="bad-text">{session.sync.error}</span>}
-        {session.personal && <div className="file-location">
-          <ImportFiles session={session} refresh={refresh} />
-        </div>}
-      </div>
+      {(session.personal || syncStatus || session.sync?.error) && (
+        <div className="files-own" data-files-own>
+          {session.personal && <span>{session.personal.location}</span>}
+          {syncStatus && <small role="status">{syncStatus}</small>}
+          {session.sync?.error && <span role="alert" className="bad-text">{session.sync.error}</span>}
+          {session.personal && <div className="file-location">
+            <ImportFiles session={session} refresh={refresh} />
+          </div>}
+        </div>
+      )}
       <div className="files-tools">
         <button className="quiet" data-act="file-new-note" disabled={!reachable || busy} title="Make a new note (a character sheet is a note too)" onClick={() => setNaming(naming === null ? '' : null)}>＋ Note</button>
-        <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={(isGm ? 'Add notes, pictures, PDFs, boards or music from this computer. ' : 'Add pictures, PDFs or .md notes from this computer. ') + limitsTitle} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>＋ Add files…</button>
+        <button className="quiet" data-act="file-add" disabled={!reachable || busy} title={(isGm ? 'Add notes, pictures, PDFs, boards or music from this computer. ' : 'Add pictures, PDFs or .md notes from this computer. ') + limitsTitle} onClick={() => void chooseFiles(extsFor(isGm)).then(add)}>Add files…</button>
         <span className="grow" />
         <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void refresh()}>↻</button>
       </div>
-      <div className="files-limits small dim" data-files-limits title={limitsTitle}>{limitsShown}</div>
+      <details className="files-limits small dim">
+        <summary>File limits</summary>
+        <span data-files-limits title={limitsTitle}>{limitsShown}</span>
+      </details>
       {naming !== null && (
         <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
           <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
@@ -478,7 +507,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         )}
         {files === null && reachable && !note && <div className="empty-line chat-empty">Loading…</div>}
         {files?.length === 0 && (
-          <div className="empty-line chat-empty">No files yet.<br />Make a note or add a picture or a PDF.</div>
+          <div className="empty-line chat-empty">Drop files here or create a note.</div>
         )}
         {files && GROUPS.map((g) => {
           const these = files.filter((f) => g.kinds.includes(kindOf(f.name)!));
@@ -493,7 +522,6 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         {/* After the rows it speaks about, not before them (2026-12-19). */}
         {more > 0 && <div className="empty-line files-more" data-files-more>…and {more} more in your folder.</div>}
       </div>
-      {reachable && <div className="files-dropzone small" data-files-dropzone title={limitsTitle}>Drop files here · {limitsShown}</div>}
     </div>
   );
 
@@ -529,8 +557,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
       {!wide && handle}
       {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limitsShown}</span></div>}
       <div className="chat-head files-head">
-        <b>📁 Files</b>
-        {isGm && <span className="faint small files-where">in this game's folder</span>}
+        <b>Files</b>
         <span className="grow" />
         {onSettings && <button className="quiet" data-act="file-settings" disabled={isGm ? busy : !!storageBlocked} title={isGm ? undefined : storageBlocked} onClick={onSettings}>File settings</button>}
         {!onSettings && session.personal && reachable && !changing && (
@@ -559,7 +586,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         </div>
       )}
       {session.personal && (!reachable || changing) ? (
-        <LocationChoice storage={session.personal} done={switched => switched ? changed() : setChanging(false)} />
+        <LocationChoice storage={session.personal} syncMine={session.sync?.flags.mine} done={switched => switched ? changed() : setChanging(false)} />
       ) : <div className="files-body">{listPart}{openPart}</div>}
     </aside>
   );
@@ -622,7 +649,6 @@ function Opened({ session, entry, wide, leaving, onWide, onBack, onMoved, onDrop
     <div className="files-open-view" data-file-open={entry.name} data-kind={kind}>
       <div className="files-open-head">
         {!wide && back}
-        <span className="files-badge own" data-file-badge="yours" title="Your file">✎ YOURS</span>
         <span className="files-fname" title={entry.name}>{entry.name}</span>
         {wide && what && <span className="faint small files-what-line">{what}</span>}
         <span className="grow" />
@@ -633,7 +659,7 @@ function Opened({ session, entry, wide, leaving, onWide, onBack, onMoved, onDrop
       {problem && <div className="chat-note files-note" data-files-note>{problem}</div>}
       {kind === 'music' && (
         <div className="files-music small" data-files-music>
-          🎵 Playing music from the table needs the helper app, which comes later. Until then, play it in your own player: the file is in the game's folder, in files/gm/.
+          Play this file in a browser tab and share the tab’s audio from the music menu.
         </div>
       )}
       {kind === 'picture' && state?.url && (

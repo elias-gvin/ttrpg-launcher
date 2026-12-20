@@ -17,8 +17,6 @@ interface Props {
   readOnly?: boolean;
   /** Which test hooks the block carries: the panel's ("set") or Game settings' ("gm"). */
   hooks: 'set' | 'gm';
-  /** The line under the block. */
-  note: string;
 }
 
 export function ProfileBlock(p: Props) {
@@ -67,8 +65,8 @@ export function ProfileBlock(p: Props) {
       </div>
       {!p.readOnly && (
         <div className="set-row">
-          <span className="dim small grow">Picture others see when your camera is off</span>
-          <button type="button" className="quiet" data-act={gm ? 'gm-avatar' : 'set-avatar'} onClick={() => void pickAvatar().then((a) => { if (a) change({ avatar: a }); })}>{now.avatar ? '⬆ Change image' : '⬆ Upload image'}</button>
+          <span className="dim small grow">Avatar</span>
+          <button type="button" className="quiet" data-act={gm ? 'gm-avatar' : 'set-avatar'} onClick={() => void pickAvatar().then((a) => { if (a) change({ avatar: a }); })}>{now.avatar ? 'Change…' : 'Choose…'}</button>
           {now.avatar && <button type="button" className="quiet dimmed" data-act={gm ? 'gm-avatar-remove' : 'set-avatar-remove'} onClick={() => change({ avatar: null })}>Remove</button>}
         </div>
       )}
@@ -83,7 +81,6 @@ export function ProfileBlock(p: Props) {
           <button type="button" className="primary small-btn" data-act="profile-save" title="Show this to everyone (Enter)" disabled={!next} onClick={() => void save()}>Save</button>
         </div>
       )}
-      <div className="faint small">{p.note}</div>
     </>
   );
 }

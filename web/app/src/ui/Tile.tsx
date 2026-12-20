@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers } from '../rtc/media';
 import { drawnBig } from '../rtc/quality';
+import { MicOffIcon } from './icons';
 import { wantsLarge } from './avatar';
 
 /** A steady colour per name, so a person keeps theirs between sessions. */
@@ -190,7 +191,7 @@ export function Tile(p: TileProps) {
         </span>
       )}
       <span className="nameplate">
-        {!p.mic && <span className="muted" title="Microphone off">🔇</span>}
+        {!p.mic && <span className="muted" title="Microphone off" role="img" aria-label="Microphone off"><MicOffIcon size={15} /></span>}
         {p.name || '…'}{p.me ? ' (you)' : ''}
       </span>
       {!p.me && p.onVolume && (
@@ -202,7 +203,7 @@ export function Tile(p: TileProps) {
                 <input type="range" min={0} max={100} value={Math.round((p.volume ?? 1) * 100)} onChange={(e) => p.onVolume!(Number(e.target.value) / 100)} />
               </label>
               {p.onMute && p.mic && !confirming && (
-                <button className="item" data-act="mute" onClick={() => { p.onMute!(); setMenu(false); }}>🔇 Mute (they can unmute)</button>
+                <button className="item" data-act="mute" onClick={() => { p.onMute!(); setMenu(false); }}><MicOffIcon size={16} />Mute (they can unmute)</button>
               )}
               {p.onRemove && !confirming && (
                 <button className="item danger" onClick={() => setConfirming(true)}>Disconnect from table…</button>

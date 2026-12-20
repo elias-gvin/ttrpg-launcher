@@ -1,5 +1,5 @@
-import { expect, it, vi } from 'vitest';
-import { Replicas, validSync, type SyncBody } from './replicas';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Replicas, syncPreferences, validSync, type SyncBody } from './replicas';
 import { digest, Transfers, type Block } from './transfer';
 
 vi.mock('./localData', () => ({
@@ -10,6 +10,29 @@ vi.mock('./localData', () => ({
 }));
 
 const file = { name: 'Notes.md', at: 1, bytes: 3, hash: '0'.repeat(64) };
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('defaults to GM storage and player uploads, preserving saved settings per seat', () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null });
+  const gm = syncPreferences('table-gm', 'gm');
+  const player = syncPreferences('table-ann', 'player');
+  expect(gm.flags).toMatchObject({ mine: false, host: true });
+  expect(player.flags).toMatchObject({ mine: true, host: false });
+  saved.set(gm.key, JSON.stringify({ mine: true, host: false, last: 42 }));
+  saved.set(player.key, JSON.stringify({ mine: false, host: true }));
+  expect(syncPreferences('table-gm', 'gm').flags).toEqual({ mine: true, host: false, last: 42 });
+  expect(syncPreferences('table-ann', 'player').flags).toMatchObject({ mine: false, host: true });
+  expect(syncPreferences('table-ann', 'player', true).flags.host).toBe(false);
+  expect(syncPreferences('table-bob', 'player', true).flags).toMatchObject({ mine: true, host: false });
+});
+
+it('keeps sync off when existing preferences cannot be read', () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'invalid json' });
+  expect(syncPreferences('table-ann', 'player').flags.mine).toBe(false);
+  expect(syncPreferences('table-gm', 'gm').flags.host).toBe(false);
+});
+
 it('rejects invalid inventories, non-personal files and oversized metadata', () => {
   for (const f of [{ ...file, name: '../Notes.md' }, { ...file, name: 'settings.json' },
     { ...file, bytes: 20_000_000 }, { ...file, prop: 'extra' }, { ...file, hash: 'invalid' }]) {
@@ -18,15 +41,17 @@ it('rejects invalid inventories, non-personal files and oversized metadata', () 
   expect(validSync({ op: 'index', files: Array(101).fill(file) })).toBe(false);
 });
 
-it('a new device pauses for Save data and never overwrites a different replica', async () => {
+it('a new device pauses for Low bandwidth mode and never overwrites a different replica', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
   const sent: SyncBody[] = [];
-  const sync = new Replicas('new', true, {
+  const sync = new Replicas('new', 'player', true, {
     peers: () => ['bob'], ready: () => true, savingData: () => true,
     send: (_, msg) => !!sent.push(msg), changed() {},
     list: async () => [file], read: async () => new Blob(['new']), save: async () => 'copy.md',
   });
   sync.set('host', true);
-  sync.set('mine', true);
+  sync.tick();
+  expect(sync.flags.mine).toBe(true);
   expect(sync.flags.host).toBe(false);
   expect(sent).toEqual([]);
   sync.retry();

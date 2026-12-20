@@ -78,6 +78,7 @@ export function Chat({ open, ...props }: Props & { open: boolean }) {
 
 function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<typeof useChatDraft> }) {
   const history = session.chatView();
+  const [logDetails, setLogDetails] = useState(false);
   const [windowSize, setWindowSize] = useState(CHAT_PAGE_SIZE);
   const items = history.slice(-windowSize);
   const previousHeight = useRef<number | null>(null);
@@ -282,6 +283,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
       setExportError('');
     } catch { setExportError('Cannot read the logs on this device. Check browser storage.'); }
   }
+  const logStatus = session.startedAt === null ? 'idle' : session.logSaved ? 'saved' : 'off';
   const toName = people.find((p) => p.id === to)?.name;
 
   return (
@@ -290,23 +292,35 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
       {dropping && <div className="chat-drop" data-chat-drop>{canAttach ? <>📎 Drop the file to send it{toName ? ` to ${toName}` : ''}<span className="small">Pictures show in the chat; other files up to {MAX_MB} are sent to download</span></> : 'Files cannot be sent right now'}</div>}
       <div className="chat-head">
         <b>Chat</b>
-        {session.startedAt === null ? <span className="dim small" data-chat-log="idle">Between sessions · no log</span>
-          : session.logSaved
-          ? <span className="dim small" data-chat-log="saved">Session log on</span>
-          : <span className="dim small" data-chat-log="off">Session log off</span>}
-        {session.archive && <button className="quiet small" data-act="logs-export" title="All sessions saved for this seat in this browser" onClick={() => void exportLogs()}>Export logs</button>}
+        {watch ? (
+          <span className="dim small">Spectator log {session.logsSpectators ? 'on' : 'off'}</span>
+        ) : (
+          <button type="button" className="quiet small" data-chat-log={logStatus}
+            aria-expanded={logDetails} onClick={() => setLogDetails(!logDetails)}>
+            {logStatus === 'idle' ? 'Between sessions · no log' : session.logSaved ? 'Session log on' : 'Session log off'}
+            <span aria-hidden>{logDetails ? ' ▴' : ' ▾'}</span>
+          </button>
+        )}
       </div>
-      {session.logSaved && <div className="chat-notice small">The GM and permanent players can save direct messages and speech timing in session logs.{!session.canAskGm && ' GM offline. Logs may have gaps.'}</div>}
+      {logDetails && !watch && (
+        <div className="chat-log-details small">
+          {session.logSaved
+            ? 'The GM and permanent players can save session events, direct messages, rolls and speech timing. The GM also saves chat attachments.'
+            : 'No new session events are being saved.'}
+          {session.archive && <button className="quiet small" data-act="logs-export" title="All sessions saved for this seat in this browser" onClick={() => void exportLogs()}>Export logs</button>}
+        </div>
+      )}
+      {!watch && session.logSaved && !session.canAskGm && <div className="chat-notice small">GM offline. Logs may have gaps.</div>}
       {!!session.archive?.missing && <div className="warn small" role="alert">Local log incomplete. {session.archive.missing} unsaved events. <button onClick={() => session.archive?.retry()}>Retry</button></div>}
       {exportError && <div className="chat-notice small" role="status">{exportError}</div>}
       {/* Private must not silently stop being private (N9): everyone at the table is told. */}
-      {session.showPrivate && session.canAskGm && (
+      {!watch && session.showPrivate && session.canAskGm && (
         <div className="chat-notice small" data-chat-gm-reads>
-          👁 The GM sees direct messages in live chat{isGm ? ' (Game settings, “Show direct messages in my chat”)' : ''}.
+          The GM sees direct messages in live chat.
         </div>
       )}
-      {can && !session.canAskGm && (
-        <div className="chat-notice small">Text and public rolls work without the GM. Direct messages go only to the recipient. Blind rolls and chat attachments need the GM.</div>
+      {!watch && can && !session.canAskGm && (
+        <div className="chat-notice small">Text and public rolls work without the GM. Blind rolls and attachments need the GM.</div>
       )}
       <ChatDeliveryNotice session={session} inPanel />
       <div
@@ -323,9 +337,9 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
             setWindowSize(n => n + CHAT_PAGE_SIZE);
           }}>Show earlier messages ({history.length - items.length})</button>
         )}
-        {items.length === 0 && <div className="empty-line chat-empty">No messages yet.{!watch && <><br />Write to everyone or to one person, or roll with <code>/r 2d6+1</code>.</>}</div>}
+        {items.length === 0 && <div className="empty-line chat-empty">No messages yet.{!watch && <><br />Try <code>/r 2d6+1</code> to roll dice.</>}</div>}
         {items.map((it) => it.boundary
-          ? <div key={it.id} className="chat-notice small" data-session-boundary={it.boundary}>
+          ? <div key={it.id} className="chat-boundary small dim" data-session-boundary={it.boundary}>
               {it.boundary === 'start' ? 'Session started' : 'Session ended'} · {new Date(it.at).toLocaleTimeString()}
             </div>
           : <Item key={it.id} it={it} me={me} gmId={gmId} onReveal={isGm && it.roll?.blind && session.chat.some(row => row.id === it.id) ? () => session.reveal(it.id) : undefined} onView={() => view(it.id)} media={it.file ? session.mediaOf(it.id) : undefined} onGet={() => getFile(it.id)} />)}
@@ -348,11 +362,11 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           </label>
           <div className="chat-row">
             <input data-chat-input aria-label="Spectator message" value={draft.comment} maxLength={MAX_TEXT}
-              placeholder="Message to spectators" onChange={e => draft.setComment(e.target.value)} />
+              placeholder={watch && draft.includeGm ? 'Message to spectators and GM' : 'Message to spectators'} onChange={e => draft.setComment(e.target.value)} />
             <button className="primary" data-act="chat-send" disabled={!session.canComment || !draft.comment.trim()}>Send</button>
           </div>
           <span className="dim small">{!session.canComment ? 'Needs an active session, spectators and a connected GM.'
-            : session.logsSpectators ? 'The GM saves all spectator messages in the game log.' : 'Relayed by the GM’s browser. Spectator logging is off.'}</span>
+            : session.logsSpectators ? 'The GM saves all spectator messages in the game log.' : 'Relayed by the GM’s browser.'}</span>
           {note && <div role="status">{note}</div>}
         </form>
       ) : (
@@ -378,6 +392,9 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
               {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.away ? " · ☕ Away" : ""}</option>)}
             </select>
           </label>
+          {to && !rolling && session.logSaved && (
+            <div className="small dim">The GM and permanent players can save direct messages.</div>
+          )}
           {disconnected && !rolling && <div role="status" className="chat-note">Wait for {recipient.name} to reconnect or choose another recipient.</div>}
           <div className="chat-row">
             {offers.length > 0 && can && (
@@ -404,7 +421,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
               disabled={!can}
               // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
               title={!can && !session.checking && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
-              placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message, or /r 2d6+1'}
+              placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message…'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"
@@ -422,7 +439,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
             )
             : note
             ? <div className="chat-note" data-chat-note>{note}</div>
-            : <div className="dim small">{busy ? 'Sending…' : <>Type <code>/</code> for dice rolls.</>}</div>}
+            : busy && <div className="dim small">Sending…</div>}
         </form>
       )}
       {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.hasFiles ? () => session.keepChatPicture(viewed.id) : undefined} />}

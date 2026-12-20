@@ -1,6 +1,6 @@
 # Implementation handoff · web-app-v1
 
-The GM requested seven independent commits after the storage change at `36ccdb9`. The order from the last planning conversation is player archives, speech and scene events, spectators, mobile and Save data, optional file replication, an OBS recording rehearsal, then distributed recording. The UI stays in English. Automatic editing remains outside scope.
+The GM requested seven independent commits after the storage change at `36ccdb9`. The order from the last planning conversation is player archives, speech and scene events, spectators, mobile and Low bandwidth mode, optional file replication, an OBS recording rehearsal, then distributed recording. The UI stays in English. Automatic editing remains outside scope.
 
 ## 1. Session archives on permanent seats
 
@@ -22,21 +22,21 @@ Leave the spectator name blank for a generated label. Open the eye count at the 
 
 Spectator commentary is excluded from the permanent seat feeds. A separate setting under Game log allows the GM to retain all spectator commentary locally, including remarks hidden in the GM’s live chat. This defaults off and is disclosed at the composer. It requires session logging.
 
-## 4. Phone and Save data
+## 4. Phone and Low bandwidth mode
 
-Save data starts on for touch phones up to 700 px wide on first join, and follows the saved choice afterwards. Rotation alone changes only layout. Players can change the setting before or during a call. It omits camera capture at entry, renegotiates audio-only subscriptions, stops camera publication and makes music and screen streams opt-in. The board remains available, including its scene assets. Disabling the mode never starts the local camera by itself. A compact phone view shows voices, a people toggle and recent public chat. Mute stays accessible in panels. Explicit copies show their size before download.
+Low bandwidth mode starts on for touch phones up to 700 px wide on first join, and follows the saved choice afterwards. Only the mobile layout offers it before or during a call. Desktop ignores the saved mobile preference and older invitation hints. It omits camera capture at entry, renegotiates audio-only subscriptions, stops camera publication and makes music and screen streams opt-in. The board remains available, including its scene assets. Disabling the mode never starts the local camera by itself. A compact phone view shows voices, a people toggle and recent public chat. Mute stays accessible in panels. Explicit copies show their size before download.
 
 Verified initial audio-only and renegotiated SDK requests, a late video track, explicit copy approval and a 390×844 simulated phone joining without a GM. Actual data savings and audio interruptions on changing network mode need device measurements.
 
 ## 5. Optional P2P file sync
 
-The GM and permanent seats can independently opt into backing up personal files and keeping copies for others. Both switches default off. On phones only personal backup and recovery are available. Save data pauses automatic exchange, with a manual one-minute exception. Send a copy works independently.
+By default the GM stores copies for others and permanent players sync their own files. Both switches remain independent and saved choices take precedence. On phones only personal backup and recovery are available. Low bandwidth mode pauses automatic exchange, with a manual one-minute exception. Send a copy works independently.
 
 With the owner online, peers check for changes every 15 seconds. Only the first 100 eligible notes, images and PDFs within the sharing size limits are considered. No settings, links, game state, music, logs or recordings. Each participating host stores up to 100 MB per owner in separate browser storage. The UI lists copies only for their owner. A trusted host with access to the browser data can read the bytes.
 
 Every transfer is checked against its SHA-256 digest. Only the last agreed version can be updated. On another device, enable personal backup with the same seat and choose Restore while a host is online. Different versions stay separate. Restore never replaces a local file. Deleting a local file or disabling sync does not erase existing replicas. This first version has no automatic merge, deletion propagation or remote cleanup. Browser storage can be evicted. Keep an independent backup.
 
-Verified with two local WebRTC peers without a GM, including byte-for-byte recovery and isolation from the host's Files. Unit tests cover conflicting versions, Save data, lost blocks and corrupted transfers.
+Verified with two local WebRTC peers without a GM, including byte-for-byte recovery and isolation from the host's Files. Unit tests cover conflicting versions, Low bandwidth mode, lost blocks and corrupted transfers.
 
 ## 6. OBS rehearsal
 
@@ -50,7 +50,7 @@ Verified with OBS Studio 33.0.3 Flatpak, H.264 and stereo AAC at 1280×720, 30 f
 
 ## 7. Distributed recording
 
-**Record → Request recording** is available to the GM during play. The request starts no recorder. Each permanent seat can decline, record locally or record and send. The GM sees each response. Guests, spectators and OBS pages cannot participate. The local recording indicator opens the stop controls. Save data disables uploads. Enabling uploads again takes an explicit action.
+**Record → Request recording** is available to the GM during play. The request starts no recorder. Each permanent seat can decline, record locally or record and send. The GM sees each response. Guests, spectators and OBS pages cannot participate. The local recording indicator opens the stop controls. Low bandwidth mode disables uploads. Enabling uploads again takes an explicit action.
 
 Each browser records its own outgoing camera and microphone together, respecting mute and device changes. The GM can also opt into separate screen, music and board clips. The board capture samples the Excalidraw drawing canvas at 5 fps, omitting controls and cursor overlays. Tracks use MediaRecorder and live in per-game, per-seat IndexedDB, separate from documents and replicas. There is no automatic editing.
 

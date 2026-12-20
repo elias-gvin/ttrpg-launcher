@@ -89,8 +89,8 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
       }} />
     {session.canAnnotate && <details className="marks-tools" onToggle={e => { if (!e.currentTarget.open) choose(undefined); }}
         onKeyDown={e => e.stopPropagation()}>
-      <summary>Annotations {marks.length || ''}</summary>
-      {session.isGm && <label><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>}
+      <summary>Annotations{scene && session.isGm && ' on'} {marks.length || ''}</summary>
+      {session.isGm && <label className="inline"><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>}
       {scene && <>
         <small>Temporary · permanent players only. Turning off clears all marks.</small>
         <div className="row">{(['Pin','Arrow','Pen'] as const).map(t =>
@@ -103,7 +103,7 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
           <button onClick={() => session.annotate({change:m.id,label})} title="Apply the label typed above">Relabel {m.label || i+1}</button>
           <button onClick={() => session.annotate({remove:m.id})}>Remove</button>
         </div>)}
-        {session.isGm && <button onClick={() => session.allowMarks(true)}>Clear all</button>}
+        {session.isGm && marks.length > 0 && <button onClick={() => session.allowMarks(true)}>Clear all</button>}
       </>}
     </details>}
   </>;

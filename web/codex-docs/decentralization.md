@@ -44,18 +44,18 @@ Ownership means who can authorize a change. Storage means who has a copy. Availa
 
 **Agreed.** Each seat starts with local files. Sending a copy works independently. A recipient can edit or delete the delivered copy without affecting the original. No seats are required to provide storage. Guests, spectators and OBS outputs never host replicas.
 
-The GM suggested separating the choice to synchronize a seat’s own files from volunteering storage on a device. These combinations describe behavior. UI labels and exact preference scopes are still proposals.
+The two choices are independent. Defaults apply per game and seat in this browser when there is no saved choice.
 
 | Mode | Sync my files | Store replicas for others | Example |
 | --- | --- | --- | --- |
-| Off | No | No | Default on every device |
-| My files only | Yes | No | Phone after opting in, conserving traffic and space |
+| Off | No | No | Local files and explicit delivery only |
+| My files only | Yes | No | Default for permanent players, including phones |
 | Full | Yes | Yes | Desktop with storage to spare |
-| Storage only | No | Yes | GM helping players without distributing preparation |
+| Storage only | No | Yes | Default for the GM, keeping preparation local |
 
 The GM may opt into syncing personal files too. Never replicate the entire workspace. Exclude game configuration, credentials, device settings, session logs, recovery snapshots and unrelated metadata. Keep live gameplay and profiles independent of file sync.
 
-**No volunteers.** If everybody selects My files only and nobody can hold another copy, preserve local work and show “No backup peers available. Your files are saved on this device only.” Never turn on GM storage implicitly. If a previously confirmed replica is offline, report the last confirmation and pending changes separately. Losing contact does not prove that the earlier copy disappeared.
+**No available host.** If nobody can hold another copy, preserve local work and report that no backup peer is available. Respect a GM who disabled storage. If a previously confirmed replica is offline, report the last confirmation and pending changes separately. Losing contact does not prove that the earlier copy disappeared.
 
 ### Phone controls
 
@@ -63,16 +63,16 @@ The GM may opt into syncing personal files too. Never replicate the entire works
 
 | Control | Effect |
 | --- | --- |
-| Save data | Keep voices, text, dice and access to the board. Stop sending and requesting camera video. Offer screen sharing, music and large scene assets on demand. Pause automatic file sync while retaining the queue. |
-| Sync my files | Off initially. When enabled, only this seat’s documents participate. In data saver, show the pending size and offer a one-time sync. Otherwise transfer automatically when connected and space allows. |
+| Low bandwidth mode | Keep voices, text, dice and access to the board. Stop sending and requesting camera video. Offer screen sharing and music on demand. Pause automatic file sync while retaining the queue. |
+| Sync my files | On initially. Only this seat’s documents participate. In Low bandwidth mode offer a one-minute sync. Otherwise transfer automatically when connected and space allows. |
 
-Offer **Save data** before joining so the phone can skip the initial video streams. Turning it off leaves the local camera off until the player starts it and preserves the player's sync preference. Local edits, roster updates and session rules continue in both modes. Keep the choice of initial default open until tested.
+Offer **Low bandwidth mode** before joining so the phone can skip the initial video streams. Turning it off leaves the local camera off until the player starts it and preserves the player's sync preference. Local edits, roster updates and session rules continue in both modes.
 
-Show the local collection size separately from any estimate of available browser space. Keep copies sent explicitly through **Send a copy** independent of sync. In data saver show the size before receiving the bytes. A manual transfer never enables ongoing synchronization.
+Show the local collection size separately from any estimate of available browser space. Keep copies sent explicitly through **Send a copy** independent of sync. In Low bandwidth mode show the size before receiving the bytes. A manual transfer never enables ongoing synchronization.
 
 If space is insufficient, pause incoming transfers, identify the pending file and offer retry. Preserve local originals and unsent edits. Distinguish a failed local save from pending sync. If no eligible peer is reachable, show that the latest changes are local. Never claim a backup until a second device acknowledges the write. A phone does not volunteer storage through these two controls.
 
-**Implementation boundary.** See [delivery notes](delivery.md) for the current phone controls, queued copies and opt-in per-seat replication. Verify savings with actual inbound and outbound traffic. Merely hiding a video tile leaves its stream running.
+**Implementation boundary.** See [delivery notes](delivery.md) for the current phone controls, queued copies and per-seat replication. Verify savings with actual inbound and outbound traffic. Merely hiding a video tile leaves its stream running.
 
 ### Switching devices
 

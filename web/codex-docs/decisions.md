@@ -42,7 +42,7 @@ For music, sharing audio from a browser tab is a candidate for the standard setu
 
 **GM preference.** Prioritize the table, chat and audio. There is no need to display everyone all the time. Playing without participant video should be a useful option. A permanent ban on video has not been decided.
 
-**GM clarification.** One switch for saving mobile data should turn off unnecessary traffic. The earlier wording about power saving was a typo. Keep personal file sync a separate opt-in.
+**GM clarification.** **Low bandwidth mode** appears only in the mobile layout. It pauses automatic file transfers while keeping the personal sync preference intact.
 
 **Codex proposal for playtesting.** Give the shared board or screen the main area. Show who is speaking and a participant count. A tap reveals who is present, including spectators, so a player can check the audience without keeping a grid open. External OBS links stay outside the count. Without a visual, show the current conversation and rolls. Start in voice mode without requesting a camera. Show the difference between receiving other cameras and publishing your own.
 
@@ -62,7 +62,7 @@ The layout follows available space. Rotating a phone or resizing a desktop windo
 2. Collect the original tracks on the editor’s machine through an optional direct peer transfer. Reuse file transfer where practical. Keep large recordings out of general campaign replication.
 3. Keep timestamps and source IDs with the tracks. Preserve the board or shared screen and music as separate sources where requested.
 
-**First implementation to playtest.** The player can decline, record locally or record and send. Save data disables uploads. The GM can finish capture and allow time for delivery before ending the request. The browser keeps independent clips and exports a manifest with approximate offsets and gaps. See the [limits and test results](delivery.md#7-distributed-recording). The existing decision about OBS indicators covers external recording only.
+**First implementation to playtest.** The player can decline, record locally or record and send. Low bandwidth mode disables uploads. The GM can finish capture and allow time for delivery before ending the request. The browser keeps independent clips and exports a manifest with approximate offsets and gaps. See the [limits and test results](delivery.md#7-distributed-recording). The existing decision about OBS indicators covers external recording only.
 
 ## Prior GM decisions carried into this discussion
 
@@ -104,7 +104,7 @@ These describe desired behavior. Implementation and verification are separate.
 - The GM changes the whole workspace after leaving the table. Copy `table.json`, `games/` and `removed/` including private invitations and logs. Leave unrelated items at the workspace root alone. Players change only their dedicated seat folder, including note history and deleted files. Device preferences and pending deliveries remain in the browser.
 - Copy only into an empty workspace or empty seat subfolder to avoid merging different campaigns or overwriting newer edits. Keep the previous location active until copying succeeds. A failed transfer can leave a partial destination. Report it and keep the originals intact.
 - Use limited local Markdown recovery snapshots. Leave Git entirely to the user. Snapshot frequency, retention, conflict UI and deleted-file recovery details remain open.
-- Build local files and explicit delivery first. Add [optional peer synchronization](decentralization.md#optional-file-synchronization) separately. This replaces the earlier plan for a mandatory GM backup. No volunteer means local storage only. Never assign a host automatically.
+- **2026-12-20.** When [peer synchronization](decentralization.md#optional-file-synchronization) is available, the GM starts with storage for others enabled and permanent players start with personal sync enabled. This replaces the earlier default of both switches off. Respect each saved choice. A confirmed transfer is still required before reporting a copy exists.
 
 ### Live chat and queued copies · agreed
 

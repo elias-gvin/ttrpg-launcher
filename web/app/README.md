@@ -318,8 +318,8 @@ where the value differs. Auto divides 2500 kbps by the number of counted connect
 and limits each camera copy to 250–800 kbps. Screen shares have separate caps.
 
 **Options…** beside an invitation or video recording link makes a configured copy.
-A per-connection receive limit can reduce the video requested. An invitation can start
-with **Save data**. An OBS link can pin **Best** or **Same as the call**. Copying a
+A per-connection receive limit can reduce the video requested. An OBS link can
+pin **Best** or **Same as the call**. Copying a
 profile leaves current connections and other links alone. Access still comes from
 the original invitation.
 
@@ -376,7 +376,7 @@ have no Files panel. The GM still admits people to the game. Once admitted, a pl
 can keep reading and editing local files through a GM disconnect.
 
 - Use **File settings** in Files to reach **Files & Storage**. This is where the GM and
-  permanent players manage their own folders and opt into peer sync. **Open folder**
+  permanent players manage their own folders and peer sync. **Open folder**
   uses a browser picker where supported. The GM's collection lives under
   `games/<game-id>/files/gm/` in the workspace. Board and music files stay local.
 - Players choose storage when they first open Files. **Choose folder** makes a dedicated
@@ -385,8 +385,14 @@ can keep reading and editing local files through a GM disconnect.
   **Download** exports the last saved file. Save and close open notes before using
   **Change storage**. When switching, choose whether to copy your files.
   Both options leave originals in place. A missing folder or a missing grant requires user action.
+- With peer sync available, permanent players start with **Sync my files** on. The GM
+  starts with **Store copies for others in this browser** on (100 MB per seat).
+  The other switch starts off for each role. Saved choices take precedence.
+  The GM and any permanent players who enable storage can read synced notes,
+  pictures and PDFs through their browser storage. Disabling sync leaves existing
+  copies in place. Low bandwidth mode pauses automatic exchange.
 - A personal link on another device opens the same seat with that device’s storage.
-  There is no automatic folder replication. Clearing site data can remove browser
+  Use **Restore** to retrieve an available copy. Clearing site data can remove browser
   files, saved permissions, receipts and pending copies. Keep a separate backup.
 - To bring over previous files, connect to the GM, open **Import from GM** and choose
   each file. Only the admitted owner can request their old folder. The source stays
@@ -471,16 +477,13 @@ count from the receiver's own description. The roster says `music: true` while i
 and pages fetch the stream only then (like the screen). Recording pages play it wherever
 their sound is on, except a one-person link.
 
-**The music bar** in the top bar, while music plays, for everyone at the table: "🎵 Music",
-their own volume and **Mute for me** (kept on this device, `musicVolume`/`musicMuted` in the
-prefs; the volume starts at 70 %). Players cannot stop it. The GM's bar also has the level
-sent to everyone and ⏹ Stop. The GM's page plays what is sent (after the level) only when the
-input is "TTRPG Music" or the GM ticks **Hear it here** (`data-music-hear`): any other input
-already reaches the GM, and an input named "Monitor of …" (a real output) would loop the
-voices back, so the menu marks those with ⚠ and the bar warns. A tab normally plays itself. **Monitor outgoing audio** adds a local
-preview after **Sent to everyone**. It starts off. Use headphones and expect a possible
-echo from the original tab. The preview excludes network effects and personal volume
-settings on other devices. The picker
+**The music bar** gives players a volume slider and **Mute for me** or **Unmute for me**.
+The browser remembers their volume (initially 70%) and mute setting. The GM has two rows.
+**Table volume** and **Stop** affect everyone. **My volume** and **Mute for me** affect
+only the GM's local playback. Each new source starts muted for the GM. **Unmute for me**
+plays the outgoing mix after the table volume adjustment. A tab may still play its own
+audio and cause an echo. The app warns about “Monitor of …” inputs because they can
+send players' voices back to them. The tab picker
 asks for a tab only (`systemAudio: 'exclude'`, a window or screen is refused). ☕ Away silences the music for the person away; the
 GM away sends silence until back. Title, cover and play/pause come later with an optional
 helper on the GM's machine (MPRIS over a localhost WebSocket).
@@ -488,10 +491,16 @@ helper on the GM's machine (MPRIS over a localhost WebSocket).
 ## On a phone (N13)
 
 Players' and spectators' pages switch to a phone layout under 700 px wide or 480 px high
-(`PHONE_QUERY` in `src/ui/Table.tsx`, class `.table.phone`; never the GM's page): panels
+(`PHONE_QUERY` in `src/ui/phone.ts`, class `.table.phone`). Panels
 cover the screen with a ✕, the rail moves into the bottom bar, the bottom bar shows icons
 only, the faces fill the screen in one or two columns (`phonePlan` in `src/ui/layout.ts`),
 and a share or the board sits on top of them (at the left when the phone is sideways).
+
+**Low bandwidth mode** is available only in the mobile layout before joining and at
+the table. It keeps voice, chat and the board, turns off cameras, pauses automatic
+file sync and lets players request screen sharing and music separately. The desktop
+layout ignores the saved mobile preference and the `data=1` hint in older invitations.
+Switching to desktop during a call leaves the local camera off.
 
 ## Checks
 

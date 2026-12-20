@@ -41,11 +41,15 @@ interface IO {
 const QUOTA = 100_000_000;
 type Peer = { files: Version[]; at: number; pending?: Version; since?: number };
 interface Flags { mine: boolean; host: boolean; last?: number }
+type SyncRole = 'gm' | 'player';
 
-export function syncPreferences(scope: string, mobile: boolean) {
+export function syncPreferences(scope: string, role: SyncRole, mobile = false) {
   const key = 'table.sync.' + scope;
   let stored: Partial<Flags> = {};
-  try { stored = JSON.parse(localStorage.getItem(key) || '{}') ?? {}; } catch { /* default off */ }
+  try {
+    const saved = localStorage.getItem(key);
+    stored = saved === null ? { mine: role === 'player', host: role === 'gm' } : JSON.parse(saved) ?? {};
+  } catch { /* Unreadable preferences must not start sharing files. */ }
   const flags: Flags = { mine: stored.mine === true, host: !mobile && stored.host === true, last: stored.last };
   return { flags, key };
 }
@@ -73,8 +77,8 @@ export class Replicas {
   skipped = 0;
   bytes = 0;
 
-  constructor(private scope: string, readonly mobile: boolean, private io: IO) {
-    const prefs = syncPreferences(scope, mobile);
+  constructor(private scope: string, role: SyncRole, readonly mobile: boolean, private io: IO) {
+    const prefs = syncPreferences(scope, role, mobile);
     this.settings = prefs.key;
     this.flags = prefs.flags;
     this.bases = new LocalData('replica-bases', scope);

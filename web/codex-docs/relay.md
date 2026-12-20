@@ -28,7 +28,7 @@ window.tableConfig.features.sfu = true;
 ## During play
 
 - Start a session and turn on the GM camera. In **Video on this device → Experimental camera relay**, check the displayed host. Supply a publish token if required and choose **Publish my camera**. The client generates a fresh random stream name. The roster advertises it only to admitted permanent seats. Tokens stay in memory on the device using them.
-- Each player may choose **View GM camera** and supply a read token. This requires full video, no receive limit and **Save data** off. No link enables the feature. Leave it off on constrained devices. There is one shared video encoding with the GM’s sending limits.
+- Each player may choose **View GM camera** and supply a read token. This requires full video, no receive limit and **Low bandwidth mode** off. No link enables the feature. Leave it off on constrained devices. There is one shared video encoding with the GM’s sending limits.
 - Check **Connection details** for the SFU path. The player acknowledges receipt after decoding video. Only that player's direct GM camera sender pauses. The direct audio connection stays open. **Return to direct video** is available to either party. A brief interruption or overlapping traffic is possible during a switch.
 - Lost acknowledgements expire after 7 seconds. The client checks for a stall after 8 seconds without new decoded frames. Connection setup times out after 15 seconds. Checks run on the room timer and can be delayed by a suspended tab. A failure returns to direct video and can increase the GM's upload.
 - End the session or stop publishing before changing configuration. To roll back, turn off `features.sfu`, clear the templates and reload. Revoke tokens at the server if needed.

@@ -262,7 +262,7 @@ try {
     const files = await folderFiles(ann, '/Sheet.md');
     const got = Object.values(files)[0];
     if (!got?.includes('HP **12**')) throw new Error('the folder has: ' + JSON.stringify(files));
-    if (!(await has(ann, '[data-file-badge=yours]'))) throw new Error('no "yours" badge on her own note');
+    if ((await text(ann, '.files-open-head .files-fname')) !== 'Sheet.md') throw new Error('missing note title');
     // Opened wide (nothing is shown in the middle); "To the side" keeps the open note and its text.
     if ((await attr(ann, '[data-files]', 'data-files-size')) !== 'wide') throw new Error('the files did not open wide');
     await click(ann, '[data-act=files-size]');
@@ -322,11 +322,13 @@ try {
     await until('the picture shown', () => ann.evaluate(() => document.querySelector('[data-file-img]')?.naturalWidth === 300), 20000);
     await click(ann, '[data-act=file-back]');
     await until('the list', async () => (await listed(ann))?.includes('map.png'), 15000);
+    await click(ann, '[data-file="map.png"] [data-act=file-more]');
     await click(ann, '[data-file="map.png"] [data-act=file-rename]');
     await until('the rename field', () => has(ann, '[data-files-rename]'), 3000);
     await fill(ann, '[data-files-rename]', '../../Old map');
     await submit(ann, '[data-files-rename]');
     await until('renamed', async () => (await listed(ann))?.includes('Old map.png'), 15000);
+    await click(ann, '[data-file="Old map.png"] [data-act=file-more]');
     await click(ann, '[data-file="Old map.png"] [data-act=file-delete]');
     await click(ann, '[data-act=file-delete-ok]');
     await until('deleted', async () => !(await listed(ann))?.includes('Old map.png'), 15000);
@@ -351,8 +353,9 @@ try {
     await until('Ann\'s list', async () => (await listed(ann)) !== null, 10000);
     const limits = (await text(ann, '[data-files-limits]')).trim();
     if (!limits.includes('PDF up to 3.2 MB') || !limits.includes('200 kB')) throw new Error('limits under "Add files": ' + limits);
-    const zone = (await text(ann, '[data-files-dropzone]')).trim();
-    if (!zone.includes(limits)) throw new Error('drop line: ' + zone);
+    if (await has(ann, '[data-files-dropzone]')) throw new Error('permanent drop area duplicates the limits');
+    await click(ann, '.files-limits summary');
+    await until('limits visible on request', () => has(ann, '.files-limits[open] [data-files-limits]'), 3000);
     // The file dialog offers PDF (the GM, 02:29: "don't see pdfs when trying to add new file").
     const accept = await ann.evaluate(() => new Promise((resolve) => {
       const orig = HTMLInputElement.prototype.click;
@@ -568,6 +571,7 @@ try {
     await until('delivery confirmed', async () => !await pending());
     const gifts = (await listed(bob)).filter(name => name.startsWith('Gift'));
     if (gifts.length !== 1 || Object.keys(await folderFiles(ann, '/Gift.png')).length) throw new Error('duplicated or misaddressed gift');
+    await click(bob, '[data-file="Gift.png"] [data-act=file-more]');
     await click(bob, '[data-file="Gift.png"] [data-act=file-delete]');
     await click(bob, '[data-act=file-delete-ok]');
     await until('Bob’s copy removed', async () => (await listed(bob))?.includes('Gift.png') === false);

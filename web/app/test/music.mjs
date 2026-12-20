@@ -258,8 +258,8 @@ try {
     await until('the music menu with inputs', async () => (await gm.$$('[data-act=music-device]')).length > 0, 5000);
     if (!(await has(gm, '[data-act=music-tab]'))) throw new Error('no "Music from a browser tab…"');
     const names = await gm.evaluate(() => [...document.querySelectorAll('[data-act=music-device]')].map((b) => b.textContent));
-    // No "TTRPG Music" device on a test machine: the menu says so.
-    if (!(await has(gm, '[data-music-no-device]'))) throw new Error('no note about the missing music device');
+    if (await has(gm, '[data-music-no-device]')) throw new Error('missing optional device shown as a problem');
+    if (!await has(gm, '[data-menu=music] button:first-of-type[data-act=music-tab]')) throw new Error('browser tab should be first');
     await click(gm, '[data-act=music-menu]');
     return names.join(', ');
   });
@@ -287,13 +287,11 @@ try {
       throw new Error('Ann hears nothing: peak ' + peak);
     });
     if (!(await attr(gm, '[data-act=music-menu]', 'aria-label')).includes('Music is playing')) throw new Error('the button does not say the music is playing');
-    // The fake input is not "TTRPG Music": the GM's page does not play it back (it could loop), until asked.
-    if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM\'s page plays an input that is not the music device');
-    if (await gm.evaluate(() => document.querySelector('[data-music-hear]')?.checked !== false)) throw new Error('"Hear it here" is not there, or is ticked');
-    await click(gm, '[data-music-hear]');
-    await until('the GM hears it after ticking', async () => (await music(gm)).playing, 5000);
-    await click(gm, '[data-music-hear]');
-    await until('and not after unticking', async () => !(await has(gm, 'audio[data-music-sound]')), 5000);
+    if (await has(gm, 'audio[data-music-sound]')) throw new Error('the GM hears a new source by default');
+    await click(gm, '[data-act=music-mute]');
+    await until('the GM hears it after unmuting', async () => (await music(gm)).playing, 5000);
+    await click(gm, '[data-act=music-mute]');
+    await until('the GM muted only local playback', async () => !(await has(gm, 'audio[data-music-sound]')), 5000);
     return `peak ${peak.toFixed(3)}`;
   });
 

@@ -245,6 +245,15 @@ describe('the phone layout (N13)', () => {
     expect(phonePlan(false, 3, 378, 740).mode).toBe('grid');
     expect(phonePlan(true, 0, 378, 740).share!.w).toBe(378);
   });
+  it('gives the board all but the speaker strip in data-saving mode', () => {
+    for (const [width, height] of [[378, 740], [830, 290]]) {
+      const strip = phonePlan(true, 1, width, height, FILL, true);
+      expect(strip.mode).toBe('top');
+      expect(strip.share).toEqual({ w: width, h: height - GAP - 44 });
+      expect(strip.faces).toEqual({ w: width, h: 44 });
+      expect(phonePlan(false, 1, width, height, FILL, true).faces.h).toBe(height);
+    }
+  });
   it('survives an empty stage', () => {
     expect(fillGrid(0, 300, 300).w).toBe(0);
     expect(fillGrid(3, 0, 0).w).toBe(0);

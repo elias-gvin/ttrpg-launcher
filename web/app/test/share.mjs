@@ -547,7 +547,7 @@ try {
     await until('Ann\'s own look is back', async () => { const l = await look(ann); return l.mark === 'background' && l.font === 'serif'; }, 10000);
     await click(ann, '[data-act=look-reset]');
     await until('all back to the theme\'s own', async () => { const l = await look(ann); return l.mark === '' && l.font === 'default' && l.bg === plain.bg; }, 5000);
-    if (!(await disabled(ann, '[data-act=look-reset]'))) throw new Error('the reset is still offered with nothing to reset');
+    if (await has(ann, '[data-act=look-reset]')) throw new Error('the reset is still offered with nothing to reset');
     await click(gm, '[data-act=go-table]');
   });
 

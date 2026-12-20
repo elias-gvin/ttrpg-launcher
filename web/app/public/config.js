@@ -8,9 +8,9 @@ window.tableConfig = {
   features: {
     peerSync: true,
     browserRecording: false,
-    boardAnnotations: false,
-    adaptiveBitrate: false,
-    liveStreamReconfiguration: false,
+    boardAnnotations: true,
+    adaptiveBitrate: true,
+    liveStreamReconfiguration: true,
     sfu: false,
   },
 };

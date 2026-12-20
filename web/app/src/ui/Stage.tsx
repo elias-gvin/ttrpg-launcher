@@ -34,6 +34,8 @@ interface Props {
   board?: ReactNode;
   /** A player's page on a phone (N13): the faces fill the screen, a share sits on top of them. */
   phone?: boolean;
+  /** A single speaking indicator replaces the grid in the phone's data-saving view. */
+  voiceStrip?: boolean;
   /**
    * 📁 Files in the wide size (the GM, 2026-12-19): they take the middle, the faces go to a
    * strip on top. Given as the place to hold them (Table moves one element in, as the board
@@ -44,7 +46,7 @@ interface Props {
   files?: (el: HTMLDivElement | null) => void;
 }
 
-export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone, files }: Props) {
+export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, big: bigKey, hint, board, phone, voiceStrip, files }: Props) {
   const box = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
@@ -114,7 +116,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   const hintLine = hint ? <div className={'empty-line stage-hint' + (alone ? ' alone' : '')} ref={hintBox} data-stage-hint role="status"><span>{hint}</span></div> : null;
   const withHint = hint && !alone ? ' with-hint' : '';
   const shareAspect = share ? aspect : board ? FILL : 16 / 9;
-  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect)
+  const p = phone ? phonePlan(shown, tiles.length, size.w, size.h, shareAspect, voiceStrip)
     // The files take whatever room the strip of faces on top leaves.
     : wide ? plan('top', true, tiles.length, size.w, size.h, FILL)
     : plan(layout, shown, tiles.length, size.w, size.h, shareAspect);

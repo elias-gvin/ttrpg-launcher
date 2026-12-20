@@ -416,7 +416,7 @@ try {
     return `downloaded in ${ms} ms`;
   });
 
-  await check('"Show me private messages": everyone is told; the GM sees new messages between players, marked, and not older ones (N9)', async () => {
+  await check('"Show me private messages": direct message participants are told; the GM sees new messages between players, marked, and not older ones (N9)', async () => {
     const notice = (p) => has(p, '[data-chat-gm-reads]');
     for (const p of [gm, ann, bob, eye]) if (await notice(p)) throw new Error('a notice before the switch is on');
     await showSettings();
@@ -424,10 +424,11 @@ try {
     if (await gm.evaluate(() => document.querySelector('[data-game-show-private]').checked)) throw new Error('on by default');
     await click(gm, '[data-game-show-private]');
     await click(gm, '[data-act=go-table]');
-    for (const p of [gm, ann, bob, eye]) {
+    for (const p of [gm, ann, bob]) {
       if ((await attr(p, '[data-act=chat-toggle]', 'aria-pressed')) !== 'true') await click(p, '[data-act=chat-toggle]');
       await until('the notice in every chat', () => notice(p), 10000);
     }
+    if (await notice(eye)) throw new Error('irrelevant direct message notice in spectator chat');
     if (!(await text(ann, '[data-chat-gm-reads]')).includes('The GM sees direct messages in live chat')) throw new Error('notice: ' + await text(ann, '[data-chat-gm-reads]'));
     await say(ann, 'the GM may read this', 'Bob');
     await until('the GM sees it', () => shows(gm, 'the GM may read this'), 10000);

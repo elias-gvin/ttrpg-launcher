@@ -13,7 +13,7 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
 }
 
-export function LocationChoice({ storage, done }: { storage: PersonalFiles; done: (changed: boolean) => void }) {
+export function LocationChoice({ storage, syncMine, done }: { storage: PersonalFiles; syncMine?: boolean; done: (changed: boolean) => void }) {
   const [change, setChange] = useState<StorageChange<void>>();
   const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
     const before = storage.host;
@@ -24,9 +24,8 @@ export function LocationChoice({ storage, done }: { storage: PersonalFiles; done
   return (
     <div className="file-options" data-storage>
       <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
-      {storage.host
-        ? <span>Choose a location, then decide whether to copy your files.</span>
-        : <span>Only this seat uses these files. You choose which copies to send. Other devices have their own files.</span>}
+      {storage.host && <span>Choose a location, then decide whether to copy your files.</span>}
+      {syncMine && <span>Peer sync is on. The GM and other players who store copies can read synced files. You can turn it off in File settings.</span>}
       {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
       <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
         disabled={!storage.canPick || storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
@@ -161,7 +160,7 @@ export function SyncOptions({ session, scope }: { session: Session | null; scope
   const [, update] = useState(0);
   useLayoutEffect(() => session?.subscribe(() => update(n => n + 1)), [session]);
   if (!features.peerSync || (!sync && !scope)) return null;
-  const prefs = !sync && scope ? syncPreferences(scope, false) : undefined;
+  const prefs = !sync && scope ? syncPreferences(scope, 'gm') : undefined;
   const { mine, host, last } = (sync ?? prefs!).flags;
   function set(key: 'mine' | 'host', value: boolean) {
     if (sync) sync.set(key, value);
@@ -179,12 +178,13 @@ export function SyncOptions({ session, scope }: { session: Session | null; scope
     }).catch(() => undefined);
   }}>
     <summary>Peer sync · {mine || host ? sync?.paused ? 'paused' : 'on' : 'off'}</summary>
+    {session?.personal && <small>Send a copy works even with peer sync off.</small>}
     <p>Trusted permanent players and the GM can keep copies. Anyone with access to their browser storage could read them.</p>
     <label><input type="checkbox" data-act="sync-mine" checked={mine} onChange={e => set('mine', e.target.checked)} /> Sync my files</label>
     <small>Notes, pictures and PDFs up to 3.2 MB each. Deletions stay local. Switching off leaves saved copies in place.</small>
     {!sync?.mobile && <label><input type="checkbox" data-act="sync-host" checked={host} onChange={e => set('host', e.target.checked)} /> Store copies for others in this browser (100 MB per seat)</label>}
-    {free !== undefined && <div>Estimated browser space left · {sizeText(free)}</div>}
-    {(mine || host) && sync?.paused && <div>Automatic sync paused by Save data.</div>}
+    {free !== undefined && <div>Browser space left · ~{free >= 1_000_000_000 ? (free / 1_000_000_000).toFixed(1) + ' GB' : sizeText(free)}</div>}
+    {(mine || host) && sync?.paused && <div>Low bandwidth mode pauses automatic sync.</div>}
     {!sync && <small>Sync runs while you are at the table.</small>}
     {error && <div role="alert">{error}</div>}
     {mine && sync && session && <>

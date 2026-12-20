@@ -166,8 +166,7 @@ try {
       await scrollTo('devices');
       await until('Mic, camera and sound is marked', async () => (await current()) === 'devices', 3000);
       await scrollTo('theme');
-      await until('Theme is marked (a shortcut with its own place)', async () => (await current()) === 'theme', 3000);
-      if (!(await has(gm, '.gs-nav [data-nav=look].inside'))) throw new Error('its section is not marked lightly');
+      await until('Appearance stays marked within Theme', async () => (await current()) === 'look', 3000);
       await gm.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
       await until('the last section is marked at the very bottom', async () => (await current()) === 'game', 3000);
       // A click: marked at once, and still marked once the page has glided there.
@@ -184,19 +183,16 @@ try {
     }
   });
 
-  await check('a shortcut to a folded part opens it on the first click, folds it on the second, and follows the folds on the sheet', async () => {
-    const expanded = (nav) => attr(gm, `.gs-nav [data-nav=${nav}]`, 'aria-expanded');
+  await check('settings list only sections, with separate streams available in Recording & Logs', async () => {
+    const ids = await gm.$$eval('.gs-nav [data-nav]', nodes => nodes.map(n => n.dataset.nav));
+    if (ids.join() !== 'people,files,you,devices,look,quality,recording,game') throw new Error('navigation: ' + ids);
     await click(gm, '.gs-nav [data-nav=files]');
     if (!await has(gm, '[data-anchor=files] [data-sync]') || await has(gm, '[data-gm-row] [data-act=files]')) throw new Error('file settings must be separate');
-    const streams = () => attr(gm, '[data-act=streams]', 'aria-expanded');
-    await click(gm, '.gs-nav [data-nav=streams]');
-    await until('streams open', async () => (await streams()) === 'true' && (await expanded('streams')) === 'true', 3000);
-    await click(gm, '[data-act=streams]');
-    await until('folded on the sheet: the shortcut follows', async () => (await expanded('streams')) === 'false', 3000);
-    await click(gm, '.gs-nav [data-nav=streams]');
-    await until('streams open again', async () => (await streams()) === 'true', 3000);
-    await click(gm, '.gs-nav [data-nav=streams]');
-    await until('streams folded by the second click', async () => (await streams()) === 'false' && (await expanded('streams')) === 'false', 3000);
+    await click(gm, '.gs-nav [data-nav=recording]');
+    for (const state of ['true', 'false']) {
+      await click(gm, '[data-act=streams]');
+      await until('streams expanded=' + state, async () => (await attr(gm, '[data-act=streams]', 'aria-expanded')) === state, 3000);
+    }
   });
 
   await check('before Start session a permanent player can enter the idle table alone', async () => {

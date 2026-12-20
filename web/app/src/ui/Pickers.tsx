@@ -33,19 +33,16 @@ function LayoutIcon({ id }: { id: LayoutPref }) {
 }
 
 /** Where the faces go: small drawings of the screen (GM, 2026-12-17 and 12-18). */
-export function LayoutPicker(p: { value: LayoutPref; onChange: (l: LayoutPref) => void; full?: boolean }) {
+export function LayoutPicker(p: { value: LayoutPref; onChange: (l: LayoutPref) => void }) {
   return (
-    <>
-      <div className={'layout-icons' + (p.full ? ' full' : '')} role="radiogroup" aria-label="Layout">
-        {LAYOUTS.map((l) => (
-          <button key={l.id} type="button" role="radio" aria-checked={p.value === l.id} className={p.value === l.id ? 'on' : ''} data-layout-pick={l.id} title={l.what} onClick={() => p.onChange(l.id)}>
-            <LayoutIcon id={l.id} />
-            <span>{p.full ? l.label : l.short}</span>
-          </button>
-        ))}
-      </div>
-      <div className="faint small">{LAYOUTS.find((l) => l.id === p.value)?.what}.{p.value !== 'speaker' && ' Without a shared screen the faces always fill the space.'}</div>
-    </>
+    <div className="layout-icons" role="radiogroup" aria-label="Layout">
+      {LAYOUTS.map((l) => (
+        <button key={l.id} type="button" role="radio" aria-checked={p.value === l.id} className={p.value === l.id ? 'on' : ''} data-layout-pick={l.id} title={l.what} onClick={() => p.onChange(l.id)}>
+          <LayoutIcon id={l.id} />
+          <span>{l.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -157,32 +154,25 @@ export function BackgroundPicker(p: { base: 'dark' | 'light'; value: string | un
 
 /** The interface font (2026-12-19): each choice drawn in its own face. */
 export function FontPicker(p: { value: FontId; onChange: (f: FontId) => void }) {
-  const what = FONTS.find((f) => f.id === p.value)?.what;
   return (
-    <>
-      <div className="font-picks" role="radiogroup" aria-label="Interface font">
-        {FONTS.map((f) => (
-          <button key={f.id} type="button" role="radio" aria-checked={p.value === f.id} className={p.value === f.id ? 'on' : ''} data-font-pick={f.id} title={f.what} style={{ fontFamily: f.stack }} onClick={() => p.onChange(f.id)}>
-            <b>Aa</b>
-            <span>{f.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="faint small" data-font-what>{what}. Only faces already on this computer; nothing is downloaded.</div>
-    </>
+    <div className="font-picks" role="radiogroup" aria-label="Interface font">
+      {FONTS.map((f) => (
+        <button key={f.id} type="button" role="radio" aria-checked={p.value === f.id} className={p.value === f.id ? 'on' : ''} data-font-pick={f.id} title={f.what} style={{ fontFamily: f.stack }} onClick={() => p.onChange(f.id)}>
+          <b>Aa</b>
+          <span>{f.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
-/**
- * "Back to the theme's own": font, accent and background at once. `note` says what it
- * puts back where that is not all three (a player under the GM's theme: the font only).
- */
-export function ResetLook(p: { changed: boolean; onReset: () => void; note?: string }) {
+/** Reset colours and font, leaving layout, theme and scale alone. */
+export function ResetLook(p: { onReset: () => void; note?: string; fontOnly?: boolean }) {
   return (
-    <div className="look-reset">
-      <button type="button" className="set-step" data-act="look-reset" disabled={!p.changed} onClick={p.onReset}>Back to the theme's own</button>
-      <span className="faint small">{p.changed ? (p.note ?? 'Font, accent colour and background') : "Font, accent colour and background are the theme's own"}</span>
-    </div>
+    <button type="button" className="set-step" data-act="look-reset" onClick={p.onReset}
+      title={p.note ?? 'Reset font, accent colour and background'}>
+      {p.fontOnly ? 'Reset font' : 'Reset appearance'}
+    </button>
   );
 }
 
@@ -220,8 +210,6 @@ export interface DeviceProps {
    * opened only while the level is being checked, with this button.
    */
   check?: { on: boolean; toggle: () => void; problem?: string };
-  /** Under the camera choice. */
-  camNote?: string;
   /** Under the test sound button. */
   soundNote?: string;
 }
@@ -252,8 +240,9 @@ export function DeviceSettings(p: DeviceProps) {
         {/* One row, one bar (GM, 2026-12-17: "why two sliders?"): the level, and on the same scale the handle of the threshold. */}
         <div className="set-row">
           <span className="set-label grow">
-            Mic sensitivity
-            <span className="faint"> · {p.check ? (p.check.on ? 'speak now' : 'press Check to see your level') : !p.micOn && p.hasMic ? 'your microphone is off' : manual ? 'sounds below the mark are not sent' : 'the browser decides what is voice'}</span>
+            Sensitivity
+            {p.check?.on && <span className="faint"> · speak now</span>}
+            {!p.check && !p.micOn && p.hasMic && <span className="faint"> · mic off</span>}
           </span>
           <div className={'gate-bar' + (manual ? ' manual' : '')}>
             <div className={'meter big' + (manual && shown < p.gate! ? ' closed' : '')} data-set-level>
@@ -275,14 +264,14 @@ export function DeviceSettings(p: DeviceProps) {
           </div>
           <select data-set-gate aria-label="Mic sensitivity" value={manual ? 'hand' : 'auto'} disabled={!p.hasMic} onChange={(e) => p.onGate(e.target.value === 'hand' ? DEFAULT_GATE : undefined)}>
             <option value="auto">Auto</option>
-            <option value="hand">By hand</option>
+            <option value="hand">Manual</option>
           </select>
-          {p.check && <button type="button" className="set-step" data-act="check-level" onClick={p.check.toggle}>{p.check.on ? 'Stop' : 'Check'}</button>}
+          {p.check && <button type="button" className="set-step" data-act="check-level" onClick={p.check.toggle}>{p.check.on ? 'Stop' : 'Check mic'}</button>}
         </div>
         {p.check?.problem && <div className="small warn-text">{p.check.problem}</div>}
-        {manual && <div className="faint small">Speak normally and drag the mark just under where your voice reaches; the bar turns grey while nothing is sent.</div>}
+        {manual && <div className="faint small">Drag the mark just below your speaking level. Quieter sounds stay muted.</div>}
         <label className="set-row">
-          <span className="set-label grow">Noise suppression and echo cancelling<span className="faint"> · turn off for music or a studio microphone</span></span>
+          <span className="set-label grow">Noise suppression and echo cancellation</span>
           <input type="checkbox" className="toggle" data-set-cleanup checked={p.cleanup} disabled={!p.hasMic} onChange={(e) => p.onCleanup(e.target.checked)} />
         </label>
       </section>
@@ -296,7 +285,6 @@ export function DeviceSettings(p: DeviceProps) {
             {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
           </select>
         </label>
-        <div className="faint small">{p.camNote ?? 'Your own tile shows what the others see.'}</div>
       </section>
 
       <SoundSettings speakers={speakers} speakerId={p.speakerId} onSpeaker={p.onSpeaker} note={p.soundNote} />
@@ -316,11 +304,10 @@ export function SoundSettings(p: { speakers: MediaDeviceInfo[]; speakerId?: stri
             {p.speakers.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Speakers ${i + 1}`}</option>)}
           </select>
         ) : (
-          <span className="faint small">the computer's usual ones{canPickSpeakers ? '' : '; this browser cannot choose others'}</span>
+          <span className="faint small">System default{!canPickSpeakers && ' · device selection unavailable'}</span>
         )}
       </label>
       <div className="set-row">
-        <span className="set-label grow">Check that you hear the table</span>
         <button type="button" className="set-step" data-act="test-sound" onClick={() => void playTestSound(p.speakerId)}>Test sound</button>
       </div>
       <div className="faint small">{p.note ?? "Each person's volume is in the ⋮ menu on their tile."}</div>

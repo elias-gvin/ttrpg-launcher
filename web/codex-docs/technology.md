@@ -41,13 +41,15 @@ Starting point at `0aabb43`, with [implementation notes through `e015665`](deliv
 
 **GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. See [current controls and limits](round-two.md) and [configuring the optional SFU](relay.md).
 
-| Deployment flag | Initial availability | Risk and boundary when disabled |
+The checked-in configuration enables peer sync, board annotations, adaptive bitrate and live stream reconfiguration. Browser recording and SFU remain off. The table below describes the fallback when a flag is missing.
+
+| Deployment flag | Fallback | Risk and boundary when disabled |
 | --- | --- | --- |
 | `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
 | `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
-| `peerSync` | Preserve existing availability | Storage, trusted copies and background traffic. Stop replica exchange. Local files, manual Send a copy and existing stored data survive. Both user opt-ins still default off. |
+| `peerSync` | On | By default the GM stores copies and permanent players sync their own files. Disabling the feature stops replica exchange. Local files, manual Send a copy and existing stored data survive. |
 | `browserRecording` | Off | No recording controls, local capture or clip transfers. Re-enable on the same origin to access existing clips. OBS and game logs remain independent. |
-| `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Save data. |
+| `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Low bandwidth mode. |
 | `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. The game default still updates links that follow it. |
 
 **Deployment policy.** Keep configuration free of secrets. Reload between games, after saving and exporting work. A missing setting uses the default above. The former `distributedRecording` key is ignored. [Browser recording](decisions.md#recording-scope) requires explicit deployment opt-in.

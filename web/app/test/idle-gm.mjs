@@ -40,7 +40,7 @@ try {
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
   const errors = [];
-  const features = { boardAnnotations: true };
+  const features = { boardAnnotations: true, adaptiveBitrate: true };
   const localPage = async () => {
     const page = await browser.newPage();
     page.on('pageerror', e => errors.push(e.message));
@@ -66,6 +66,8 @@ try {
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
   await wait('[data-anchor=files] [data-sync]');
+  assert.ok(await page.$('[data-anchor=files] [data-act=sync-host]:checked'));
+  assert.ok(await page.$('[data-anchor=files] [data-act=sync-mine]:not(:checked)'));
   assert.ok(await page.$('[data-rec-quality=best]'));
   assert.ok(await page.$('[data-game-save-log]'));
   assert.equal(await page.$('[data-gm-row] [data-act=files]'), null);
@@ -82,7 +84,10 @@ try {
   const row = '[data-player=Ann]';
   await wait(row + ' [data-link]');
   const original = await page.$eval(row + ' [data-link]', b => b.dataset.link);
+  assert.equal(await page.$(row + ' [data-act=link-options]'), null);
+  await page.click('[aria-label="More for Ann"]');
   await (await wait(row + ' [data-act=link-options]')).click();
+  assert.equal(await page.$(row + ' dialog input[type=checkbox]'), null);
   await page.select(row + ' dialog select', 'low');
   const custom = await page.$eval(row + ' [data-custom-link]', b => b.dataset.customLink);
   const fields = value => new URLSearchParams(new URL(value).hash.slice(1));
@@ -152,15 +157,44 @@ try {
   await wait('[data-chat-recovery]');
   await page.click('[data-chat-recovery] button');
   assert.equal(await page.$('[data-chat-recovery]'), null);
+  await page.setViewport({ width: 1150, height: 700 });
   await act('music-menu');
   await act('music-tab');
   await wait('[data-music-from-tab]');
   assert.equal(await page.$('audio[data-music-sound]'), null);
-  await page.click('[data-music-hear]');
+  await wait('[data-act=music-mute][aria-pressed=true]:enabled');
+  assert.match(await page.$eval('[data-act=music-mute]', el => el.innerText), /Unmute for me/);
+  await wait('[data-music-volume]:disabled');
+  assert.equal(await page.$('[data-music-bar] .popover, [data-music-bar] input[type=checkbox]'), null);
+  const controls = () => page.$$eval('[data-music-level], [data-music-volume], [data-act=open-settings]', els =>
+    els.map(el => [el.getBoundingClientRect().x, el.getBoundingClientRect().y]));
+  const before = await controls();
+  assert.equal(before.length, 3);
+  assert.equal(before[0][0], before[1][0]);
+  assert.ok(before[0][1] < before[1][1]);
+  assert.ok(Math.abs(before[0][1] - before[2][1]) < 24);
+  await act('music-mute');
   await page.waitForFunction(() => document.querySelector('audio[data-music-sound]')?.srcObject === window.testRoom.localMusic);
-  await page.click('[data-music-hear]');
+  await wait('[data-music-volume]:enabled');
+  assert.match(await page.$eval('[data-act=music-mute]', el => el.innerText), /Mute for me/);
+  assert.deepEqual(await controls(), before);
+  const level = await page.$eval('[data-music-level]', el => el.value);
+  await page.focus('[data-music-volume]');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('[data-music-volume]').valueAsNumber === document.querySelector('audio[data-music-sound]').volume);
+  assert.equal(await page.$eval('[data-music-level]', el => el.value), level);
+  await page.keyboard.press('Escape');
+  await act('music-mute');
   assert.equal(await page.$('audio[data-music-sound]'), null);
+  assert.ok(await page.evaluate(() => window.testRoom.localMusic.active));
+  await act('music-mute');
+  await act('music-menu');
+  await act('music-tab');
+  await wait('[data-act=music-mute][aria-pressed=true]');
+  assert.equal(await page.$('audio[data-music-sound]'), null);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('table.prefs.v1')).musicMuted), undefined);
   await act('music-stop-bar');
+  await page.setViewport({ width: 800, height: 600 });
   await act('show-menu');
   await act('board-open');
   await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
@@ -239,6 +273,42 @@ try {
   assert.equal(await record(), null);
   console.log('Joining, reloading, starting and ending keep the table distinct from the session.');
 
+  // An old link and a phone preference must never silently disable desktop video.
+  const desktop = await localPage();
+  await desktop.setViewport({ width: 1150, height: 700 });
+  await desktop.evaluateOnNewDocument(() => {
+    const prefs = JSON.parse(localStorage.getItem('table.prefs.v1') || '{}');
+    localStorage.setItem('table.prefs.v1', JSON.stringify({ ...prefs, saveData: true }));
+  });
+  await desktop.goto(latest + '&fake=1&data=1');
+  await desktop.waitForSelector('.join .preview');
+  assert.equal(await desktop.$('[data-act=join-data]'), null);
+  await desktop.setViewport({ width: 390, height: 844 });
+  await desktop.waitForSelector('[data-act=join-data]:checked');
+  assert.match(await desktop.$eval('.data-choice', el => el.innerText), /Low bandwidth mode/);
+  await desktop.setViewport({ width: 1150, height: 700 });
+  await desktop.waitForSelector('.join .preview');
+  await (await desktop.waitForSelector('.join .primary:enabled')).click();
+  await desktop.waitForSelector('.table:not(.phone)');
+  assert.equal(await desktop.$('[data-act=save-data]'), null);
+  await desktop.waitForFunction(() => window.testRoom?.status === 'connected');
+  assert.equal(await desktop.evaluate(() => window.testRoom.opts.saveData), false);
+  await desktop.click('[data-act=settings-toggle]');
+  await desktop.click('[data-settings] .media-options > summary');
+  for (const width of [620, 260]) {
+    const fields = await desktop.$eval('[data-settings]', (panel, width) => {
+      panel.style.width = width + 'px';
+      return [...panel.querySelectorAll('.media-options > label > select')].map(field => {
+        const { left, right, width } = field.getBoundingClientRect();
+        return { left, width, inside: right <= panel.getBoundingClientRect().right };
+      });
+    }, width);
+    assert.equal(fields.length, features.browserRecording ? 5 : 4);
+    assert.ok(fields.every(f => f.inside && f.width > 0 && f.left === fields[0].left && f.width === fields[0].width));
+  }
+  await desktop.evaluate(async () => (await import('/src/state/prefs.ts')).savePrefs({ saveData: undefined }));
+  await desktop.close();
+
   // A new invitation works at an empty table, with no GM admission or prior visit.
   const phone = await localPage();
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -270,6 +340,7 @@ try {
   await phone.bringToFront();
   await phone.waitForSelector(idle + ' [data-gm-away]', { visible: true });
   await phone.waitForSelector('[data-act=save-data][aria-pressed=true]', { visible: true });
+  assert.match(await phone.$eval('[data-act=save-data]', el => el.innerText), /Low bandwidth mode/);
   await phone.waitForSelector('[data-voice-summary]', { visible: true });
   assert.equal(await phone.$('[data-kind=cam]'), null);
   await phone.waitForSelector('[data-act=files-toggle]', { visible: true });
@@ -295,6 +366,14 @@ try {
   await phone.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
   await phone.tap('[data-act=file-settings]');
   await phone.waitForSelector('[data-set=files] [data-act=files-change]', {visible:true});
+  assert.ok(await phone.$eval('[data-set=files]', el => {
+    const description = el.querySelector('small').getBoundingClientRect();
+    const button = el.querySelector('[data-act=files-change]').getBoundingClientRect();
+    return description.bottom <= button.top || description.right <= button.left;
+  }));
+  assert.ok(await phone.$('[data-set=files] [data-act=sync-mine]:checked'));
+  assert.equal(await phone.$('[data-act=sync-host]'), null);
+  assert.match(await phone.$eval('[data-sync] summary', el => el.innerText), /paused/);
   await phone.tap('[data-act=files-change]');
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -309,8 +388,10 @@ try {
     const params = new URLSearchParams(location.hash.slice(1));
     const gm = params.get('gm');
     room.peers.set(gm, { id: gm, uuid: 'local-gm', name: 'GM', stream: new MediaStream(), link: 'ok' });
+    const music = new AudioContext().createMediaStreamDestination().stream;
+    room.watchMusic = id => { room.music = id ? music : null; };
     room.onMessage(make(gm, {
-      t: 'roster', startedAt: Date.now(), gmName: 'GM',
+      t: 'roster', startedAt: Date.now(), gmName: 'GM', music: true,
       people: [{ id: params.get('id'), name: 'Ann', role: 'player' }],
     }), 'local-gm');
     room.trySend = msg => msg.t === 'say';
@@ -322,7 +403,22 @@ try {
   await phone.waitForSelector('.banner [data-chat-unconfirmed]', { visible: true });
   await phone.tap('[data-chat-unconfirmed] button');
   await phone.waitForSelector('[data-chat-unconfirmed]', { hidden: true });
+  assert.equal(await phone.$('[data-music-bar]'), null);
+  await phone.tap('[data-act=data-music]');
+  await phone.waitForSelector('[data-music-volume]:enabled', { visible: true });
+  assert.equal(await phone.$('[data-act=music-stop-bar], [data-music-level]'), null);
+  assert.ok(await phone.evaluate(() => document.querySelector('[data-music-bar]').getBoundingClientRect().bottom
+    <= document.querySelector('[data-act=data-music]').getBoundingClientRect().top));
+  await phone.tap('[data-act=music-mute]');
+  await phone.waitForFunction(() => document.querySelector('[data-music-sound]')?.muted);
+  assert.match(await phone.$eval('[data-act=music-mute]', el => el.innerText), /Unmute for me/);
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await phone.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
+  await phone.waitForSelector('.table.phone [data-act=save-data][aria-pressed=true]');
+  await phone.setViewport({ width: 1150, height: 700, isMobile: true, hasTouch: true });
+  await phone.waitForSelector('.table:not(.phone) [data-act=enable-camera]');
+  assert.equal(await phone.$('[data-act=save-data]'), null);
+  assert.equal(await phone.evaluate(() => window.testRoom.opts.saveData), false);
   await phone.close();
   await page.bringToFront();
   console.log('A new seat can join an empty table on a phone and use chat and files.');

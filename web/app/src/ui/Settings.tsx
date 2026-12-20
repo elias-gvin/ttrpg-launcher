@@ -75,20 +75,19 @@ export function Settings(p: SettingsProps) {
   return (
     <aside className="chat settings-panel" data-settings style={{ width }}>
       {handle}
-      <div className="chat-head"><b>Settings</b></div>
+      <div className="chat-head"><b>My settings</b></div>
       <div className="set-list">
         {p.files}
         {p.media}
         {!p.watch && (
           <>
-            <div className="set-group">You in this game</div>
+            <div className="set-group">Profile · This game</div>
             <section className="set" data-set="you">
               <ProfileBlock
                 draftKey={p.profileKey}
                 saved={{ name: p.name, avatar: p.avatar }}
                 onSave={(x) => p.onProfile(x.name, x.avatar)}
                 hooks="set"
-                note={'Others see a change when you press Save.' + (p.isGm ? ' The same name and picture are in Game settings, under “You”.' : '')}
               />
             </section>
           </>
@@ -126,25 +125,21 @@ export function Settings(p: SettingsProps) {
           <div className="set-title">Appearance</div>
           {/* Preview cards and ready accent colours (GM, 2026-12-18); the same pickers as on the GM's Game settings. */}
           <ThemePicker value={p.theme} onChange={p.onTheme} locked={!!p.enforcedTheme} />
-          {p.enforcedTheme ? (
+          {p.enforcedTheme && (
             <div className="small set-enforced" data-theme-enforced={p.enforcedTheme}>
-              🔒 The GM set {p.enforcedCustom ? `a custom ${p.enforcedTheme} theme` : `the ${p.enforcedTheme} theme`} for everyone in this game: theme, accent colour and background. Font and size stay yours.{p.isGm ? ' Change it in Game settings.' : ' Your own colours come back in other games.'}
+              The GM sets the theme and colours for this game.{p.isGm && ' Change them in Game settings.'}
             </div>
-          ) : (
-            <div className="faint small">System follows your computer's own setting.</div>
           )}
           <div className="set-label">Accent colour</div>
           {/* A device setting like the theme; the GM's theme for everyone wins while it is set. */}
           <AccentPicker value={p.enforcedTheme ? gmAccent : p.accent} own={accentOfTheme(p.enforcedTheme ?? p.theme)} onChange={p.onAccent} locked={!!p.enforcedTheme} />
-          <div className="set-label">Background<span className="faint"> · mixed into the page and panels; text stays readable</span></div>
+          <div className="set-label">Background</div>
           <BackgroundPicker base={p.enforcedTheme ?? baseFor(p.theme)} value={p.enforcedTheme ? gmTint : p.background} onChange={p.onBackground} locked={!!p.enforcedTheme} />
-          <div className="set-label">Font{p.enforcedTheme && <span className="faint"> · yours, also in this game</span>}</div>
+          <div className="set-label">Font</div>
           <FontPicker value={p.font} onChange={p.onFont} />
           <ScaleRow scale={p.scale} onScale={p.onScale} />
-          {p.enforcedTheme ? (
-            <ResetLook changed={p.font !== 'default'} onReset={p.onResetLook} note="The font; the GM sets the accent colour and background in this game" />
-          ) : (
-            <ResetLook changed={p.font !== 'default' || !!p.accent || !!p.background} onReset={p.onResetLook} />
+          {(p.font !== 'default' || (!p.enforcedTheme && (p.accent || p.background))) && (
+            <ResetLook onReset={p.onResetLook} fontOnly={!!p.enforcedTheme} note={p.enforcedTheme ? 'Reset font' : undefined} />
           )}
         </section>
         <ReportProblem role={p.role} />

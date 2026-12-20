@@ -16,7 +16,10 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.setRequestInterception(true);
-  page.on('request', r => /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
+  // These fixtures exercise recording and sync. The board stub has no annotation layer.
+  page.on('request', r => r.url() === base + 'config.js'
+    ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true}};'})
+    : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
   await page.goto(base + '#store=test');
   const name = '[data-section=new-game] input';
   await page.waitForSelector(name);
@@ -92,6 +95,8 @@ try {
     return window.fileTable();
   });
   await page.waitForFunction(() => ann.phase === 'in' && !ann.personal.busy);
+  assert.deepEqual(await page.evaluate(() => [gmPage.sync.flags.host, gmPage.sync.flags.mine, ann.sync.flags.host, ann.sync.flags.mine]),
+    [true, false, false, true]);
   await page.evaluate(() => window.showFiles(ann));
   await page.waitForSelector('[data-act=files-browser]:enabled');
   await page.click('[data-act=files-browser]');
@@ -102,6 +107,11 @@ try {
   await page.waitForSelector('textarea[data-file-text]');
   await page.type('textarea[data-file-text]', 'sent');
   await page.waitForSelector('[data-file-save=saved]');
+  await page.evaluate(() => ann.room.onTick());
+  await page.waitForFunction(() => !!ann.sync.flags.last || ann.sync.error || gmPage.sync.error, { timeout: 12000 });
+  assert.equal(await page.evaluate(() => ann.sync.error || gmPage.sync.error), '');
+  assert.deepEqual(await page.evaluate(() => gmPage.fileList()), []);
+  console.log('A fresh player syncs to GM storage without exposing the replica in the GM’s Files.');
   await page.click('[data-act=file-back]');
   const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
   const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());
@@ -228,12 +238,13 @@ try {
   assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
   const beforeReplica = await page.evaluate(async () => {
     const names = (await bob.fileList()).map(f => f.name);
-    if (ann.sync.flags.mine || bob.sync.flags.host) throw new Error('Unexpected opt-in');
+    if (!ann.sync.flags.mine || bob.sync.flags.host) throw new Error('Unexpected player sync defaults');
     bob.sync.set('host', true);
-    ann.sync.set('mine', true);
+    window.previousSync = ann.sync.flags.last ?? 0;
+    ann.sync.retry();
     return names;
   });
-  await page.waitForFunction(() => !!ann.sync.flags.last || ann.sync.error || bob.sync.error, { timeout: 12000 });
+  await page.waitForFunction(() => ann.sync.flags.last > window.previousSync || ann.sync.error || bob.sync.error, { timeout: 12000 });
   assert.equal(await page.evaluate(() => ann.sync.error || bob.sync.error), '');
   assert.deepEqual(await page.evaluate(async () => (await bob.fileList()).map(f => f.name)), beforeReplica);
   await page.evaluate(async () => {

@@ -260,7 +260,7 @@ export function GmApp() {
     ) : (
       <Gate
         title="Choose a storage folder"
-        text="Your games, player links and settings are saved as plain files in a folder on this computer, so you can back them up or move them. Pick an empty folder, or one you used before. It will hold room passwords, so keep it private."
+        text="Choose an empty folder or an existing workspace. Keep it private. It contains invitation keys and room passwords."
         action="Choose folder…"
         onAction={() => pick(async () => ({ state: 'open', store: await Store.choose() }))}
         error={error}
@@ -300,8 +300,8 @@ export function GmApp() {
   // On Game settings it does not come back to the workspace line: there "Go to the table" in the game's row is the way.
   const switcher = (
     <div className="switch" role="tablist">
-      <button role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} data-act="show-table" onClick={() => setView('table')}>🎲 Table</button>
-      <button role="tab" aria-selected={view === 'settings'} className={view === 'settings' ? 'on' : ''} data-act="open-settings" onClick={() => setView('settings')}>⚙ Game settings</button>
+      <button role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} data-act="show-table" onClick={() => setView('table')}>Table</button>
+      <button role="tab" aria-selected={view === 'settings'} className={view === 'settings' ? 'on' : ''} data-act="open-settings" onClick={() => setView('settings')}>Game settings</button>
     </div>
   );
 
@@ -367,13 +367,11 @@ export function GmApp() {
               <header className="topbar"><span className="game">{liveGame.name}</span><span className="grow" />{switcher}</header>
               <JoinScreen
                 key={(liveGame.gmName ?? '') + (liveGame.gmAvatar?.length ?? 0)}
-                nameFirst
+                gm
                 fixedAvatar={liveGame.gmAvatar ?? null}
                 // Start session goes straight to the table with the devices used last time;
                 // the preview stays on screen only if the camera or microphone cannot be opened.
                 link={{ ...gmLink(liveGame, opened.store.gmName), fake: f.fake, auto: true }}
-                intro="You are the GM of"
-                action="open the table"
                 onJoin={(joined) => {
                   if (joined.name !== (liveGame.gmName ?? '')) void save({ ...liveGame, gmName: joined.name });
                   setLive({ ...live, gameId: liveGame.id, joined });

@@ -76,12 +76,12 @@ export function lastRowOffset(n: number, cols: number, span = GRID_SHARE_SPAN): 
 
 /** The person's choice in Settings. */
 export type LayoutPref = 'auto' | 'side' | 'top' | 'grid' | 'speaker';
-export const LAYOUTS: { id: LayoutPref; label: string; short: string; what: string }[] = [
-  { id: 'auto', label: 'Auto', short: 'Auto', what: 'The shared screen in the middle, faces where they take the least room' },
-  { id: 'side', label: 'Faces at the side', short: 'Side', what: 'The shared screen with the faces in a column beside it; on top when the space is too narrow for that' },
-  { id: 'top', label: 'Faces on top', short: 'Top', what: 'The shared screen with the faces in a row above it; at the side when the space is too low for that' },
-  { id: 'grid', label: 'Grid', short: 'Grid', what: GRID_SHARE_SPAN > 1 ? 'The shared screen takes a double place in the grid, the faces around it' : 'The shared screen is one tile among the faces' },
-  { id: 'speaker', label: 'Speaker big', short: 'Speaker', what: 'Whoever speaks is shown big, the others in a strip; with a shared screen or the board, the speaker gets a place of the same size beside it' },
+export const LAYOUTS: { id: LayoutPref; label: string; what: string }[] = [
+  { id: 'auto', label: 'Auto', what: 'Fit faces around the board or shared screen' },
+  { id: 'side', label: 'Side', what: 'Show faces beside the board or shared screen when space allows' },
+  { id: 'top', label: 'Top', what: 'Show faces above the board or shared screen when space allows' },
+  { id: 'grid', label: 'Grid', what: GRID_SHARE_SPAN > 1 ? 'Give the board or shared screen a larger tile' : 'Give every tile the same size' },
+  { id: 'speaker', label: 'Speaker', what: 'Enlarge the active speaker alongside any board or shared screen' },
 ];
 
 export interface Plan {
@@ -330,9 +330,14 @@ export function fillGrid(n: number, W: number, H: number, gap = GAP): Fit {
  * faces in a column beside it). The person's own layout choice does not apply here: a
  * phone has room for one way only.
  */
-export function phonePlan(hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT): Plan {
+export function phonePlan(hasShare: boolean, n: number, W: number, H: number, shareAspect = ASPECT, voiceStrip = false): Plan {
   if (!hasShare) return { mode: 'grid', faces: { w: W, h: H }, tile: fillGrid(n, W, H) };
   if (n === 0) return { mode: 'top', faces: { w: 0, h: 0 }, tile: fillGrid(0, 0, 0), share: contain(W, H, shareAspect) };
+  if (voiceStrip) {
+    const h = Math.min(44, H);
+    const share = contain(W, Math.max(0, H - h - GAP), shareAspect);
+    return { mode: 'top', faces: { w: W, h }, tile: fillGrid(1, W, h), share };
+  }
   if (H >= W) {
     // Upright: the share's picture as wide as the screen, at most 60 % of the height
     // (the board takes 55 %), so the faces keep a useful size below it.

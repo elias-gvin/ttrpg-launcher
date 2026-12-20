@@ -19,6 +19,7 @@ import { MusicBar, MusicMenu, useGmMusic } from './Music';
 import { Settings } from './Settings';
 import { CaptureControls } from './CaptureControls';
 import { Stage } from './Stage';
+import { usePhoneLayout } from './phone';
 import { useSpeaker } from './speaker';
 import { applyTheme, baseFor, clampScale, enforceTheme, fontOf, ownBackground, type ThemePref } from './theme';
 import { setLiveDevices, type LiveDevices } from './liveDevices';
@@ -68,25 +69,6 @@ function savedPanel(): PanelName | null {
   return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
 }
 
-/**
- * A narrow screen (N13): a phone upright (under about 700 px wide) or sideways (under 480 px
- * high). Players' pages then use the phone layout; the GM's page never does (it needs a
- * desktop browser for the game folder anyway).
- */
-export const PHONE_QUERY = '(max-width: 700px), (max-height: 480px)';
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const mq = matchMedia(PHONE_QUERY);
-    const on = () => setNarrow(mq.matches);
-    on();
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
-
 /** Re-render whenever the session reports a change. */
 export function useSession(session: Session | null): number {
   const store = useMemo(() => {
@@ -125,7 +107,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   // On a phone a panel covers the whole table (N13), so a player there starts at the table.
-  const [panel, setPanel] = useState<PanelName | null>(() => (!gm && typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches ? null : savedPanel()));
+  const phone = usePhoneLayout() && !gm;
+  const [panel, setPanel] = useState<PanelName | null>(() => phone ? null : savedPanel());
   const [chatSeen, setChatSeen] = useState(0);
   const [speakerId, setSpeakerId] = useState(joined.speakerId);
   const [layout, setLayout] = useState<LayoutPref>(() => loadPrefs().layout ?? 'auto');
@@ -133,7 +116,6 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const [scale, setScale] = useState(() => clampScale(loadPrefs().scale ?? 1));
   const [cleanup, setCleanup] = useState(() => loadPrefs().cleanup !== false);
   const [gate, setGate] = useState(() => loadPrefs().gate);
-  const phone = useNarrow() && !gm;
   const stream = joined.stream;
   // ☕ Away (N5): mic and camera off, the table dimmed and silent except the bell.
   // `beforeAway` is what "I'm back" gives back.
@@ -294,18 +276,28 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     room.setMedia({ mic: next.mic && hasMic, cam: next.cam && hasCam, away: isAway });
   };
 
-  const changeData = async () => {
-    const next = !session.saveData;
+  const switchBandwidth = useCallback(async (next: boolean) => {
     setSwitchingData(true);
+    try { await session.dataMode(next); }
+    catch { setError('Could not update all media connections. Rejoin to apply the change.'); }
+    finally { setSwitchingData(false); }
+  }, [session]);
+
+  // Don't leave the table in a mode the desktop layout can't turn off. Keep the
+  // saved phone preference and never restart a camera on resize.
+  useEffect(() => {
+    if (!phone && session.saveData && !switchingData) void switchBandwidth(false);
+  }, [phone, session, switchingData, switchBandwidth]);
+
+  const changeData = () => {
+    const next = !session.saveData;
     setOpen(null);
     if (next) {
       beforeAway.current.cam = false;
       applyMedia({ mic: micOn, cam: false }, away, false);
     }
     savePrefs({ saveData: next, camOn: false });
-    try { await session.dataMode(next); }
-    catch { setError('Could not update all media connections. Rejoin to apply Save data.'); }
-    finally { setSwitchingData(false); }
+    void switchBandwidth(next);
   };
 
   const enableCamera = async () => {
@@ -565,7 +557,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 
   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
-  const togglePanel = (name: PanelName) => {
+  const [showStorage, setShowStorage] = useState(false);
+  const togglePanel = (name: PanelName, storage = false) => {
+    setShowStorage(storage);
     const next = panel === name ? null : name;
     localStorage.setItem('table.panel', next ?? 'none');
     if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
@@ -628,7 +622,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
         </button>
       )}
       <span className="grow" />
-      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide the settings' : 'Settings'} aria-label={panel === 'settings' ? 'Hide the settings' : 'Settings'} onClick={() => togglePanel('settings')}><SettingsIcon /></button>
+      <button className={'rail-btn' + (panel === 'settings' ? ' on' : '')} data-act="settings-toggle" aria-pressed={panel === 'settings'} title={panel === 'settings' ? 'Hide my settings' : 'My settings'} aria-label={panel === 'settings' ? 'Hide my settings' : 'My settings'} onClick={() => togglePanel('settings')}><SettingsIcon /></button>
     </nav>
   );
 
@@ -686,11 +680,15 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
           <summary className="small" aria-label={`Show ${watchers} spectators`}>👁 {watchers}<span className="wide-only"> {watchers === 1 ? 'spectator' : 'spectators'}</span></summary>
           <div className="popover down"><b>Spectators</b>{session.spectators().map(p => <div key={p.id}>{p.name}</div>)}</div>
         </details>}
-        {active && (!session.saveData || session.allowMusic) && <MusicBar session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />}
+        {/* Reset local monitoring on each new GM source, including tab-to-tab switches. */}
+        {active && (!session.saveData || session.allowMusic) && (
+          <MusicBar key={session.isGm ? session.musicStream?.id : undefined}
+            session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />
+        )}
         <span className="grow" />
-        {!!link.gm && !gm && <button className="data-button" data-act="save-data" aria-pressed={session.saveData}
-          disabled={switchingData} onClick={() => void changeData()} title="Keep voices, chat and board. Pause cameras, music, screen and automatic file sync.">
-          {session.saveData ? '✓ Save data' : 'Save data'}
+        {phone && !!link.gm && <button className="data-button" data-act="save-data" aria-pressed={session.saveData}
+          disabled={switchingData} onClick={changeData} title="Keep voices, chat and the board. Pause cameras, music, screen sharing and automatic file sync.">
+          {session.saveData && '✓ '}Low bandwidth mode
         </button>}
         {session.capture && <CaptureControls capture={session.capture} session={session} active={active} />}
         {topSlot}
@@ -811,13 +809,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
         speakerId={speakerId}
         layout={layout}
         phone={phone}
+        voiceStrip={compact}
         files={wideFiles ? holdFiles : undefined}
         big={bigId}
         hint={hint}
         board={active && session.boardOn ? <BoardSlot session={session} /> : undefined}
         tiles={compact ? [<div key="voice" className="voice-summary" data-voice-summary>
-          <div className="voice-meter">{speakers || 'Voice only'}</div>
-          <button className="quiet" onClick={() => setShowPeople(true)}>Show people ({tiles.length})</button>
+          <div className="voice-meter" title={speakers}>{speakers || 'Voice only'}</div>
+          <button className="quiet" onClick={() => setShowPeople(true)}>People ({tiles.length})</button>
           {!session.boardOn && !share && <button className="voice-chat" onClick={() => togglePanel('chat')}>
             {recent.map(it => <span key={it.id}><b>{it.name}</b> {it.text ?? ('🎲 ' + (it.roll?.total ?? 'Hidden roll'))}</span>)}
             <strong>Open chat and rolls →</strong>
@@ -837,12 +836,12 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       )}
       <Chat open={chatOpen} session={session} me={id} watch={watch} />
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
-      {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings'))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
+      {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings', true))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {panel === 'settings' && (
         <Settings
           media={<MediaSettings session={session} watch={watch} />}
-          files={session.personal ? <PlayerFileSettings session={session} /> : null}
+          files={session.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}
           watch={watch}
           isGm={session.isGm}
           name={session.selfName}
@@ -938,7 +937,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
                   onClick={() => { setOpen(null); void (session.screenOn ? session.stopShare() : session.startShare()); }}
                 >{session.screenOn ? <><StopShareIcon size={18} />Stop sharing the screen</> : <><ShareIcon size={18} />Share screen</>}</button>
                 <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}><NothingIcon size={18} />Nothing</button>
-                <span className="small dim">One at a time. Players see it and cannot draw.</span>
+                {session.layer.scene && <span className="small dim">Player annotations on</span>}
               </div>
             )}
           </div>
@@ -948,7 +947,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
         )}
         {active && session.isGm ? (
           <div className="split" onClick={(e) => e.stopPropagation()}>
-            <button className="leave ico wide" data-act="end" title="End the session for everyone…" aria-label="End the session for everyone…" aria-haspopup="dialog" aria-expanded={open === 'end'} onClick={() => setOpen(open === 'end' ? null : 'end')}><PowerIcon /><span>End</span></button>
+            <button className="leave ico wide" data-act="end" title="End the session for everyone…" aria-label="End the session for everyone…" aria-haspopup="dialog" aria-expanded={open === 'end'} onClick={() => setOpen(open === 'end' ? null : 'end')}><PowerIcon /><span>End session</span></button>
             {open === 'end' && (
               <div className="popover up confirm">
                 End the session? Regular players stay at the table.

@@ -137,7 +137,7 @@ export function CaptureControls({ capture: c, session, active }: { capture: Capt
             {c.invited && <button className="quiet" onClick={() => { c.decline(); dialog.current?.close(); }}>Decline</button>}
           </div>
         </>}
-        {!c.gm && session.saveData && <p>Save data is on. Uploads are paused.</p>}
+        {!c.gm && session.saveData && <p>Low bandwidth mode pauses uploads.</p>}
         {!c.gm && !session.saveData && <>
           {c.pending > 0 && <p>Waiting for GM confirmation · {c.pending} clips</p>}
           {(c.pending > 0 || c.uploading) && <button onClick={() => c.pauseUpload()}>Stop uploads</button>}

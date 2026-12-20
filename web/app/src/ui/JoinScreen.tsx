@@ -3,6 +3,7 @@ import type { JoinLink } from '../protocol/link';
 import { canPickSpeakers, capture, fakeCapture, listDevices, watchLevel, type Devices } from '../rtc/media';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { pickAvatar } from './avatar';
+import { usePhoneLayout } from './phone';
 import { Avatar } from './Tile';
 
 export interface JoinResult {
@@ -19,25 +20,22 @@ export interface JoinResult {
 interface Props {
   link: JoinLink;
   onJoin: (r: JoinResult) => void;
-  /** Shown instead of "You are invited to" (the GM opens their own table). */
-  intro?: string;
-  action?: string;
-  /** The name in the link wins over the one this browser remembers (the GM's name lives in the game). */
-  nameFirst?: boolean;
+  gm?: boolean;
   /** A picture decided elsewhere (the GM's, from Game settings); hides the picker here. */
   fixedAvatar?: string | null;
 }
 
-export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar }: Props) {
+export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
   const prefs = useRef(loadPrefs()).current;
   // With a personal or guest link, the name belongs to that link: the same browser can
   // hold links to several games. Without one, the last name used is offered.
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
-  const player = !!link.gm && !nameFirst && !action;
-  const [saveData, setSaveData] = useState(() => player && (link.saveData || (prefs.saveData ??
-    matchMedia('(pointer: coarse) and (max-width: 700px)').matches)));
+  const mobilePlayer = usePhoneLayout() && !!link.gm && !gm;
+  const [preferLowBandwidth, setPreferLowBandwidth] = useState(() => link.saveData || (prefs.saveData ??
+    matchMedia('(pointer: coarse) and (max-width: 700px)').matches));
+  const saveData = mobilePlayer && preferLowBandwidth;
   // A shared link (guest or spectator) is used by different people, so nothing is
   // remembered for it beyond this tab: every guest starts with a blank name and picture
   // (GM, 2026-12-17). The tab keeps them, so a reload does not ask again.
@@ -58,7 +56,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
     if (shared) saveTab({ avatar: next });
     else savePrefs({ avatar: next });
   };
-  const [name, setName] = useState(shared ? tab.name ?? link.name ?? '' : (nameFirst && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
+  const [name, setName] = useState(shared ? tab.name ?? link.name ?? '' : (gm && link.name) || (nameKey ? prefs.names[nameKey] : prefs.name) || link.name || '');
   const [password, setPassword] = useState(link.password ?? '');
   const [micId, setMicId] = useState(prefs.micId);
   const [camId, setCamId] = useState(prefs.camId);
@@ -74,6 +72,8 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
 
   // Open camera and microphone; again whenever a device is switched.
   useEffect(() => {
+    setStream(null);
+    if (saveData) setCamOn(false);
     let cancelled = false;
     let mine: MediaStream | null = null;
     (async () => {
@@ -144,10 +144,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
   return (
     <div className="center">
       <form className="card join" onSubmit={(e) => { e.preventDefault(); join(); }}>
-        <div>
-          <div className="dim small">{intro ?? (watch ? 'You are invited to watch' : 'You are invited to')}</div>
-          <h1>{link.game ?? 'a table'} · {action ?? (watch ? 'watch the table' : 'join the table')}</h1>
-        </div>
+        <h1>{link.game ?? 'TTRPG.Ninja'} · {gm ? 'GM' : watch ? 'Spectator' : link.guest ? 'Guest' : 'Player'}</h1>
         <div className="join-cols">
           {!watch && <div className="join-preview">
             {!saveData && <div className="preview">
@@ -170,7 +167,7 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
             {fixedAvatar === undefined && (
               <div className="avatar-row dim small">
                 <Avatar name={name} image={avatar} />
-                <span className="grow">Picture others see when your camera is off</span>
+                <span className="grow">Avatar</span>
                 <button type="button" className="quiet" data-act="avatar" onClick={() => void chooseAvatar()}>{avatar ? 'Change…' : 'Choose…'}</button>
                 {avatar && <button type="button" className="quiet dimmed" onClick={() => void chooseAvatar(true)}>Remove</button>}
               </div>
@@ -178,18 +175,18 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
           </div>}
           <div className="join-fields">
             <label>{watch ? 'Name (optional)' : 'Name'}
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder="How others see you" />
-              {link.guest && !watch && <span className="faint small">You join as a guest: others see “{name.trim() || 'Guest'} (Guest)”.</span>}
-              {watch && <span className="faint small">Everyone can see your name in the spectator list. Leave this blank for a generated label. Your microphone and camera stay off.</span>}
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus placeholder={watch ? 'Leave blank for a generated name' : 'How others see you'} />
+              {link.guest && !watch && <span className="faint small">Shown as “{name.trim() || 'Guest'} (Guest)”.</span>}
+              {watch && <span className="faint small">Your name is visible to everyone. Your mic and camera stay off.</span>}
             </label>
             {needsPassword && (
               <label>Room password
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
               </label>
             )}
-            {player && <label className="data-choice"><span><input type="checkbox" data-act="join-data" checked={saveData}
-              onChange={e => { setStream(null); setCamOn(false); setSaveData(e.target.checked); savePrefs({ saveData: e.target.checked }); }} /> Save data</span>
-              <span className="dim small">Voice, chat and board. No cameras. Screen and music on request.</span></label>}
+            {mobilePlayer && <label className="data-choice"><span><input type="checkbox" data-act="join-data" checked={saveData}
+              onChange={e => { setPreferLowBandwidth(e.target.checked); savePrefs({ saveData: e.target.checked }); }} /> Low bandwidth mode</span>
+              <span className="dim small">Keep voice, chat and the board. Cameras and automatic file sync are off. Tap to load shared screens or music.</span></label>}
             {!watch && !saveData && <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />}
             {!watch && <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />}
             {canPickSpeakers && devices.speakers.length > 0 && (
@@ -200,11 +197,11 @@ export function JoinScreen({ link, onJoin, intro, action, nameFirst, fixedAvatar
         {problem && <div className="warn">{problem}</div>}
         <div className="join-foot">
           <div className="dim small grow">
-            {watch ? 'You will see and hear the table. Nobody sees or hears you.' : hasMic || hasCam || !stream
-              ? 'Use headphones if you can: it keeps your voice from echoing back to the others.'
+            {watch ? null : hasMic || hasCam || !stream
+              ? 'Headphones help prevent echo.'
               : 'You can still join to listen and watch.'}
           </div>
-          <button className="primary" disabled={!ready}>{action ? 'Open the table' : watch ? 'Watch the table' : 'Join the table'}</button>
+          <button className="primary" disabled={!ready}>{gm ? 'Open table' : watch ? 'Watch table' : 'Join table'}</button>
         </div>
       </form>
     </div>
