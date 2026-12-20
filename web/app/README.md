@@ -18,7 +18,7 @@ Open [the GM page](http://127.0.0.1:5173/) in desktop Chromium, Chrome or Edge. 
 | `npm run preview` | Serve the built site on port 5173 after stopping the dev server |
 | `npm run test:browser` | Local GM, player and phone layouts, board recovery, files, recording and media profiles |
 | `npm run test:live` | Serve the existing build on port 5463 and check real VDO.Ninja signalling, guest admission, switching devices and chat attachments |
-| `npm run test:live -- https://test.ttrpg-ninja.pages.dev/` | Run that same scenario against the published preview |
+| `npm run test:live -- https://develop.ttrpg-ninja.pages.dev/` | Run that same scenario against the published `develop` preview |
 
 Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if it differs from `/usr/bin/chromium`. The local tests start their own servers on ports 5438, 5426 and 5447. The live test uses separate profiles, a disposable workspace and generated media. It contacts an external service, so run it separately after transport changes. See [release checks](../codex-docs/hosting.md) and [manual rehearsal](../codex-docs/playtest.ru.md).
 

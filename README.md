@@ -27,5 +27,9 @@ Open [the local table](http://127.0.0.1:5173/). See the [app guide](web/app/READ
 ## Project notes
 
 - [Documentation guide](web/codex-docs/README.md) · [Glossary](web/codex-docs/glossary.md) · [Wishes](web/codex-docs/wishes.md) · [Decisions](web/codex-docs/decisions.md)
-- [Rehearsal site](https://test.ttrpg-ninja.pages.dev/) for disposable games · [Branches and releases](web/codex-docs/hosting.md)
+- [Test site](https://develop.ttrpg-ninja.pages.dev/) from `develop` for disposable games · [Branches and releases](web/codex-docs/hosting.md)
 - [Original requirements and design history](web/codex-docs/archive/README.md)
+
+## License
+
+TTRPG.Ninja is available under the [MIT License](LICENSE). Third-party libraries and fonts retain their own licenses.

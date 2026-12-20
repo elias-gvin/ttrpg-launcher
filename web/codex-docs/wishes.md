@@ -240,3 +240,21 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | G26 | Keep | [Simplify temporary annotations](feedback-2026-12-20.ru.md#g26) to Pen, color, width, personal Undo / Redo and Clear mine. Remove the list of marks. | Builds on G23. The GM suggests keeping only Clear all annotations for moderation. Separate the GM’s regular drawing tools and the permission to annotate. |
 | U29 | Keep | [Annotations were missing on a phone](feedback-2026-12-20.ru.md#u29). | Verify visibility of existing strokes and access to drawing controls separately. Compare the same player role on phone and desktop, including late joins and rotation. |
 | U30 | Open | A player suggested opening Excalidraw in the app’s current dark or light theme. | For future discussion only. Check map contrast and whether local theme choices would affect other players or OBS before deciding. No change requested now. |
+
+## Documentation and support
+
+20 December 2026 · Two separate requests from the GM. Both are future work.
+
+### E07 · Public documentation site · Keep
+
+Give GMs, players and spectators a searchable guide to every feature and its limits. Start with common tasks, then explain where to find each control, its default, who can use it and who sees the result. Cover desktop and mobile, storage and sync, the board, chat, calls, music, recording and OBS. Label experimental features and browser limitations. Include troubleshooting examples such as why a muted microphone still has a local level meter.
+
+Use the [glossary](glossary.md) and [playtest checklist](playtest.ru.md) to check coverage against the released app. The [possible docs address](hosting.md#optional-custom-domain) is still open.
+
+### E08 · Help through a coding agent · Open
+
+Explore a provider-independent API that a user can give their preferred coding agent. The agent should be able to explain an unfamiliar setting, help resolve a problem and send the project maintainer a report of what the user encountered, including any successful workaround.
+
+**Proposed first test.** Ask two different agents why an OBS source has music but no voice. Can they use the same documentation and diagnostics to guide the user, then prepare a useful report with the app version, steps, expected result and actual result?
+
+**Questions to resolve.** Which diagnostics can the user share? How should the agent show the report for approval and deliver it to the maintainer? Consider reusing **Report a problem** (U12). Keep invitations, private messages, game files and other players’ replicas out of diagnostics by default. See [storage and agent access](decentralization.md#storage-trust-and-agents). The API format and delivery channel are undecided.

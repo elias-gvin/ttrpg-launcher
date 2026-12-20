@@ -4,6 +4,8 @@ Start with the [glossary and access matrix](glossary.md) for the distinction bet
 
 ## Current work
 
+The [support backlog](wishes.md#documentation-and-support) tracks the public documentation site (E07) and a separate proposal for a coding agent to help users and report problems to the maintainer (E08).
+
 [Stabilization on develop](stabilization.ru.md) follows the [review of 25f4201](review-25f4201.ru.md). It covers board recovery, delivery to slow viewers, file restoration, protocol compatibility and the separation of call and chat logic. Check the [release guide](hosting.md) before assuming a change is on either public site.
 
 The [20 December playtest](feedback-2026-12-20.ru.md) records the bugs and the twelve changes sent for testing. Interface scaling **U24** is deferred. Full board co-editing **G24** is parked. Matching Excalidraw to the local app theme **U30** remains an open question. See [the register](wishes.md#playtest-on-20-december-2026).
