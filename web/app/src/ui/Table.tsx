@@ -507,7 +507,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const watchers = session.watchers();
   const connected = room.status === 'connected';
 
-  const checking = session.checking;
+  const checking = session.checking || (connected && phase === 'waiting' && session.gmPresent && !link.guest && !watch);
   const active = phase === 'in' && !checking && session.startedAt !== null;
   const idle = phase === 'in' && !checking && !active;
   const resuming = active && session.startedAt === startedAt;
@@ -636,9 +636,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
 
   let hint: string | null = null;
   if (room.status === 'connecting' && !error) hint = 'Connecting…';
-  else if (connected && phase === 'waiting') {
-    hint = session.gmPresent ? 'Waiting for the GM to let you in…' : null;
-  } else if (connected && peers.length === 0) hint = 'Nobody else is here yet.';
+  else if (connected && phase !== 'waiting' && !session.checking && peers.length === 0) hint = 'Nobody else is here yet.';
 
   const compact = phone && session.saveData && !showPeople;
   const recent = compact && !session.boardOn && !share ? session.chatView().slice(-4).filter(it =>
