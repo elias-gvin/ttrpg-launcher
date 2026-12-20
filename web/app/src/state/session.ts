@@ -156,6 +156,8 @@ const picOf = (avatar: string | undefined) => (avatar && largeFor(avatar) ? pict
 
 export class Session {
   readonly room: Room;
+  /** The invitation determines the role, even before a player chooses storage. */
+  readonly isPermanentPlayer: boolean;
   readonly capture?: Capture;
   phase: Phase;
   private readonly clock: TableClock;
@@ -201,9 +203,9 @@ export class Session {
       this.emit();
     };
     this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
-    const regular = !opts.gm && opts.gmId && !opts.watch && !opts.guest;
-    this.clock = new TableClock(regular || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
-    this.clock.recover(Date.now(), !!regular);
+    this.isPermanentPlayer = !opts.gm && !!opts.gmId && !opts.watch && !opts.guest;
+    this.clock = new TableClock(this.isPermanentPlayer || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
+    this.clock.recover(Date.now(), this.isPermanentPlayer);
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
     if (opts.gm) {
@@ -233,7 +235,7 @@ export class Session {
       if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
       else this.log({ type: 'start', game: opts.gm.game().name });
     }
-    if (!opts.gm && opts.gmId && !opts.watch && !opts.guest) {
+    if (this.isPermanentPlayer && opts.gmId) {
       this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
       this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.fileQueues.get(opts.id)?.tail);
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
@@ -250,7 +252,7 @@ export class Session {
         });
       }
     }
-    if (features.browserRecording && (opts.gm || regular)) {
+    if (features.browserRecording && (opts.gm || this.isPermanentPlayer)) {
       const gm = opts.gm ? opts.id : opts.gmId!;
       this.capture = new Capture(JSON.stringify([opts.room, opts.id]), opts.id, gm, {
         period: () => this.phase === 'in' && !this.checking ? this.startedAt : null,
@@ -259,16 +261,12 @@ export class Session {
         streams: () => ({ personal: this.room.outgoing, screen: this.room.localScreen, music: this.room.localMusic }),
         saveData: () => this.saveData,
         congested: () => this.room.budget?.reduced ?? false,
-        send: (id, body) => {
-          const uuid = this.seatConnection(id);
-          return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 &&
-            this.room.trySend(make<CaptureMsg>(opts.id, { t: 'capture', ...body }), uuid);
-        },
+        send: (id, body) => this.sendBackground(id, make<CaptureMsg>(opts.id, { t: 'capture', ...body })),
         changed: () => this.emit(),
       });
     }
     if (this.filesHost || this.personal) {
-      const mobile = !!this.personal && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      const mobile = this.isPermanentPlayer && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
       if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), opts.gm ? 'gm' : 'player', mobile, {
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
@@ -282,21 +280,14 @@ export class Session {
           this.emit();
           return entry.name;
         },
-        send: (id, body) => {
-          const uuid = this.copyConnection(id);
-          return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 &&
-            this.room.trySend(make<SyncMsg>(opts.id, { t: 'sync', ...body }), uuid);
-        },
+        send: (id, body) => this.sendBackground(id, make<SyncMsg>(opts.id, { t: 'sync', ...body })),
         changed: () => this.emit(),
       });
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
-        online: id => !!this.copyConnection(id),
+        online: id => !!this.seatConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
         saveData: () => this.saveData,
-        send: (id, msg) => {
-          const uuid = this.copyConnection(id);
-          return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid);
-        },
+        send: (id, msg) => this.sendBackground(id, msg),
         save: async (name, blob) => {
           try {
             const saved = await this.saveCopy(name, blob);
@@ -342,7 +333,7 @@ export class Session {
   relayOffer?: string;
   get canRelay() {
     return !!this.room.relay && this.phase === 'in' && this.startedAt !== null && !this.checking &&
-      !this.saveData && (this.isGm || (!!this.personal && !!this.relayOffer && !this.opts.receive && this.gmPresent));
+      !this.saveData && (this.isGm || (this.isPermanentPlayer && !!this.relayOffer && !this.opts.receive && this.gmPresent));
   }
   async startRelay(token: string) {
     if (!this.canRelay) return;
@@ -639,7 +630,7 @@ export class Session {
   get author() { return this.opts.id; }
   get canAnnotate() {
     return features.boardAnnotations && this.boardOn && this.startedAt !== null && this.phase === 'in'
-      && (this.isGm || (!!this.personal && this.gmPresent && !!this.layer.scene));
+      && (this.isGm || (this.isPermanentPlayer && this.gmPresent && !!this.layer.scene));
   }
   allowMarks(on: boolean) {
     if (!this.isGm || !this.canAnnotate) return;
@@ -836,27 +827,31 @@ export class Session {
     });
   }
 
-  private copyConnection(id: string): string | undefined {
-    return this.hasFiles ? this.seatConnection(id) : undefined;
-  }
-
+  /** Only permanent seats and the GM can exchange peer history, files or recordings. */
   private seatConnection(id: string): string | undefined {
-    if (this.phase !== 'in' || id === this.opts.id) return;
+    if (this.phase !== 'in' || id === this.opts.id || (!this.isGm && !this.isPermanentPlayer)) return;
     const uuid = this.room.peers.get(id)?.uuid;
     if (!uuid) return;
     if (id === this.opts.gmId) return uuid === this.rosterUuid ? uuid : undefined;
-    if (this.roster.get(id)?.role !== 'player') return;
+    const entry = this.roster.get(id);
+    if (entry?.role !== 'player' || entry.guest) return;
     if (this.opts.gm) {
       if (this.members.permanent(id) === uuid
         && this.opts.gm.game().players.some(p => p.id === id)) return uuid;
     } else if (this.seats().some(s => s.id === id && s.uuid === uuid)) return uuid;
   }
 
+  /** Background transfers yield to live traffic. Each transfer manages its own retries. */
+  private sendBackground(id: string, msg: Msg) {
+    const uuid = this.seatConnection(id);
+    return !!uuid && (this.room.buffered(uuid) ?? 0) <= 128_000 && this.room.trySend(msg, uuid);
+  }
+
   copyRecipients() {
     if (!this.hasFiles) return [];
     const others = this.seats().filter(s => s.id !== this.opts.id);
     if (!this.opts.gm && this.opts.gmId) others.unshift({ id: this.opts.gmId, name: this.gmName === 'GM' ? 'GM' : this.gmName + ' (GM)' });
-    return others.map(({ id, name }) => ({ id, name, online: !!this.copyConnection(id) }));
+    return others.map(({ id, name }) => ({ id, name, online: !!this.seatConnection(id) }));
   }
 
   async sendCopy(name: string, recipients: string[]): Promise<void> {
@@ -1169,7 +1164,7 @@ export class Session {
 
   get canSay(): boolean {
     if (this.phase !== 'in' || this.opts.watch || this.checking) return false;
-    return this.canAskGm || (!!this.personal && !this.gmPresent);
+    return this.canAskGm || (this.isPermanentPlayer && !this.gmPresent);
   }
 
   /** The connection of the GM page the last roster came from. */
@@ -1182,7 +1177,7 @@ export class Session {
     // Away (N5) as each person's own page says it; shown next to the name.
     const away = (id: string) => (this.room.peers.get(id)?.away ? { away: true } : {});
     if (this.canAskGm && gmId && gmId !== this.opts.id) out.push({ id: gmId, name: this.gmName, ...away(gmId) });
-    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id && (this.canAskGm || this.copyConnection(e.id))) out.push({ id: e.id, name: e.name, ...away(e.id) });
+    for (const e of this.roster.values()) if (e.role === 'player' && e.id !== this.opts.id && (this.canAskGm || this.seatConnection(e.id))) out.push({ id: e.id, name: e.name, ...away(e.id) });
     return out;
   }
 
@@ -1272,7 +1267,7 @@ export class Session {
       let sent = 0;
       const packet = make<TableChatMsg>(this.opts.id, { t: 'tableChat', period, items: [item] });
       if (!item.error) for (const p of people) {
-        const uuid = this.copyConnection(p.id);
+        const uuid = this.seatConnection(p.id);
         if (uuid && this.delivery.live(p.id, uuid, packet)) sent++;
       }
       if (!sent && people.length && !item.error && !item.roll) return false;
@@ -1311,7 +1306,7 @@ export class Session {
     if (this.phase !== 'in' || msg.period !== this.clock.period || !this.gmId) return;
     if (this.isGm) {
       if (!msg.history || this.members.permanent(msg.from) !== uuid) return;
-    } else if (this.copyConnection(msg.from) !== uuid || msg.from === this.gmId) return;
+    } else if (this.seatConnection(msg.from) !== uuid || msg.from === this.gmId) return;
     if (msg.history && this.startedAt === null) return;
     const updates = peerUpdates(msg, this.chat, this.opts.id, this.isGm);
     for (const item of updates) {
@@ -1636,7 +1631,7 @@ export class Session {
         const packet = make<TableChatMsg>(author,{t:'tableChat',period:this.clock.period,items:[next]});
         for (const p of this.chatPeople()) {
           if (item.to && item.to !== p.id) continue;
-          const uuid = this.copyConnection(p.id);
+          const uuid = this.seatConnection(p.id);
           if (uuid) this.delivery.live(p.id,uuid,packet);
         }
       }
@@ -1786,7 +1781,7 @@ export class Session {
 
   private chatConnection(id: string): string | undefined {
     if (this.phase !== 'in') return;
-    if (!this.isGm) return this.copyConnection(id);
+    if (!this.isGm) return this.seatConnection(id);
     const entry = this.roster.get(id);
     if (entry && !entry.rec) return this.members.connection(id);
   }
@@ -2283,9 +2278,9 @@ export class Session {
   }
 
   private presence(now: number): void {
-    if (!this.personal || this.phase !== 'in' || this.gmPresent) return;
+    if (!this.isPermanentPlayer || this.phase !== 'in' || this.gmPresent) return;
     for (const { id } of this.roster.values()) {
-      const uuid = this.copyConnection(id);
+      const uuid = this.seatConnection(id);
       if (!uuid || now - (this.sentPresence.get(uuid) ?? 0) < 3_000) continue;
       this.sentPresence.set(uuid, now);
       this.room.send(make<PresenceMsg>(this.opts.id, {
@@ -2295,7 +2290,7 @@ export class Session {
   }
 
   private hearPresence(msg: PresenceMsg, uuid: string): void {
-    if (this.gmPresent || !this.personal || this.copyConnection(msg.from) !== uuid) return;
+    if (this.gmPresent || !this.isPermanentPlayer || this.seatConnection(msg.from) !== uuid) return;
     this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
     const now = Date.now();
     const previous = this.startedAt;
@@ -2349,10 +2344,10 @@ export class Session {
       return;
     }
     // Periodic temporary-link checks also recover from a missed End packet.
-    const recheckTemporary = !this.personal && this.ticks % 5 === 0;
+    const recheckTemporary = !this.isPermanentPlayer && this.ticks % 5 === 0;
     if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && (!this.admittedByGm || recheckTemporary)))) this.sayHello();
     if (this.phase === 'in') {
-      const regular = !!this.personal || [...this.roster.values()].some(e =>
+      const regular = this.isPermanentPlayer || [...this.roster.values()].some(e =>
         e.role === 'player' && !e.guest && this.connected(e.id));
       const status = this.clock.observe(now, this.admittedByGm, regular);
       if (status === 'end') this.finishPlay(now);
@@ -2386,18 +2381,14 @@ export class Session {
       if (this.seatConnection(msg.from) === uuid) this.capture?.receive(msg.from, msg);
       return;
     }
-    if (msg.t === 'sync') {
-      if (this.copyConnection(msg.from) === uuid) this.sync?.receive(msg.from, msg);
-      return;
-    }
-    if (msg.t === 'copy') {
-      if (this.copyConnection(msg.from) !== uuid) return;
+    if (msg.t === 'sync' || msg.t === 'copy') {
+      if (!this.hasFiles || this.seatConnection(msg.from) !== uuid) return;
+      if (msg.t === 'sync') return this.sync?.receive(msg.from, msg);
       if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {
         this.waitingForStorage = true;
         this.emit();
       }
-      this.copies?.receive(msg);
-      return;
+      return this.copies?.receive(msg);
     }
     if (this.isGm) return this.receiveAsGm(msg, uuid);
     if (this.opts.gmId && msg.from === this.opts.gmId && this.room.peers.get(msg.from)?.uuid === uuid)
@@ -2452,13 +2443,13 @@ export class Session {
     const admitted = msg.people.some(e => e.id === this.opts.id);
     if (!admitted) {
       if (this.phase === 'in' && this.rosterUuid === uuid) {
-        if (!this.personal && msg.startedAt === null) return void this.close();
+        if (!this.isPermanentPlayer && msg.startedAt === null) return void this.close();
         this.phase = 'waiting';
         this.emit();
       }
       return;
     }
-    if (!this.personal && msg.startedAt === null) return;
+    if (!this.isPermanentPlayer && msg.startedAt === null) return;
     this.awaitingApproval = false;
     if (this.rosterUuid !== uuid) this.directory = [];
     const wasIn = this.phase === 'in';
@@ -2472,7 +2463,7 @@ export class Session {
     }
     if (old !== null && old !== msg.startedAt) {
       this.finishPlay(msg.closedAt || Date.now());
-      if (!this.personal) return;
+      if (!this.isPermanentPlayer) return;
     }
     // A live GM defines the idle chat period, including after a browser change.
     this.clock.closed = msg.closed ?? 0;
@@ -2513,7 +2504,7 @@ export class Session {
     this.applyCaps();
     this.phase = 'in';
     if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
-    if (this.personal && this.startedAt !== null) this.shareHistory(msg.from, uuid);
+    if (this.isPermanentPlayer && this.startedAt !== null) this.shareHistory(msg.from, uuid);
     this.openFiles();
     this.syncScreen();
     this.askBoard();
@@ -2549,7 +2540,7 @@ export class Session {
         this.archive.save(forSeat(msg.line, msg.from));
       }
     } else if (msg.t === 'seats') {
-      if (!this.personal) return;
+      if (!this.isPermanentPlayer) return;
       this.directory = msg.seats;
       this.emit();
     } else if (msg.t === 'fres' || msg.t === 'fpart') {

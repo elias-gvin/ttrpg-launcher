@@ -2022,7 +2022,9 @@ describe('one table across sessions', () => {
     const guest = new Session({ room: game.room, gmId: game.gmId, id: 'guest1', name: 'Guest', key: link.key, guest: link.id });
     await join(guest);
     expect([a.phase, b.phase, guest.phase, w.phase]).toEqual(['in', 'in', 'waiting', 'waiting']);
+    expect([gm, a, b, guest, w].map(page => page.isPermanentPlayer)).toEqual([false, true, true, false, false]);
     expect(a.hasFiles).toBe(true);
+    expect(a.filesReachable).toBe(false); // No storage chosen. Chat and presence still work.
     expect(a.logSaved).toBe(false);
     expect(a.say({ kind: 'text', text: 'setup' })).toBe(true);
     expect(b.say({ kind: 'roll', expr: 'd6', blind: false })).toBe(true);

@@ -70,7 +70,7 @@ function RelayControls({session}: {session:Session}) {
   const [, update] = useState(0);
   useEffect(() => session.subscribe(() => update(n=>n+1)), [session]);
   const relay = session.room.relay;
-  if (!relayConfig || !relay || !(session.isGm || session.personal) || session.startedAt === null) return null;
+  if (!relayConfig || !relay || !(session.isGm || session.isPermanentPlayer) || session.startedAt === null) return null;
   const target = new URL(session.isGm ? relayConfig.whip : relayConfig.whep);
   const inactive = relay.state === 'direct';
   return <details>
