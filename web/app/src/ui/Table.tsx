@@ -459,7 +459,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     session.speech(voices.speaking);
   });
   const currentMic = rawMic.current?.getSettings().deviceId;
-  const currentCam = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  const camTrack = stream.getVideoTracks()[0];
+  const currentCam = camTrack?.getSettings().deviceId;
   // The device settings and the ways to change them: for the settings panel here, and for
   // the GM's Game settings sheet, which shows the same rows (ui/liveDevices.ts).
   const deviceSide: LiveDevices = {
@@ -470,6 +471,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     hasCam,
     onDevice: (kind, deviceId) => void switchDevice(kind, deviceId),
     micTrack: rawMic.current,
+    camTrack,
     micOn,
     cleanup,
     onCleanup: (on) => void changeCleanup(on),

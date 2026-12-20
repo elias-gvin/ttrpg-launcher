@@ -23,7 +23,7 @@ export interface Capture {
   problem?: string;
 }
 
-function explain(err: unknown, what: string): string {
+export function explainMediaError(err: unknown, what: string): string {
   const name = (err as DOMException)?.name;
   if (name === 'NotAllowedError') {
     return `The browser blocked the ${what}. Click the camera icon in the address bar, allow it, and reload.`;
@@ -69,14 +69,14 @@ export async function capture(micId?: string, camId?: string, cleanup = true, vi
     const a = await open({ audio: audioConstraints(micId, cleanup) }, micId);
     a.getAudioTracks().forEach((t) => stream.addTrack(t));
   } catch (err) {
-    problems.push(explain(err, 'microphone'));
+    problems.push(explainMediaError(err, 'microphone'));
   }
   if (!video) return { stream, problem: problems.join(' ') || undefined };
   try {
     const v = await open({ video: videoConstraints(camId) }, camId);
     v.getVideoTracks().forEach((t) => stream.addTrack(t));
   } catch (err) {
-    problems.push(explain(err, 'camera'));
+    problems.push(explainMediaError(err, 'camera'));
   }
   return { stream, problem: problems.join(' ') || undefined };
 }

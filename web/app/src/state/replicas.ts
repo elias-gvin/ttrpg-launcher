@@ -43,14 +43,39 @@ type Peer = { files: Version[]; at: number; pending?: Version; since?: number };
 interface Flags { mine: boolean; host: boolean; last?: number }
 type SyncRole = 'gm' | 'player';
 
+function storedSyncChoices(key: string): Partial<Flags> {
+  const off = { mine: false, host: false };
+  const saved = localStorage.getItem(key);
+  if (saved === null) return {};
+  try {
+    const value = JSON.parse(saved);
+    if (!value || typeof value !== 'object' || !Object.keys(value).length) return off;
+    for (const [name, field] of Object.entries(value)) {
+      if (name === 'last' && Number.isFinite(field)) continue;
+      if ((name === 'mine' || name === 'host') && typeof field === 'boolean') continue;
+      return off;
+    }
+    return value;
+  } catch { return off; }
+}
+
+// Changing one checkbox or confirming a copy must not save the other defaults
+// as explicit choices. Merge with the latest choices, including from other tabs.
+export function saveSyncPreferences(key: string, change: Partial<Flags>) {
+  localStorage.setItem(key, JSON.stringify({ ...storedSyncChoices(key), ...change }));
+}
+
 export function syncPreferences(scope: string, role: SyncRole, mobile = false) {
   const key = 'table.sync.' + scope;
-  let stored: Partial<Flags> = {};
+  let stored: Partial<Flags> = { mine: false, host: false };
   try {
-    const saved = localStorage.getItem(key);
-    stored = saved === null ? { mine: role === 'player', host: role === 'gm' } : JSON.parse(saved) ?? {};
+    stored = storedSyncChoices(key);
   } catch { /* Unreadable preferences must not start sharing files. */ }
-  const flags: Flags = { mine: stored.mine === true, host: !mobile && stored.host === true, last: stored.last };
+  const flags: Flags = {
+    mine: stored.mine ?? (role === 'player'),
+    host: !mobile && (stored.host ?? (role === 'gm')),
+    last: stored.last,
+  };
   return { flags, key };
 }
 
@@ -94,15 +119,15 @@ export class Replicas {
       .map(file => ({ peer, file, conflict: this.versions.some(v => v.name === file.name) })));
   }
   get busy() { return !!this.requested; }
-  private persist() {
-    try { localStorage.setItem(this.settings, JSON.stringify(this.flags)); }
+  private persist(change: Partial<Flags>) {
+    try { saveSyncPreferences(this.settings, change); }
     catch { this.error = 'Could not remember sync choices on this device.'; }
   }
   set(option: 'mine' | 'host', on: boolean) {
     if (this.mobile && option === 'host') return;
     this.flags[option] = on;
     this.reset();
-    this.persist();
+    this.persist({ [option]: on });
     this.tick();
     this.io.changed();
   }
@@ -189,7 +214,7 @@ export class Replicas {
       else if (!this.versions.length) this.status = 'No local files to sync.';
       else {
         this.flags.last = Date.now();
-        this.persist();
+        this.persist({ last: this.flags.last });
         this.status = 'Peer confirmed a copy of eligible files.';
       }
     } finally { this.uploads.delete(id); this.io.changed(); }

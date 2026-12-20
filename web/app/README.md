@@ -309,13 +309,19 @@ images manually in the issue tracker or mail program. The app never uploads them
 Game settings has a section "Being tried": switches of the game for things not decided yet.
 The first is "Big pictures when the camera is off" (it travels in the roster, like the theme).
 
-**Room video quality** (Game settings, Auto / Low / Balanced / High) travels in the roster
+**Call Quality → Video quality** (Auto / Low / Balanced / High) travels in the roster
 too. Every sending page caps what it sends **per viewer** (`src/rtc/quality.ts` has the
 numbers): the SDK's own bitrate option applies one value to every viewer, so `room.ts`
 sets `maxBitrate` and `maxFramerate` on each connection's video sender itself, found
 through `sdk.connections`, every two seconds (so new connections get theirs) and only
 where the value differs. Auto divides 2500 kbps by the number of counted connections
 and limits each camera copy to 250–800 kbps. Screen shares have separate caps.
+
+**Audio quality** follows the same live GM settings for microphones and screen audio,
+including the sound sent to OBS. Auto restores the browser's original encoding settings.
+Voice limits each audio copy to 24 kbps and High fidelity allows up to 96 kbps.
+Changing this setting leaves local microphone processing and the separate stereo music
+stream unchanged. The actual bitrate depends on the browser and the connection.
 
 **Options…** beside an invitation or video recording link makes a configured copy.
 A per-connection receive limit can reduce the video requested. An OBS link can
@@ -332,12 +338,22 @@ It leaves previously recorded footage, audio settings, board data and local reco
 settings alone. Actual quality depends on the device and network. See the
 [comparison with VDO.Ninja](../codex-docs/media.ru.md).
 
-**Video on this device** separates the camera target on reopening, send and receive
-limits on next join, and the next local recording's bitrate when browser recording is enabled. **Connection details**
-shows live rates, route, frame size, FPS, round-trip time and cumulative loss where
-available. With adaptive bitrate enabled, set a shared upload budget here. The GM
-selects proportional reduction (default), call priority or OBS priority under
-**Call quality**. With live reconfiguration enabled, **Apply to active source**
+**Audio & Video** groups camera resolution with the camera picker. The next time
+the camera opens, the browser requests that resolution. The GM and players can click
+**Preview** to check framing and see the actual capture size. Preview uses the current
+camera when available and keeps the table's camera on/off setting unchanged.
+
+**Advanced bandwidth limits**
+sets this device's send and receive limits for video per connection on the next join.
+With adaptive bitrate enabled, **Total upload budget** covers all outgoing connections.
+The app reserves bandwidth for audio before dividing the remaining capacity between
+video streams. Under **Call Quality → Upload priority**, the GM can choose Balanced
+(proportional reduction), Call or Recording (OBS).
+
+**Connection statistics** shows live audio and video rates, route, frame size, FPS,
+round-trip time and cumulative loss where available. When browser recording is enabled,
+the bitrate for the next local recording has a separate control.
+With live reconfiguration enabled, **Apply to active source**
 can temporarily override an OBS profile after confirmation. **Use link** restores it.
 
 Microphone sensitivity "set by hand" runs the microphone through a small audio worklet
@@ -387,7 +403,9 @@ can keep reading and editing local files through a GM disconnect.
   Both options leave originals in place. A missing folder or a missing grant requires user action.
 - With peer sync available, permanent players start with **Sync my files** on. The GM
   starts with **Store copies for others in this browser** on (100 MB per seat).
-  The other switch starts off for each role. Saved choices take precedence.
+  The other switch starts off for each role. Each saved switch takes precedence for
+  that seat in this browser. Older versions saved both switches together, so an
+  existing game can still have both off. You can turn either one on individually.
   The GM and any permanent players who enable storage can read synced notes,
   pictures and PDFs through their browser storage. Disabling sync leaves existing
   copies in place. Low bandwidth mode pauses automatic exchange.

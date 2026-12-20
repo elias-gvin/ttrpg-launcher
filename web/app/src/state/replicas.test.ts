@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Replicas, syncPreferences, validSync, type SyncBody } from './replicas';
+import { Replicas, saveSyncPreferences, syncPreferences, validSync, type SyncBody } from './replicas';
 import { digest, Transfers, type Block } from './transfer';
 
 vi.mock('./localData', () => ({
@@ -27,8 +27,26 @@ it('defaults to GM storage and player uploads, preserving saved settings per sea
   expect(syncPreferences('table-bob', 'player', true).flags).toMatchObject({ mine: true, host: false });
 });
 
-it('keeps sync off when existing preferences cannot be read', () => {
-  vi.stubGlobal('localStorage', { getItem: () => 'invalid json' });
+it('saves only the changed preference and keeps role defaults for missing switches', () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  const gm = syncPreferences('table-gm', 'gm');
+  saveSyncPreferences(gm.key, { mine: false });
+  expect(JSON.parse(saved.get(gm.key)!)).toEqual({ mine: false });
+  expect(syncPreferences('table-gm', 'gm').flags.host).toBe(true);
+  const player = syncPreferences('table-ann', 'player');
+  saveSyncPreferences(player.key, { last: 42 });
+  expect(syncPreferences('table-ann', 'player').flags).toEqual({ mine: true, host: false, last: 42 });
+  saveSyncPreferences(player.key, { mine: false });
+  saveSyncPreferences(player.key, { host: true });
+  expect(syncPreferences('table-ann', 'player').flags).toEqual({ mine: false, host: true, last: 42 });
+});
+
+it.each(['invalid json', 'null', '{}', '[]', '{"mine":"false"}', '{"mine":false,"host":false}'])('keeps sync off for unreadable or disabled settings (%s)', saved => {
+  vi.stubGlobal('localStorage', { getItem: () => saved });
   expect(syncPreferences('table-ann', 'player').flags.mine).toBe(false);
   expect(syncPreferences('table-gm', 'gm').flags.host).toBe(false);
 });

@@ -155,11 +155,12 @@ describe('GM messages', () => {
   it('keeps a known room quality and the recorder mark, drops anything else', () => {
     const base = { app: 'table', v: 2, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
     const people = [{ id: 'p_1', name: 'Ivan', role: 'player', rec: 'yes' }, { id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true }];
-    const r = parse({ ...base, people, quality: 'high' });
-    expect(r.ok && r.msg.t === 'roster' && r.msg).toMatchObject({ quality: 'high', people: [{ id: 'p_1' }, { id: 'g_rec_1', rec: true }] });
+    const r = parse({ ...base, people, quality: 'high', audioQuality: 'voice' });
+    expect(r.ok && r.msg.t === 'roster' && r.msg).toMatchObject({ quality: 'high', audioQuality: 'voice', people: [{ id: 'p_1' }, { id: 'g_rec_1', rec: true }] });
     expect(r.ok && r.msg.t === 'roster' && 'rec' in r.msg.people[0]).toBe(false);
-    const bad = parse({ ...base, people: [], quality: 'ultra' });
+    const bad = parse({ ...base, people: [], quality: 'ultra', audioQuality: 'low' });
     expect(bad.ok && bad.msg.t === 'roster' && 'quality' in bad.msg).toBe(false);
+    expect(bad.ok && bad.msg.t === 'roster' && 'audioQuality' in bad.msg).toBe(false);
   });
   it('accepts hello and denied', () => {
     expect(parse({ app: 'table', v: 2, from: 'p_1', t: 'hello', key: 'k', name: 'Ivan' }).ok).toBe(true);

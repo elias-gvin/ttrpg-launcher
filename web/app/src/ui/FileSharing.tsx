@@ -1,5 +1,5 @@
 import { features } from '../config';
-import { syncPreferences } from '../state/replicas';
+import { saveSyncPreferences, syncPreferences } from '../state/replicas';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { errorText, type FileEntry } from '../state/files';
 import { sizeText } from '../state/chat';
@@ -166,7 +166,7 @@ export function SyncOptions({ session, scope }: { session: Session | null; scope
     if (sync) sync.set(key, value);
     else if (prefs) {
       try {
-        localStorage.setItem(prefs.key, JSON.stringify({ ...prefs.flags, [key]: value }));
+        saveSyncPreferences(prefs.key, { [key]: value });
         fail('');
         update(n => n + 1);
       } catch { fail('Could not save your sync choices.'); }

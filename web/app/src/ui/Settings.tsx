@@ -31,6 +31,7 @@ export interface SettingsProps {
   onDevice: (kind: 'mic' | 'cam', deviceId: string) => void;
   /** The microphone as it comes from the device, for the level bar. */
   micTrack?: MediaStreamTrack;
+  camTrack?: MediaStreamTrack;
   micOn: boolean;
   cleanup: boolean;
   onCleanup: (on: boolean) => void;
@@ -78,7 +79,6 @@ export function Settings(p: SettingsProps) {
       <div className="chat-head"><b>My settings</b></div>
       <div className="set-list">
         {p.files}
-        {p.media}
         {!p.watch && (
           <>
             <div className="set-group">Profile · This game</div>
@@ -106,6 +106,7 @@ export function Settings(p: SettingsProps) {
             hasCam={p.hasCam}
             onDevice={p.onDevice}
             micTrack={p.micTrack}
+            camTrack={p.camTrack}
             micOn={p.micOn}
             cleanup={p.cleanup}
             onCleanup={p.onCleanup}
@@ -116,6 +117,7 @@ export function Settings(p: SettingsProps) {
           />
         )}
 
+        {p.media}
         <section className="set" data-set="layout">
           <div className="set-title">Layout</div>
           <LayoutPicker value={p.layout} onChange={p.onLayout} />

@@ -12,7 +12,7 @@ import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { priority, type Priority } from '../rtc/bandwidth';
-import { isQuality, videoRequest, type VideoRequest, type Quality } from '../rtc/quality';
+import { audioQuality, isQuality, videoRequest, type AudioQuality, type VideoRequest, type Quality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
@@ -80,8 +80,9 @@ export interface RosterMsg extends Base {
   custom?: { accent: string; tint: string };
   /** The GM switched on big pictures for tiles whose camera is off. */
   big?: boolean;
-  /** Room video quality the GM set; absent: auto. */
+  /** Room quality set by the GM. Omitted values restore Auto. */
   quality?: Exclude<Quality, 'auto'>;
+  audioQuality?: Exclude<AudioQuality, 'auto'>;
   /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
   recCall?: true;
   relay?: string;
@@ -327,6 +328,7 @@ export function parse(data: unknown): Parsed {
       if (d.noLog !== true) delete d.noLog;
       if (d.logSpectators !== true) delete d.logSpectators;
       if (!isQuality(d.quality) || d.quality === 'auto') delete d.quality;
+      if (audioQuality(d.audioQuality) === 'auto') delete d.audioQuality;
       if (priority(d.priority) === 'proportional') delete d.priority;
       if (!channelId(d.relay)) delete d.relay;
       if (d.recCall !== true) delete d.recCall;

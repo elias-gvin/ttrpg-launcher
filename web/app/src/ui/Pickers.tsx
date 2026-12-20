@@ -3,10 +3,12 @@
 // behave the same (GM, 2026-12-18: "GM picture, name, camera and so on must look the same
 // as the players' settings", and the layout drawings and theme cards go to both).
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, playTestSound, watchLevel, type Devices } from '../rtc/media';
+import { CameraPreview } from './CameraPreview';
 import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
 import { GRID_SHARE_SPAN, LAYOUTS, type LayoutPref } from './layout';
+import { CameraResolution } from './MediaSettings';
 import { FONTS, SCALE_MAX, SCALE_MIN, type FontId, type ThemePref } from './theme';
 
 /** The base shown now, for "System". */
@@ -197,6 +199,7 @@ export interface DeviceProps {
   onDevice: (kind: 'mic' | 'cam', deviceId: string) => void;
   /** The microphone as it comes from the device, for the level bar. */
   micTrack?: MediaStreamTrack;
+  camTrack?: MediaStreamTrack;
   micOn: boolean;
   cleanup: boolean;
   onCleanup: (on: boolean) => void;
@@ -218,6 +221,8 @@ const DEFAULT_GATE = 0.12;
 
 /** Microphone, camera and sound: three blocks, the same wherever they are shown. */
 export function DeviceSettings(p: DeviceProps) {
+  const cameraId = useId();
+  const [preview, setPreview] = useState<{ track?: MediaStreamTrack; deviceId?: string }>();
   const [level, setLevel] = useState(0);
   useEffect(() => {
     if (!p.micTrack) return setLevel(0);
@@ -278,13 +283,17 @@ export function DeviceSettings(p: DeviceProps) {
 
       <section className="set" data-set="cam">
         <div className="set-title">Camera</div>
-        <label className="set-row">
-          <span className="set-label grow">Device</span>
-          <select data-set-cam value={p.camId ?? ''} disabled={p.devices.cameras.length === 0} onChange={(e) => p.onDevice('cam', e.target.value)}>
+        <div className="set-row">
+          <label htmlFor={cameraId} className="set-label grow">Device</label>
+          <select id={cameraId} data-set-cam value={p.camId ?? ''} disabled={p.devices.cameras.length === 0} onChange={(e) => p.onDevice('cam', e.target.value)}>
             {p.devices.cameras.length === 0 && <option value="">{p.hasCam ? 'Default camera' : 'No camera'}</option>}
             {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
           </select>
-        </label>
+          <button type="button" className="set-step" data-act="preview-camera" aria-label="Preview camera" aria-haspopup="dialog"
+            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>Preview</button>
+        </div>
+        {preview && <CameraPreview {...preview} onClose={() => setPreview(undefined)} />}
+        <CameraResolution />
       </section>
 
       <SoundSettings speakers={speakers} speakerId={p.speakerId} onSpeaker={p.onSpeaker} note={p.soundNote} />

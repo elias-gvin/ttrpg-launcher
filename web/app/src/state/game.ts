@@ -3,7 +3,7 @@
 
 import type { GameAccess } from './access';
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
-import type { Quality } from '../rtc/quality';
+import type { AudioQuality, Quality } from '../rtc/quality';
 import { isHex } from '../ui/colors';
 
 /**
@@ -67,9 +67,10 @@ export interface Game {
    * fills most of their tile instead of a small circle.
    */
   bigAvatars?: boolean;
-  /** Room video quality (N1): how much each camera sends to each viewer. Absent: auto. */
   priority?: import('../rtc/bandwidth').Priority;
+  /** Per-viewer video and call audio limits. Older games use Auto for both. */
   quality?: Exclude<Quality, 'auto'>;
+  audioQuality?: Exclude<AudioQuality, 'auto'>;
   /**
    * The picture recording links get (GM, 2026-12-18). Absent: the best every camera can
    * send, whatever the call quality. 'call': the same as everyone at the table gets, for

@@ -1,46 +1,69 @@
 import { useEffect, useState } from 'react';
 import { relayConfig } from '../rtc/relay';
+import { PRIORITIES } from '../rtc/bandwidth';
 import { Diagnostics, type Sample } from '../rtc/diagnostics';
 import { features } from '../config';
 import { videoRequest } from '../rtc/quality';
 import { loadPrefs, savePrefs, type Prefs } from '../state/prefs';
 import type { Session } from '../state/session';
 
-export function MediaSettings({ session, watch }: { session: Session | null; watch?: boolean }) {
+// The GM's table panel can stay mounted while the same device settings are edited on the sheet.
+const mediaChanges = new EventTarget();
+function useMediaPrefs() {
   const [prefs, set] = useState(loadPrefs);
-  const save = (p: Partial<Prefs>) => set(savePrefs(p));
-  return <details className="file-options media-options">
-    <summary>Video on this device</summary>
-    {!watch && <label>Camera target
-      <select value={prefs.cameraHeight ?? 720} onChange={e => save({cameraHeight:Number(e.target.value) as Prefs['cameraHeight']})}>
-        {[360,720,1080].map(h => <option value={h} key={h}>{h}p</option>)}
-      </select>
-    </label>}
-    {(['sendLimit','receiveLimit'] as const).map(key => watch && key === 'sendLimit' ? null :
-      <label key={key}>{key === 'sendLimit' ? 'Send per connection' : 'Receive per connection'}
-        <select value={prefs[key] ?? ''} onChange={e => save({[key]:e.target.value || undefined})}>
-          <option value="">No extra limit</option>
-          <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
+  useEffect(() => {
+    const refresh = (event: Event) => set((event as CustomEvent<Prefs>).detail);
+    mediaChanges.addEventListener('change', refresh);
+    return () => mediaChanges.removeEventListener('change', refresh);
+  }, []);
+  function save(p: Partial<Prefs>) {
+    mediaChanges.dispatchEvent(new CustomEvent('change', { detail: savePrefs(p) }));
+  }
+  return { prefs, save };
+}
+
+export function CameraResolution() {
+  const { prefs, save } = useMediaPrefs();
+  return <label className="set-row">
+    <span className="set-label grow">Camera resolution<small className="dim">Applies when the camera reopens.</small></span>
+    <select value={prefs.cameraHeight ?? 720} aria-label="Camera resolution"
+      onChange={e => save({cameraHeight:Number(e.target.value) as Prefs['cameraHeight']})}>
+      {[360,720,1080].map(h => <option value={h} key={h}>{h}p</option>)}
+    </select>
+  </label>;
+}
+
+export function MediaSettings({ session, watch }: { session: Session | null; watch?: boolean }) {
+  const { prefs, save } = useMediaPrefs();
+  return <div className="gs-rows media-settings">
+    <details className="file-options media-options">
+      <summary>Advanced bandwidth limits</summary>
+      <small>Video limits apply the next time you join.</small>
+      {(['sendLimit','receiveLimit'] as const).map(key => watch && key === 'sendLimit' ? null :
+        <label key={key}>{key === 'sendLimit' ? 'Send per connection' : 'Receive per connection'}
+          <select value={prefs[key] ?? ''} onChange={e => save({[key]:e.target.value || undefined})}>
+            <option value="">No extra limit</option>
+            <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
+          </select>
+        </label>)}
+      {!watch && features.adaptiveBitrate && <label>Total upload budget
+        <select value={prefs.uploadKbps ?? 5000} onChange={e => save({uploadKbps:Number(e.target.value)})}>
+          {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
         </select>
-      </label>)}
-    {!watch && features.adaptiveBitrate && <label>Shared upload budget
-      <select value={prefs.uploadKbps ?? 5000} onChange={e => save({uploadKbps:Number(e.target.value)})}>
-        {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
-      </select>
-    </label>}
-    <small>Camera changes apply when reopened. Bandwidth limits apply next join.</small>
-    {!watch && features.browserRecording && <>
+      </label>}
+      {session?.saveData && <small>Low bandwidth mode is on.</small>}
+    </details>
+    {session && <Network session={session} watch={watch} />}
+    {!watch && features.browserRecording && <div className="file-options media-options">
       <label>Local video per source
         <select value={prefs.clipRate ?? 950} onChange={e => save({clipRate:Number(e.target.value) as Prefs['clipRate']})}>
           {[500,950,2000].map(n => <option key={n} value={n}>{n} kbps</option>)}
         </select>
       </label>
       <small>Starts with your next local recording. Higher rates need more space and transfer time.</small>
-    </>}
+    </div>}
     {session && relayConfig && <RelayControls session={session} />}
-    {session && <Network session={session} />}
-    {session?.saveData && <small>Low bandwidth mode is on.</small>}
-  </details>;
+  </div>;
 }
 
 function RelayControls({session}: {session:Session}) {
@@ -72,7 +95,7 @@ function RelayControls({session}: {session:Session}) {
   </details>;
 }
 
-function Network({ session }: { session:Session }) {
+function Network({ session, watch }: { session: Session; watch?: boolean }) {
   const [open, expand] = useState(false);
   const [samples, show] = useState<Sample[]>([]);
   useEffect(() => {
@@ -97,9 +120,9 @@ function Network({ session }: { session:Session }) {
     return () => { active = false; clearTimeout(timer); };
   }, [open, session]);
   const budget = session.room.budget;
-  return <details onToggle={e => expand(e.currentTarget.open)}>
-    <summary>Connection details</summary>
-    {budget && <p>Upload budget · {budget.current} / {budget.limit} kbps · {session.room.priority}
+  return <details className="file-options media-options" onToggle={e => expand(e.currentTarget.open)}>
+    <summary>Connection statistics</summary>
+    {budget && !watch && <p>Upload budget · {budget.current} / {budget.limit} kbps · {PRIORITIES.find(p => p.id === session.room.priority)?.label}
       {budget.reduced && ' · Background transfers slowed'}</p>}
     <small>Measured media rates every two seconds. Caps are targets. Lost packets are cumulative. A dash means unavailable.</small>
     {!samples.length && <p>Waiting for active media…</p>}

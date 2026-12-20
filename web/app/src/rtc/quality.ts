@@ -1,8 +1,14 @@
-// How much video each page sends to each viewer (DEV-PLAN, Night plan N1 and N2).
+// How much audio and video each page sends to each viewer.
 //
 // Why caps per viewer: the room is a mesh, every person uploads one copy of their camera
 // per viewer, so upload is what runs out first. All values are caps, never floors:
 // browsers give no reliable floor. Pure functions, so they are unit-tested.
+
+/** Microphone and shared-screen sound. The separate stereo music stream has its own cap. */
+export const AUDIO_KBPS = { auto: undefined, voice: 24, high: 96 } as const;
+export type AudioQuality = keyof typeof AUDIO_KBPS;
+export const audioQuality = (value: unknown): AudioQuality =>
+  value === 'voice' || value === 'high' ? value : 'auto';
 
 /** Room video quality, a setting of the game that only the GM changes. */
 export type Quality = 'auto' | 'low' | 'balanced' | 'high';

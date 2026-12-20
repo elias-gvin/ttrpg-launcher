@@ -24,11 +24,18 @@ try {
     const pen = canvas.getContext('2d');
     setInterval(() => { pen.fillStyle = Math.random() > 0.5 ? 'red' : 'blue'; pen.fillRect(0,0,300,150); }, 80);
     const track = canvas.captureStream(10).getVideoTracks()[0];
+    const audio = new AudioContext();
+    const output = audio.createMediaStreamDestination();
+    const tone = audio.createOscillator();
+    tone.connect(output);
+    tone.start();
+    const mics = [];
     const connections = new Map();
     const senders = [];
     for (const id of ['call','obs']) {
       const pc = new RTCPeerConnection(), remote = new RTCPeerConnection();
       senders.push(pc.addTrack(track));
+      mics.push(pc.addTrack(output.stream.getAudioTracks()[0]));
       for (const [from,to] of [[pc,remote],[remote,pc]]) {
         const done = new Promise(resolve => { from.onicecandidate = e => !e.candidate && resolve(); });
         await from.setLocalDescription();
@@ -40,20 +47,32 @@ try {
     }
     room.sdk = {connections};
     window.demoRoom = room;
-    room.budget.current = 1850;
+    room.budget.current = 1850 + 2 * 80; // Includes two Auto audio reserves.
     async function apply(override) {
       const obs = new Set(['obs']);
       room.setCaps('high',obs,obs,override);
       await new Promise(resolve => setTimeout(resolve,300));
       return senders.map(s => s.getParameters().encodings[0].maxBitrate / 1000);
     }
-    const normal = await apply();
+    const profiles = [];
+    for (const profile of ['voice', 'high', 'auto']) {
+      room.audioQuality = profile;
+      const video = await apply();
+      const caps = mics.map(s => s.getParameters().encodings[0].maxBitrate ?? null);
+      profiles.push({profile, caps, video});
+    }
     room.priority = 'call';
     const preferred = await apply();
     const changed = await apply(new Map([['obs','low']]));
-    return {normal,preferred,changed};
+    return {profiles,preferred,changed};
   });
-  assert.deepEqual(rates, {normal:[500,1250],preferred:[954,795],changed:[1000,250]});
+  assert.deepEqual(rates, {
+    profiles: [
+      {profile:'voice', caps:[24000,24000], video:[513,1284]},
+      {profile:'high', caps:[96000,96000], video:[472,1181]},
+      {profile:'auto', caps:[null,null], video:[500,1250]},
+    ], preferred:[954,795],changed:[1000,250],
+  });
   const stats = await page.evaluate(async () => {
     const { Diagnostics } = await import('/src/rtc/diagnostics.ts');
     const probe = new Diagnostics();
@@ -62,14 +81,17 @@ try {
     await new Promise(resolve => setTimeout(resolve,1500));
     return (await read()).flat();
   });
-  assert.equal(stats.length,4);
-  assert.ok(stats.every(s => s.kbps > 0 && s.width > 0 && s.route === 'Direct'), JSON.stringify(stats));
-  assert.deepEqual(stats.filter(s => s.out).map(s => s.cap),[1000,250]);
+  assert.equal(stats.filter(s => s.source === 'voice').length,4);
+  const video = stats.filter(s => s.source === 'camera video');
+  assert.equal(video.length,4);
+  assert.ok(stats.every(s => s.kbps > 0 && s.route === 'Direct'), JSON.stringify(stats));
+  assert.deepEqual(video.filter(s => s.out && s.width > 0).map(s => s.cap),[1000,250]);
   console.log('Measured two streams at both ends', stats.map(s => s.kbps));
   const result = await page.evaluate(async () => {
     const {CameraRelay} = await import('/src/rtc/relay.ts');
     const room = window.demoRoom;
-    const direct = room.sdk.connections.get('call').publisher.pc.getSenders()[0];
+    const camera = id => room.sdk.connections.get(id).publisher.pc.getSenders().find(s => s.track?.kind === 'video');
+    const direct = camera('call');
     const channel = 'f'.repeat(32);
     const calls = [];
     let incoming;
@@ -108,7 +130,7 @@ try {
     const paused = direct.getParameters().encodings[0].active === false;
     const frames = [...(await viewer.pc.getStats()).values()].find(s=>s.type==='inbound-rtp')?.framesDecoded;
     const tracks = viewer.stream(new MediaStream()).getTracks().map(t => t.kind);
-    const obs = room.sdk.connections.get('obs').publisher.pc.getSenders()[0];
+    const obs = camera('obs');
     if (!obs.getParameters().encodings[0].active) throw Error('Paused OBS');
     // Simulate a lost receiver heartbeat without tearing down the publication.
     room.leased.set('call',Date.now()-1);

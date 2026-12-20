@@ -730,7 +730,7 @@ describe('screen share, theme and names during the game', () => {
   });
 });
 
-describe('room video quality and the recording page (N1, N2)', () => {
+describe('room quality and the recording page (N1, N2)', () => {
   const caps = (s: Session) => (s.room as unknown as { caps: { quality: string; recorders: string[] } }).caps;
   async function withRecorder() {
     const t = await table();
@@ -756,6 +756,19 @@ describe('room video quality and the recording page (N1, N2)', () => {
     t.gm.recheck();
     await settle();
     for (const s of [t.gm, t.a, t.b]) expect(caps(s).quality).toBe('auto');
+  });
+
+  it('changes call audio live, independently of camera and recording video quality', async () => {
+    const t = await withRecorder();
+    for (const audioQuality of ['voice', 'high', undefined] as const) {
+      game = { ...game, audioQuality };
+      t.gm.recheck();
+      await settle();
+      for (const s of [t.gm, t.a, t.b, t.rec]) {
+        expect(s.room.audioQuality).toBe(audioQuality ?? 'auto');
+        expect(caps(s)).toEqual({ quality: 'auto', recorders: ['g_rec_1'] });
+      }
+    }
   });
 
   it('a recording page is let in, not shown, not counted, and every sender knows it records', async () => {

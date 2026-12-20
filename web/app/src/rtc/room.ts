@@ -2,7 +2,6 @@ import { CameraRelay, relayConfig } from './relay';
 import { features } from '../config';
 import { loadPrefs } from '../state/prefs';
 import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
-import type { Cap } from './quality';
 // The only file that talks to the VDO.Ninja SDK.
 //
 // Why one place: the SDK is young and may change (PRD §5.1); a change is then fixed
@@ -14,7 +13,7 @@ import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
-import { capFor, tighter, limitCap, receivesBest, type VideoRequest, shouldTell, type Quality } from './quality';
+import { AUDIO_KBPS, capFor, tighter, limitCap, receivesBest, shouldTell, type AudioQuality, type Cap, type Quality, type VideoRequest } from './quality';
 
 type SDK = InstanceType<typeof VDONinjaSDK>;
 
@@ -127,6 +126,7 @@ export class Room {
   }
 
   priority: Priority = 'proportional';
+  audioQuality: AudioQuality = 'auto';
   readonly budget = features.adaptiveBitrate ? new UploadBudget(upload(loadPrefs().uploadKbps)) : null;
   /** Room video quality, as the GM set it (N1). */
   private quality: Quality = 'auto';
@@ -319,10 +319,24 @@ export class Room {
         if (sender) plans.push({uuid:'',kind:'camera',sender,cap});
       }
       if (this.screenSdk) videoPlans(plans, this.screenSdk, 'screen', this.quality, recUuids, new Set(), requests);
+      // Apply audio even in audio-only calls and when adaptive video is off.
+      // Reserve protocol overhead per audio copy, plus some room for other traffic.
+      let reserve = 100;
+      const kbps = AUDIO_KBPS[this.audioQuality];
+      for (const c of this.connections()) {
+        if (!c.out) continue;
+        for (const sender of c.pc.getSenders()) {
+          if (sender.track?.kind !== 'audio' || sender.track.readyState === 'ended') continue;
+          if (c.source === 'music') {
+            reserve += MUSIC_KBPS + 32;
+          } else {
+            reserve += kbps === undefined ? 80 : kbps + 32;
+            configureAudio(sender, kbps);
+          }
+        }
+      }
       if (this.budget && plans.length) {
         const obs = new Set([...this.allRecorders].map(id => this.peers.get(id)?.uuid));
-        const audio = this.connections().filter(c => c.out && c.pc.getSenders().some(s => s.track?.kind === 'audio'));
-        const reserve = 100 + audio.reduce((sum,c) => sum + (c.source === 'music' ? 160 : 80),0);
         const available = Math.max(0, this.budget.current - reserve);
         const rates = allocate(plans.map(p => ({kbps:p.cap.kbps, recording:obs.has(p.uuid)})), available, this.priority);
         plans.forEach((p,i) => { p.cap = { ...p.cap, kbps: Math.max(1, rates[i]), keepSize: rates[i] >= 800 ? p.cap.keepSize : undefined }; });
@@ -910,6 +924,25 @@ function stereoMusicViews(sdk: SDK): void {
 
 /** What this page sends to one remote page, as far as the SDK shows it. */
 interface Publisher { pc?: RTCPeerConnection }
+
+// Remember the original ceiling so returning to Auto restores the browser/SDK setting.
+const originalAudioRate = new WeakMap<RTCRtpSender, number | undefined>();
+function configureAudio(sender: RTCRtpSender, kbps?: number) {
+  if (kbps === undefined && !originalAudioRate.has(sender)) return;
+  const params = sender.getParameters();
+  const enc = params.encodings?.[0];
+  if (!enc) return;
+  const rate = kbps === undefined ? originalAudioRate.get(sender) : kbps * 1000;
+  if (enc.maxBitrate === rate) {
+    if (kbps === undefined) originalAudioRate.delete(sender);
+    return;
+  }
+  if (!originalAudioRate.has(sender)) originalAudioRate.set(sender, enc.maxBitrate);
+  if (rate === undefined) delete enc.maxBitrate;
+  else enc.maxBitrate = rate;
+  // During renegotiation the next tick retries with fresh parameters.
+  void sender.setParameters(params).catch(() => undefined);
+}
 
 /** Put the cap on every video sender of one SDK object; only where it differs, so it is cheap to repeat. */
 /** The degradation preference last asked of each sender (see capSenders). */

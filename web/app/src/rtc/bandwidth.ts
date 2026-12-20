@@ -1,4 +1,9 @@
 export type Priority = 'call' | 'recording' | 'proportional';
+export const PRIORITIES: { id: Priority; label: string }[] = [
+  { id: 'proportional', label: 'Balanced' },
+  { id: 'call', label: 'Call' },
+  { id: 'recording', label: 'Recording' },
+];
 export const priority = (p: unknown): Priority => p === 'call' || p === 'recording' ? p : 'proportional';
 export const upload = (v: unknown) => v === 1000 || v === 2500 || v === 10000 ? v : 5000;
 

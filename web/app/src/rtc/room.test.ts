@@ -59,6 +59,33 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it('updates mic and screen audio without video, leaves stereo music alone and restores the original rates', () => {
+  const room = new Room(opts);
+  const output = (source: string, initial?: number) => {
+    let rate = initial;
+    const sender = {
+      track: new Track('audio'),
+      getParameters: () => ({ encodings: [{ maxBitrate: rate }] }),
+      setParameters: vi.fn(async (p: RTCRtpSendParameters) => { rate = p.encodings[0].maxBitrate; }),
+    };
+    const pc = { getSenders: () => [sender] } as unknown as RTCPeerConnection;
+    return { pc, source, uuid, out: true, rate: () => rate, changes: sender.setParameters };
+  };
+  const mic = output('camera');
+  const screen = output('screen', 64000);
+  const music = output('music', 128000);
+  vi.spyOn(room, 'connections').mockReturnValue([mic, screen, music]);
+  room.audioQuality = 'voice';
+  room.setCaps('auto', new Set());
+  room.setCaps('high', new Set());
+  expect([mic.rate(), screen.rate(), music.rate()]).toEqual([24000, 24000, 128000]);
+  expect(mic.changes).toHaveBeenCalledOnce();
+  room.audioQuality = 'auto';
+  room.setCaps('high', new Set());
+  expect([mic.rate(), screen.rate(), music.rate()]).toEqual([undefined, 64000, 128000]);
+  expect(music.changes).not.toHaveBeenCalled();
+});
+
 describe('waiting room media', () => {
   it('negotiates audio without camera video and drops the camera when Save data is enabled', async () => {
     const room = new Room({ ...opts, saveData: true });

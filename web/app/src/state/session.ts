@@ -17,7 +17,7 @@ import type { SeatRule } from './access';
 import { make, type AccessMsg, type PresenceMsg, type TableChatMsg, type BoardGetMsg, type BoardMsg, type BoardViewMsg, type ChatMsg, type FilePartMsg, type FileReqMsg, type FileResMsg, type DeniedMsg, type EndMsg, type GetMsg, type GoneMsg, type HelloMsg, type Msg, type MuteMsg, type PartMsg, type PicGetMsg, type PicPartMsg, type RingMsg, type RosterEntry, type RosterMsg, type SayMsg, type SeatsMsg } from '../protocol/messages';
 import type { RoomWant } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
-import type { Quality, VideoRequest } from '../rtc/quality';
+import { audioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
 import { MAX_TEXT, base64ToBlob, blobToBase64, historyBatches, MAX_FILE_BYTES, MAX_IMAGE_BYTES, PART_CHARS, partsFor, safeExt, safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft, type LogEvent } from './chat';
 import { roll as rollDice } from './dice';
@@ -201,6 +201,8 @@ export class Session {
       this.customTheme = customOf(opts.gm.game());
       this.bigAvatars = !!opts.gm.game()?.bigAvatars;
       this.quality = opts.gm.game()?.quality ?? 'auto';
+      this.room.audioQuality = audioQuality(opts.gm.game()?.audioQuality);
+      this.room.priority = priority(opts.gm.game()?.priority);
       this.recCall = opts.gm.game()?.recQuality === 'call';
       this.showPrivate = !!opts.gm.game()?.showPrivate;
       this.boardOn = this.startedAt !== null && !!opts.board;
@@ -424,8 +426,7 @@ export class Session {
   recCall = false;
 
   /**
-   * Tell the room what to send: the quality, and which pages record. The roster says who
-   * records, and every sending page has the roster, so every page caps its own video.
+   * Each sender applies the GM's call settings. Recording overrides affect only video.
    */
   private applyCaps(): void {
     const recorders = new Set<string>();
@@ -2034,7 +2035,9 @@ export class Session {
       changed = true;
     }
     // The theme or a switch for everyone was changed in Game settings: tell the table now.
-    if (changed || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || priority(game.priority) !== this.room.priority || (game.quality ?? 'auto') !== this.quality || (game.recQuality === 'call') !== this.recCall || !!game.showPrivate !== this.showPrivate) {
+    const qualityChanged = priority(game.priority) !== this.room.priority || (game.quality ?? 'auto') !== this.quality
+      || audioQuality(game.audioQuality) !== this.room.audioQuality || (game.recQuality === 'call') !== this.recCall;
+    if (changed || qualityChanged || this.lastRules !== game.access?.rules || game.theme !== this.enforcedTheme || JSON.stringify(customOf(game)) !== JSON.stringify(this.customTheme) || !!game.bigAvatars !== this.bigAvatars || !!game.showPrivate !== this.showPrivate) {
       this.sendRoster();
       this.emit();
     }
@@ -2097,6 +2100,7 @@ export class Session {
     this.customTheme = custom;
     this.bigAvatars = big;
     this.quality = quality ?? 'auto';
+    this.room.audioQuality = audioQuality(this.opts.gm.game()?.audioQuality);
     this.room.priority = priority(this.opts.gm.game()?.priority);
     this.recCall = this.opts.gm.game()?.recQuality === 'call';
     this.applyCaps();
@@ -2109,6 +2113,7 @@ export class Session {
       ...(custom ? { custom } : {}),
       ...(big ? { big: true } : {}),
       ...(quality ? { quality } : {}),
+      ...(this.room.audioQuality !== 'auto' && { audioQuality: this.room.audioQuality }),
       ...(features.adaptiveBitrate && { priority: this.room.priority }),
       ...(this.recCall ? { recCall: true as const } : {}),
       ...(showPrivate ? { showPrivate: true as const } : {}),
@@ -2428,6 +2433,7 @@ export class Session {
       this.customTheme = msg.custom;
       this.bigAvatars = !!msg.big;
       this.quality = msg.quality ?? 'auto';
+      this.room.audioQuality = audioQuality(msg.audioQuality);
       this.room.priority = priority(msg.priority);
       this.recCall = msg.recCall === true;
       this.showPrivate = !!msg.showPrivate;

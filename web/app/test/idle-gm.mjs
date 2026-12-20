@@ -13,8 +13,9 @@ const server = await createServer({
         children: `
           import { Room } from '/src/rtc/room.ts';
           window.localRoom = true;
-          Room.prototype.join = async function () {
+          Room.prototype.join = async function (stream) {
             window.testRoom = this;
+            window.joinedCamera = stream.getVideoTracks()[0];
             this.status = 'connected';
             this.onChange();
             this.onTick();
@@ -62,13 +63,84 @@ try {
     await page.keyboard.press('Enter');
   };
   const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('table.gm.live')));
+  const previewLiveCamera = async (target, container) => {
+    const enabled = await target.evaluate(() => window.joinedCamera.enabled);
+    await target.click(container + ' [data-act=preview-camera]');
+    await target.waitForFunction(() => document.querySelector('.camera-preview [role=status]')?.innerText.includes('640 × 360'));
+    assert.match(await target.$eval('.camera-preview [role=status]', el => el.innerText),
+      enabled ? /Camera is on at the table/ : /Only you see this preview/);
+    assert.ok(await target.evaluate(() => {
+      const video = document.querySelector('.camera-preview video');
+      window.previewTrack = video.srcObject.getVideoTracks()[0];
+      return video.muted && window.previewTrack.enabled && window.previewTrack !== window.joinedCamera;
+    }));
+    assert.equal(await target.evaluate(() => window.joinedCamera.enabled), enabled);
+    await target.keyboard.press('Escape');
+    await target.waitForFunction(() => window.previewTrack.readyState === 'ended');
+    assert.equal(await target.evaluate(() => window.joinedCamera.readyState), 'live');
+    assert.equal(await target.evaluate(() => window.joinedCamera.enabled), enabled);
+  };
   await page.goto(base + '#store=test&fake=1');
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
   await wait('[data-anchor=files] [data-sync]');
   assert.ok(await page.$('[data-anchor=files] [data-act=sync-host]:checked'));
   assert.ok(await page.$('[data-anchor=files] [data-act=sync-mine]:not(:checked)'));
+  const gmSync = '[data-anchor=files] [data-sync]';
+  await page.click(gmSync + ' summary');
+  await page.click(gmSync + ' [data-act=sync-host]');
+  assert.deepEqual(await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('table.sync.'));
+    return JSON.parse(localStorage.getItem(key));
+  }), { host: false });
+  await page.reload();
+  await wait(gmSync);
+  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:not(:checked)'));
+  await page.click(gmSync + ' summary');
+  await page.click(gmSync + ' [data-act=sync-host]');
+  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
   assert.ok(await page.$('[data-rec-quality=best]'));
+  assert.ok(await page.$('[data-set=cam] select[aria-label="Camera resolution"]'));
+  // Before joining, only request video. Close also releases a late permission grant.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      window.previewRequest = constraints;
+      const canvas = document.createElement('canvas');
+      canvas.getContext('2d').fillRect(0, 0, 300, 150);
+      const stream = canvas.captureStream();
+      window.localCamera = stream.getVideoTracks()[0];
+      return stream;
+    };
+  });
+  await act('preview-camera');
+  await page.waitForFunction(() => document.querySelector('.camera-preview video')?.videoWidth === 300);
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.previewRequest)), ['video']);
+  await page.click('.camera-preview button');
+  await page.waitForFunction(() => window.localCamera.readyState === 'ended');
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { window.grant = resolve; });
+  });
+  await act('preview-camera');
+  await wait('.camera-preview[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.camera-preview', { hidden: true });
+  await page.evaluate(() => {
+    const stream = document.createElement('canvas').captureStream();
+    window.lateCamera = stream.getVideoTracks()[0];
+    window.grant(stream);
+  });
+  await page.waitForFunction(() => window.lateCamera.readyState === 'ended');
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  await act('preview-camera');
+  await wait('.camera-preview [role=alert]');
+  await page.click('.camera-preview button');
+  await page.evaluate(() => { delete navigator.mediaDevices.getUserMedia; });
+  assert.ok(await page.$('[data-card=devices] details.media-options:not([open])'));
+  assert.ok(await page.$('input[name=audio-quality][value=auto]:checked'));
+  await page.click('input[name=audio-quality][value=voice]');
+  await wait('input[name=audio-quality][value=voice]:checked');
   assert.ok(await page.$('[data-game-save-log]'));
   assert.equal(await page.$('[data-gm-row] [data-act=files]'), null);
   await (await wait('.gs-mobile-report [data-act=report-problem]')).click();
@@ -95,6 +167,32 @@ try {
   assert.equal(fields(custom).get('k'), fields(original).get('k'));
   assert.equal(fields(original).has('receive'), false);
   await page.keyboard.press('Escape');
+
+  const fullTable = '[data-section=record-all]';
+  const recordingLinks = () => page.$$eval('[data-card=recording] [data-link]', nodes => nodes.map(n => n.dataset.link));
+  const beforeReset = await recordingLinks();
+  assert.ok(beforeReset.length > 1);
+  const options = await wait(fullTable + ' [data-act=link-options]');
+  assert.equal(await options.evaluate(button => button.textContent), 'Options…');
+  await options.click();
+  await wait(fullTable + ' dialog[open] select');
+  await page.select(fullTable + ' dialog select', 'call');
+  const obsCopy = await page.$eval(fullTable + ' [data-custom-link]', b => b.dataset.customLink);
+  assert.equal(fields(obsCopy).get('receive'), 'call');
+  await page.keyboard.press('Escape');
+  await act('new-rec-link');
+  await wait('[data-act=new-rec-link-yes]');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await recordingLinks(), beforeReset);
+  await act('new-rec-link');
+  await act('new-rec-link-yes');
+  await wait('.gs-rec-reset [role=status]');
+  const afterReset = await recordingLinks();
+  assert.equal(afterReset.length, beforeReset.length);
+  assert.ok(afterReset.every((link, i) => fields(link).get('k') !== fields(beforeReset[i]).get('k')));
+  assert.equal(await page.$eval(row + ' [data-link]', b => b.dataset.link), original);
+  console.log('Full table options change one copy. Only a confirmed reset replaces all OBS links.');
+
   await wait('[data-act=workspace-change]:enabled');
   await page.evaluate(() => {
     window.showDirectoryPicker = async () => { throw new Error('Test folder unavailable'); };
@@ -126,6 +224,17 @@ try {
   const active = '.table[data-session=active]';
   await act('join-table');
   await wait(idle);
+  assert.equal(await page.evaluate(() => window.testRoom.audioQuality), 'voice');
+  await act('open-settings');
+  await wait('[data-card=devices] details.media-options + details.media-options');
+  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
+  assert.ok(await page.$(gmSync + ' [data-act=sync-mine]:not(:checked)'));
+  await previewLiveCamera(page, '[data-card=devices]');
+  await page.click('input[name=audio-quality][value=high]');
+  await page.waitForFunction(() => window.testRoom.audioQuality === 'high');
+  await page.click('input[name=audio-quality][value=auto]');
+  await page.waitForFunction(() => window.testRoom.audioQuality === 'auto');
+  await act('go-table');
   assert.equal((await record()).startedAt, null);
   assert.equal(await page.$('[data-act=show-menu], [data-act=music-menu], [data-act=end], .timer'), null);
   await wait('[data-act=chat-toggle]');
@@ -278,7 +387,7 @@ try {
   await desktop.setViewport({ width: 1150, height: 700 });
   await desktop.evaluateOnNewDocument(() => {
     const prefs = JSON.parse(localStorage.getItem('table.prefs.v1') || '{}');
-    localStorage.setItem('table.prefs.v1', JSON.stringify({ ...prefs, saveData: true }));
+    localStorage.setItem('table.prefs.v1', JSON.stringify({ ...prefs, saveData: true, camOn: false }));
   });
   await desktop.goto(latest + '&fake=1&data=1');
   await desktop.waitForSelector('.join .preview');
@@ -294,16 +403,22 @@ try {
   await desktop.waitForFunction(() => window.testRoom?.status === 'connected');
   assert.equal(await desktop.evaluate(() => window.testRoom.opts.saveData), false);
   await desktop.click('[data-act=settings-toggle]');
-  await desktop.click('[data-settings] .media-options > summary');
+  assert.ok(await desktop.$('[data-settings] [data-set=cam] select[aria-label="Camera resolution"]'));
+  assert.equal(await desktop.evaluate(() => window.joinedCamera.enabled), false);
+  await previewLiveCamera(desktop, '[data-settings]');
+  assert.ok(await desktop.$('[data-settings] [data-act=sync-mine]:checked'));
+  assert.ok(await desktop.$('[data-settings] [data-act=sync-host]:not(:checked)'));
+  console.log('The GM and player can preview locally without changing the camera sent to the table.');
+  await desktop.click('[data-settings] details.media-options > summary');
   for (const width of [620, 260]) {
     const fields = await desktop.$eval('[data-settings]', (panel, width) => {
       panel.style.width = width + 'px';
-      return [...panel.querySelectorAll('.media-options > label > select')].map(field => {
+      return [...panel.querySelectorAll('details.media-options > label > select')].map(field => {
         const { left, right, width } = field.getBoundingClientRect();
         return { left, width, inside: right <= panel.getBoundingClientRect().right };
       });
     }, width);
-    assert.equal(fields.length, features.browserRecording ? 5 : 4);
+    assert.equal(fields.length, 3);
     assert.ok(fields.every(f => f.inside && f.width > 0 && f.left === fields[0].left && f.width === fields[0].width));
   }
   await desktop.evaluate(async () => (await import('/src/state/prefs.ts')).savePrefs({ saveData: undefined }));
