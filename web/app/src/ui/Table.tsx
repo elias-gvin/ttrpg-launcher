@@ -325,6 +325,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
   const toggle = (kind: 'mic' | 'cam') => {
     const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
     if (next.mic) setGmMuted(false);
+    if (next.cam) setGmStoppedCamera(false);
     applyMedia(next, false, true);
   };
 
@@ -356,16 +357,22 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
     if (!session.isGm) setBellBanner(session.rangAll ? 'all' : 'you');
   });
 
-  // The GM turned this page's microphone off (N5). While away it is off already; it then
-  // stays off after "I'm back".
+  // The GM can only turn tracks off. One update handles simultaneous commands.
   const mutes = useRef(session.mutedByGm);
+  const cameraStops = useRef(session.cameraStoppedByGm);
+  const [gmStoppedCamera, setGmStoppedCamera] = useState(false);
   useEffect(() => {
-    if (session.mutedByGm === mutes.current) return;
+    const mute = session.mutedByGm !== mutes.current;
+    const stop = session.cameraStoppedByGm !== cameraStops.current;
+    if (!mute && !stop) return;
     mutes.current = session.mutedByGm;
-    setGmMuted(true);
-    if (away) beforeAway.current = { ...beforeAway.current, mic: false };
-    // Not saved as a device choice: a reload comes back with the mic as the person last set it.
-    else if (micOn) applyMedia({ mic: false, cam: camOn }, false, false);
+    cameraStops.current = session.cameraStoppedByGm;
+    if (mute) setGmMuted(true);
+    if (stop) setGmStoppedCamera(true);
+    if (away) {
+      if (mute) beforeAway.current.mic = false;
+      if (stop) beforeAway.current.cam = false;
+    } else applyMedia({mic: !mute && micOn, cam: !stop && camOn}, false, false);
   });
 
   /** Open a microphone and put it where the old one was. */
@@ -678,6 +685,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
               onVolume={(v) => setVolume(p.id, v)}
               speakerId={speakerId}
               onRemove={session.isGm ? () => session.remove(p.id) : undefined}
+              onStopCamera={session.isGm ? () => session.stopCamera(p.id) : undefined}
               onMute={session.isGm ? () => session.mute(p.id) : undefined}
               onRing={session.isGm && p.away ? () => session.ring(p.id) : undefined}
             />
@@ -786,6 +794,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, onFileSettings, o
       )}
       {active && session.shareProblem && <div className="banner bad" data-share-problem>{session.shareProblem}</div>}
       {active && session.musicProblem && <div className="banner bad" data-music-problem>{session.musicProblem} <button className="quiet" onClick={() => session.setMusicProblem(undefined)}>Dismiss</button></div>}
+      {gmStoppedCamera && !camOn && (
+        <div className="banner" role="status">The GM turned your camera off. You can turn it back on. <button className="quiet" onClick={() => setGmStoppedCamera(false)}>OK</button></div>
+      )}
       {gmMuted && !micOn && (
         <div className="banner" data-gm-muted>The GM muted you. You can turn your mic on again when you need it. <button className="quiet" onClick={() => setGmMuted(false)}>OK</button></div>
       )}

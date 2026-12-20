@@ -1394,6 +1394,19 @@ describe('☕ Away, the bell and GM mutes (N5)', () => {
     expect([t.b.rang, t.b.mutedByGm]).toEqual([0, 0]);
   });
 
+  it('only the GM can stop a player camera without muting or disconnecting them', async () => {
+    const t = await table();
+    forge(t.a, {from:t.gm.gmId, t:'cameraOff'});
+    t.a.stopCamera(t.bob.id);
+    await settle();
+    expect(t.b.cameraStoppedByGm).toBe(0);
+    t.gm.stopCamera(t.bob.id);
+    t.gm.stopCamera('w1');
+    await settle();
+    expect([t.a.cameraStoppedByGm,t.b.cameraStoppedByGm,t.w.cameraStoppedByGm]).toEqual([0,1,0]);
+    expect([t.b.phase,t.b.mutedByGm]).toEqual(['in',0]);
+  });
+
   it('the GM mutes one player: only that page is told; spectators cannot be muted', async () => {
     const t = await table();
     t.gm.mute(t.bob.id);

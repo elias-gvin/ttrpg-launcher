@@ -127,7 +127,7 @@ export interface SpectatorMsg extends Base {
  */
 export interface RingMsg extends Base { t: 'ring'; all?: true }
 /** GM to one page (N5): "turn your microphone off". The person can turn it on again. */
-export interface MuteMsg extends Base { t: 'mute' }
+export interface MuteMsg extends Base { t: 'mute' | 'cameraOff' }
 
 /**
  * To the GM only: a chat message, or a roll to make. "id" is the sender's own number for
@@ -301,6 +301,7 @@ export function parse(data: unknown): Parsed {
       return { ok: true, msg: d as unknown as RingMsg };
     case 'bye':
     case 'ping':
+    case 'cameraOff':
     case 'mute':
     case 'mget':
     case 'bget':

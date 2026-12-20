@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers } from '../rtc/media';
 import { drawnBig } from '../rtc/quality';
-import { MicOffIcon } from './icons';
+import { CameraOffIcon, MicOffIcon } from './icons';
 import { wantsLarge } from './avatar';
 
 /** A steady colour per name, so a person keeps theirs between sessions. */
@@ -39,6 +39,7 @@ export interface TileProps {
   onRemove?: () => void;
   /** GM only: turn this person's microphone off; they can turn it on again (N5). */
   onMute?: () => void;
+  onStopCamera?: () => void;
   /** ☕ Away (N5): the person stepped away. */
   away?: boolean;
   /** GM only, on an away person's tile: ring the bell for them (N5). */
@@ -204,6 +205,9 @@ export function Tile(p: TileProps) {
               </label>
               {p.onMute && !confirming && (
                 <button className="item" data-act="mute" disabled={!p.mic} onClick={() => { p.onMute!(); setMenu(false); }}><MicOffIcon size={16} />Mute (they can unmute)</button>
+              )}
+              {p.onStopCamera && !confirming && (
+                <button className="item" data-act="camera-off" disabled={!p.cam} onClick={() => { p.onStopCamera!(); setMenu(false); }}><CameraOffIcon size={16} />Turn off camera</button>
               )}
               {p.onRemove && !confirming && (
                 <button className="item danger" onClick={() => setConfirming(true)}>Disconnect from table…</button>

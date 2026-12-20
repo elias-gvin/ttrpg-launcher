@@ -1854,6 +1854,7 @@ export class Session {
   rangAll = false;
   /** How many times the GM turned this page's microphone off; the table acts when it goes up. */
   mutedByGm = 0;
+  cameraStoppedByGm = 0;
 
   /**
    * GM: ring the bell for one person (by stream ID), or for everyone. The GM's own page
@@ -1886,6 +1887,12 @@ export class Session {
     if (!this.opts.gm || this.roster.get(id)?.role !== 'player') return;
     const uuid = this.room.peers.get(id)?.uuid;
     if (uuid) this.room.send(make<MuteMsg>(this.opts.id, { t: 'mute' }), uuid);
+  }
+
+  stopCamera(id: string): void {
+    if (!this.isGm || this.roster.get(id)?.role !== 'player') return;
+    const uuid = this.chatConnection(id);
+    if (uuid) this.room.send(make<MuteMsg>(this.opts.id, {t:'cameraOff'}), uuid);
   }
 
   // --- GM actions ---
@@ -2515,14 +2522,17 @@ export class Session {
       this.takePart(msg);
     } else if (msg.t === 'gone') {
       if (this.media.get(msg.id)?.state === 'loading') this.failMedia(msg.id, 'gone');
-    } else if (msg.t === 'ring' || msg.t === 'mute') {
+    } else if (msg.t === 'ring' || msg.t === 'mute' || msg.t === 'cameraOff') {
       // Only the GM page that let this page in may ring it or mute it: the connection the
       // roster came over (the room already checks that "from" matches the connection).
       if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
       if (msg.t === 'ring') {
         this.rangAll = msg.all === true;
         this.rang++;
-      } else if (!this.opts.watch) this.mutedByGm++;
+      } else if (!this.opts.watch) {
+        if (msg.t === 'cameraOff') this.cameraStoppedByGm++;
+        else this.mutedByGm++;
+      }
       this.emit();
     } else if (msg.t === 'denied') {
       this.reject(msg.reason === 'removed' ? 'removed' : 'denied');
