@@ -42,13 +42,14 @@ These questions reflect the earlier design discussion. [Delivery notes](delivery
 
 **GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. See [current controls and limits](round-two.md) and [configuring the optional SFU](relay.md).
 
-The checked-in configuration enables peer sync, board annotations, adaptive bitrate and live stream reconfiguration. Browser recording and SFU remain off. The table below describes the fallback when a flag is missing.
+The checked-in configuration enables peer sync, the optional Chromium music integration, board annotations, adaptive bitrate and live stream reconfiguration. Browser recording and SFU remain off. The table below describes the fallback when a flag is missing.
 
 | Deployment flag | Fallback | Risk and boundary when disabled |
 | --- | --- | --- |
 | `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
 | `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
 | `peerSync` | On | By default the GM stores copies and permanent players sync their own files. Disabling the feature stops replica exchange. Local files, manual Send a copy and existing stored data survive. |
+| `musicExtension` | Off | A song or cover can reveal spoilers. Disabling the flag removes the GM extension input and hides incoming metadata. The existing music menu still works. See the [extension guide](../chromium-music/README.md). |
 | `browserRecording` | Off | No recording controls, local capture or clip transfers. Re-enable on the same origin to access existing clips. OBS and game logs remain independent. |
 | `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. Preserve the existing profiles, Auto, browser adaptation and Low bandwidth mode. |
 | `liveStreamReconfiguration` | Off for new live controls | Changing a running source can interrupt recording. Keep new per-connection changes separate from editing a future URL. The game default still updates links that follow it. |
@@ -66,7 +67,7 @@ The GM retired the standalone launcher on 20 December to focus on browser play. 
 
 ## Alternatives and engineering preferences
 
-- **Keep optional.** Linux PipeWire routes an external player into a device input. MPRIS could expose metadata and controls. EasyEffects could provide voice effects. The earlier proposal considered the Python launcher for this integration. None may become a prerequisite for the browser experience.
+- **Keep optional.** The [Linux helper](../linux-music/README.md) observes VLC on a dedicated PipeWire route and supplies optional MPRIS track details. Player controls remain deferred. EasyEffects could provide voice effects. The earlier proposal considered the Python launcher for this integration. None may become a prerequisite for the browser experience.
 - **Defer.** Bun is a GM question about dependencies, not an approved migration. Review the dependency tree, lockfile changes and install scripts before changing tooling. The app already uses TypeScript. Community plugins, PWA, bundled Git, a shared editor and an LLM stack are outside this implementation.
 - **Codex recommendation.** Keep Room as the transport boundary. Gradually separate table membership, session transitions, personal storage and delivery from Session. Reuse audience filtering for catch-up and live traffic. Test each extracted behavior against the same cases before replacing its old path.
 - **Compatibility caution.** Code still uses “player” for both guests and permanent participants in some places. Check the guest marker and recorder flag before granting storage, voting on timeouts or sending history. See [admission](../app/src/state/game.ts#L204).

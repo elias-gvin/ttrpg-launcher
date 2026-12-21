@@ -38,9 +38,24 @@ The ability to watch a recording later is critical. Preserve separate OBS output
 
 **GM decision.** Other groups should be able to host and play with a browser alone. Every core function needs a usable path without installing a launcher, helper, driver or extension. Optional software is welcome when it makes the GM’s own setup easier. The choice of whether to reuse the Python launcher for any integration remains open.
 
-For music, sharing audio from a browser tab is a candidate for the standard setup. Verify it on supported browsers. A routed input and desktop player controls can still be convenient for the GM. For recording, keep OBS support for the GM’s games. Whether every group needs a built-in way to record without OBS remains open.
+The [optional Chromium extension](../chromium-music/README.md) reads Media Session metadata from the tab supplying the audio. The GM can hide the track text and artwork independently. This preserves the existing music stream and per-listener volume. Keep the normal tab picker and routed audio input available. For VLC, pair a separate local MPRIS reader with the dedicated PipeWire input. A system-wide “most recent player” could expose an unrelated track.
+
+For recording, keep OBS support for the GM’s games. Whether every group needs a built-in way to record without OBS remains open.
 
 **Recording reference.** The GM named VDO.Ninja as the main inspiration. Its [recording options](https://docs.vdo.ninja/guides/options-to-record-streams) include scene and individual source links for OBS as well as browser recording. The [existing recording pages](archive/app-manual.md#who-is-let-in) already implement the link workflow. See [recording scope](#recording-scope) for the first browser implementation.
+
+### Music availability
+
+**GM requirement, 20 December 2026.** A session must be able to play music even when the GM has never set up a metadata provider. Require at least one usable path per supported GM browser and OS, such as a browser tab with audio or a dedicated audio input. Players need no extra setup. An OS integration can improve the experience without becoming a condition for listening.
+
+- Start audio as soon as the GM grants access to the selected source. Never wait for a title, an artwork download or a metadata connection.
+- Treat track information as a separate subscription tied to that source. On provider loss, clear stale information for everyone. Keep the stream, recording, personal mute, volumes and sharing preferences intact. A missing cover alone only removes the image.
+- A long song may produce no change events. Distinguish an idle subscription from a disconnected one. On recovery, use fresh data for the current source, subject to the GM’s sharing choices. Ignore late replies from previous sources.
+- Keep capture lifetime independent of metadata health. Stop on an explicit stop, an ended source, a lost capture grant or a change of the shared document. Never pick up the system mix, microphone or another active player without a new choice.
+
+**Implementation on the experiment branch, 21 December 2026.** The original Chromium prototype coupled source validation to metadata polling. A thrown metadata read could disconnect a healthy tab. The capture guard now verifies document identity separately. The optional [Linux host](../linux-music/README.md) owns only metadata. The earlier [PipeWire experiment](../app/test/linux-music/README.md) found that VLC recreated playback nodes. A dedicated loopback avoids racing numeric port reuse or mutating an existing desktop graph. Users who already play music select the dedicated output themselves. Automatic mirroring remains experimental.
+
+Keep browser and OS behavior outside the table protocol. A source supplies a standard audio stream plus optional, bounded track fields. [MusicTracks](../app/src/state/musicTracks.ts) handles updates and removal through an independent data message. The regular roster carries a source identifier and revision. A late or out-of-date admitted listener can request a fresh snapshot without sending covers on every roster or rebroadcasting room state for each song. Reject updates from the previous source. The GM's storage and game log never need the media URI. Future Firefox or macOS integration should only adapt the capture source or metadata observer. See the [music checks](playtest.ru.md#музыка-без-метаданных).
 
 ## Mobile player view
 

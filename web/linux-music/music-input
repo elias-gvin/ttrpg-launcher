@@ -1,0 +1,6 @@
+#!/bin/sh
+# Foreground audio route only. Stop with Ctrl+C. No MPRIS, browser or daemon dependency beyond PipeWire.
+set -eu
+exec pw-loopback -n ttrpg.music -c 2 \
+  -i 'media.class=Audio/Sink node.name=ttrpg.music.sink node.virtual=true node.description="TTRPG Music Output" priority.session=1' \
+  -o 'media.class=Audio/Source node.name=ttrpg.music.source node.virtual=true node.description="TTRPG Music" priority.session=1'

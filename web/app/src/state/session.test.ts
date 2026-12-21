@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../config',async importReal => {
   const mod = await importReal<typeof import('../config')>();
-  return {...mod,features:{...mod.features,boardAnnotations:true}};
+  return {...mod,features:{...mod.features,boardAnnotations:true,musicExtension:true}};
 });
 
 vi.mock('../rtc/media', () => ({
@@ -89,7 +89,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -666,6 +666,70 @@ describe('music (N12)', () => {
       expect(s.musicStream).toBeNull();
     }
     expect(log.filter((e) => e.type === 'music')).toEqual([{ type: 'music', on: true, source: 'device' }, { type: 'music', on: false }]);
+  });
+
+  it('shares the current tab’s metadata once per connection and forgets it on source changes', async () => {
+    const { gm, a, b, w } = await table();
+    const track = { title: 'Moonrise', artist: 'Example', album: 'Album', artwork: 'data:image/jpeg;base64,/9j/AAAA' };
+    await gm.startMusic(fakeStream, 'tab');
+    const sent = vi.spyOn(gm.room, 'send');
+    gm.tracks!.update(fakeStream, { ...track, url: 'https://private.example' });
+    gm.tracks!.update(fakeStream, track);
+    a.tracks!.update(fakeStream, { title: 'Spoofed' });
+    expect(sent.mock.calls.some(([msg]) => msg.t === 'roster')).toBe(false);
+    tick(gm); tick(gm);
+    for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toEqual(track);
+    expect(sent.mock.calls.filter(([msg]) => msg.t === 'track')).toHaveLength(3);
+    expect(JSON.stringify(log)).not.toContain('Moonrise');
+    const next = {} as MediaStream;
+    await gm.startMusic(next, 'tab');
+    gm.tracks!.update(fakeStream, track);
+    expect(a.tracks?.current).toBeUndefined();
+    gm.tracks!.update(next, { title: 'Next song' });
+    expect(a.tracks?.current).toEqual({ title: 'Next song' });
+    await gm.stopMusic();
+    for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toBeUndefined();
+  });
+
+  it('recovers lost metadata, clears without stopping audio and rejects late or forged packets', async () => {
+    const { gm, a, b } = await table();
+    await gm.startMusic(fakeStream, 'device');
+    const sent = vi.spyOn(gm.room, 'send').mockImplementationOnce(() => {});
+    gm.tracks!.update(fakeStream, { title: 'Song' });
+    const first = sent.mock.calls[0][0];
+    if (first.t !== 'track') throw Error('expected track');
+    expect([a,b].some(s => !s.tracks?.current)).toBe(true);
+    tick(gm); tick(gm);
+    expect(a.tracks?.current?.title).toBe('Song');
+    expect(b.tracks?.current?.title).toBe('Song');
+    sent.mockImplementationOnce(() => {});
+    gm.tracks!.update(fakeStream, null);
+    tick(gm); tick(gm);
+    expect(b.tracks?.current).toBeUndefined();
+    const deliver = (msg: typeof first, id = game.gmId) => a.room.onMessage(msg, 'u-' + id);
+    deliver(first);
+    deliver({ ...first, revision: 99 }, 'wrong');
+    expect(a.tracks?.current).toBeUndefined();
+    expect(a.musicStream).toBe(fakeStream);
+    gm.tracks!.update(fakeStream, { title: 'Recovered' });
+    expect(a.tracks?.current?.title).toBe('Recovered');
+    await gm.startMusic({} as MediaStream, 'tab');
+    deliver({ ...first, revision: 99 });
+    expect(a.tracks?.current).toBeUndefined();
+  });
+
+  it('replays a track to a waiting spectator only after admission and clears it when the GM ends play', async () => {
+    const { gm, w } = await table({ approveGuests: true });
+    await gm.startMusic(fakeStream, 'device');
+    gm.tracks!.update(fakeStream, { title: 'Private song' });
+    expect(w.tracks?.current).toBeUndefined();
+    const request = gm.joinRequests.find(r => r.role === 'watch')!;
+    gm.decideJoin(request, true);
+    expect(w.tracks?.current).toEqual({ title: 'Private song' });
+    await gm.end();
+    expect(gm.tracks?.current).toBeUndefined();
+    gm.tracks!.update(fakeStream, { title: 'Delayed' });
+    expect(gm.tracks?.current).toBeUndefined();
   });
 
   it('only the GM can start or stop music', async () => {

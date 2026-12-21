@@ -8,6 +8,7 @@ import select
 import shutil
 import signal
 import subprocess as sp
+import sys
 import tempfile
 import time
 from array import array
@@ -50,7 +51,7 @@ def stop(proc):
             proc.wait()
 
 
-def isolate(home, start):
+def isolate(home, start, desktop=False):
     chrome = os.getenv("CHROME") or shutil.which("chromium")
     if not chrome:
         raise RuntimeError("Set CHROME to your Chromium executable")
@@ -71,6 +72,10 @@ def isolate(home, start):
     start("pipewire-pulse")
     wait_for(lambda: Path(home, "pulse/native").is_socket(), "PulseAudio compatibility socket")
     output("pactl", "load-module", "module-null-sink", "sink_name=speakers", "channels=2")
+    if desktop:
+        start(Path(__file__).resolve().parents[3] / "linux-music/music-input")
+        wait_for(lambda: "ttrpg.music.source" in output("pactl", "list", "short", "sources"), "desktop input")
+        return
     start("pw-loopback", "-n", "ninja", "-c", "2",
           "-i", "node.name=ninja.tap node.autoconnect=false node.dont-reconnect=true",
           "-o", 'node.name=ninja.source node.description="TTRPG Music" '
@@ -78,7 +83,7 @@ def isolate(home, start):
     wait_for(lambda: "ninja.source" in output("pactl", "list", "short", "sources"), "music input")
 
 
-def play_fixtures(home, start):
+def play_fixtures(home, start, sink="speakers"):
     music = Path(home, "music")
     music.mkdir()
     songs = []
@@ -96,7 +101,7 @@ def play_fixtures(home, start):
           "--unshare=network", "--nosocket=x11", "--nodevice=all", "--nofilesystem=host:reset",
           f"--filesystem={music}:ro", "--env=XDG_CONFIG_HOME=/tmp/config",
           "--env=XDG_CACHE_HOME=/tmp/cache", "--env=XDG_DATA_HOME=/tmp/data",
-          "--env=PULSE_SINK=speakers", "--command=vlc", VLC, "-I", "dummy", "--extraintf=dbus",
+          f"--env=PULSE_SINK={sink}", "--command=vlc", VLC, "-I", "dummy", "--extraintf=dbus",
           "--ignore-config", "--no-one-instance", "--no-video", "--aout=pulse",
           "--no-media-library", "--no-metadata-network-access", *songs)
 
@@ -251,6 +256,8 @@ def run(start, selected):
 
 
 if __name__ == "__main__":
+    # Unwind the ExitStack even when a test runner cancels the parent process.
+    signal.signal(signal.SIGTERM, lambda sig, _frame: sys.exit(128 + sig))
     with tempfile.TemporaryDirectory(prefix="ninja-audio-", dir="/tmp") as tmp, ExitStack() as stack:
         def launch(*args, **kwargs):
             kwargs.setdefault("stderr", sp.DEVNULL)
@@ -258,7 +265,16 @@ if __name__ == "__main__":
             stack.callback(stop, proc)
             return proc
 
-        isolate(tmp, launch)
+        desktop = "--desktop" in sys.argv
+        isolate(tmp, launch, desktop)
+        if desktop or "--tab" in sys.argv:
+            os.chdir(Path(__file__).resolve().parents[2])
+            if desktop:
+                play_fixtures(tmp, launch, "ttrpg.music.sink")
+            else:
+                os.environ["LONG_MUSIC_TEST"] = "1"
+            browser = launch("node", "test/music-extension.mjs", "--desktop" if desktop else "--tab", stderr=None)
+            sys.exit(browser.wait(timeout=100))
         play_fixtures(tmp, launch)
         # A separate worker follows PipeWire changes even when nobody reads D-Bus.
         monitor = launch("pw-link", "-mo", stdout=sp.PIPE)

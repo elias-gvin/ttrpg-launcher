@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "TTRPG.Ninja Music",
+  "description": "Share tab audio or add desktop track details with your active TTRPG.Ninja table.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "tabCapture", "nativeMessaging"],
+  "host_permissions": [
+    "https://ttrpg-ninja.pages.dev/*",
+    "https://develop.ttrpg-ninja.pages.dev/*"
+  ],
+  "action": {
+    "default_title": "Share music with TTRPG.Ninja",
+    "default_popup": "popup.html"
+  },
+  "background": { "service_worker": "worker.js", "type": "module" }
+}

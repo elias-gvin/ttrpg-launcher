@@ -4,6 +4,7 @@
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
+import { MusicTracks } from './musicTracks';
 import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
@@ -178,6 +179,8 @@ export class Session {
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.rec && recWant(opts.rec), receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
       seat: !opts.gm && opts.proof && opts.seatSecret && opts.proof.id === opts.id
         ? {proof:opts.proof, secret:opts.seatSecret} : undefined });
+    if (features.musicExtension) this.tracks = new MusicTracks(opts.id, this.members,
+      (msg, uuid) => this.room.send(msg, uuid), () => this.emit());
     this.room.onRelay = () => {
       if (this.isGm) this.sendRoster();
       else this.ackRelay();
@@ -305,6 +308,7 @@ export class Session {
           this.ink = '';
           this.layer = emptyLayer();
           this.rosterUuid = undefined;
+          this.tracks?.reset();
           this.syncPermanentPeers();
         }
       }
@@ -537,6 +541,7 @@ export class Session {
 
   /** True while the GM sends music (on a player's page: as the GM's roster says). */
   musicOn = false;
+  readonly tracks?: MusicTracks;
   /** GM: where the music comes from while it plays. */
   musicSource: 'device' | 'tab' | null = null;
   /** Why the last attempt to start music did not work, for the GM to read. */
@@ -549,6 +554,12 @@ export class Session {
    */
   get musicStream(): MediaStream | null {
     return this.opts.gm ? this.room.localMusic : this.musicOn ? this.room.music : null;
+  }
+
+  private clearMusic() {
+    this.musicOn = false;
+    this.musicSource = null;
+    this.tracks?.reset();
   }
 
   /**
@@ -568,8 +579,7 @@ export class Session {
       // The SDK rejects with a plain Event when its link to the signalling server fails.
       this.musicProblem = `Could not send the music to the room: ${err instanceof Error ? why(err) : 'no connection to the room'}`;
       if (this.musicOn) {
-        this.musicOn = false;
-        this.musicSource = null;
+        this.clearMusic();
         this.log({ type: 'music', on: false });
         this.sendRoster();
       }
@@ -585,6 +595,7 @@ export class Session {
     const was = this.musicOn;
     this.musicOn = true;
     this.musicSource = source;
+    this.tracks?.reset(stream);
     if (!was) this.log({ type: 'music', on: true, source });
     else this.log({ type: 'music-source', source });
     this.sendRoster();
@@ -596,8 +607,7 @@ export class Session {
   async stopMusic(): Promise<void> {
     if (!this.opts.gm) return;
     if (this.musicOn) {
-      this.musicOn = false;
-      this.musicSource = null;
+      this.clearMusic();
       this.log({ type: 'music', on: false });
       // Tell everyone first, so their pages let go of the stream instead of waiting for it.
       this.sendRoster();
@@ -1568,8 +1578,9 @@ export class Session {
     if (this.screenOn) this.log({ type: 'share', on: false });
     if (this.musicOn) this.log({ type: 'music', on: false });
     if (this.boardOn) this.log({ type: 'board', on: false });
-    this.screenOn = this.musicOn = this.boardOn = this.gmWarning = false;
-    this.musicSource = this.boardLoad = null;
+    this.screenOn = this.boardOn = this.gmWarning = false;
+    this.boardLoad = null;
+    this.clearMusic();
     this.layer = emptyLayer();
     this.boardHost.reset();
     this.boardClient.reset();
@@ -1719,7 +1730,7 @@ export class Session {
       t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
       ...(this.boardOn && !this.screenOn ? { board: true as const, ink:this.layer.scene ? this.ink : '' } : {}),
-      ...(this.musicOn ? { music: true as const } : {}),
+      ...(this.musicOn ? { music: true as const, ...this.tracks?.announcement } : {}),
       ...settings,
     });
     // Waiting links receive no information about the people at an idle table.
@@ -1895,6 +1906,7 @@ export class Session {
   private receiveAsGm(msg: Msg, uuid: string) {
     if (msg.t === 'hello') return this.onHello(msg, uuid);
     if (this.members.connection(msg.from) !== uuid) return;
+    if (msg.t === 'trackGet') return this.tracks?.sync(uuid);
     if (msg.t === 'deleteChat') {
       if (msg.period === this.clock.period && this.chatConnection(msg.from) === uuid) this.erase(msg.id, msg.from);
       return;
@@ -1997,6 +2009,7 @@ export class Session {
     this.phase = 'in';
     if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
     if (this.isPermanentPlayer && this.startedAt !== null) this.shareHistory(msg.from, uuid);
+    this.tracks?.follow(msg, uuid);
     this.openFiles();
     this.syncScreen();
     this.askBoard();
@@ -2026,6 +2039,7 @@ export class Session {
       return;
     }
     if (this.phase !== 'in' || uuid !== this.rosterUuid) return;
+    if (msg.t === 'track') return this.tracks?.receive(msg);
     if (msg.t === 'archive') {
       if (this.archive &&
           msg.line.period === this.startedAt && this.archivePeriod === this.startedAt && this.logSaved) {

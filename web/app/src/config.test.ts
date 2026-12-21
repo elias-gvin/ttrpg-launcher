@@ -6,9 +6,10 @@ vi.mock('./rtc/room', () => ({ Room: class { peers = new Map(); } }));
 describe('deployment availability', () => {
   it('preserves established paths and only opts into experiments explicitly', () => {
     expect(readFeatures()).toEqual({
-      peerSync: true, browserRecording: false, boardAnnotations: false,
+      peerSync: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
       adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
     });
+    expect(readFeatures({ musicExtension: true }).musicExtension).toBe(true);
     expect(readFeatures({ sfu: true }).sfu).toBe(true);
     expect(readFeatures(JSON.parse('{"sfu":"true","peerSync":"false"}'))).toMatchObject({ sfu: false, peerSync: false });
   });
@@ -26,6 +27,7 @@ describe('deployment availability', () => {
       const { Session } = await import('./state/session');
       const s = new Session({ room: 'demo', gmId: 'gm', id: 'alice', name: 'Alice' });
       expect(s.sync).toBeUndefined();
+      expect(s.tracks).toBeUndefined();
       expect(s.capture).toBeUndefined();
       expect(s.personal).toBeTruthy();
       expect(s.copies).toBeTruthy();

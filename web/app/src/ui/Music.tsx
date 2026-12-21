@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { canPickSpeakers, listDevices } from '../rtc/media';
 import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
+import { useMusicExtension } from './musicExtension';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
 import { ChevronIcon, MusicIcon } from './icons';
@@ -14,8 +15,9 @@ import { ChevronIcon, MusicIcon } from './icons';
 const DEFAULT_VOLUME = 0.7;
 
 /** GM: the music source, its level and the calls to start and stop it. */
-export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
+export function useGmMusic(session: Session, away: boolean, fake?: boolean, game = 'TTRPG.Ninja') {
   const mix = useRef<MusicMix | null>(null);
+  const external = useRef<MediaStream | null>(null);
   const [level, setLevelState] = useState(() => clampLevel(loadPrefs().musicLevel ?? 1));
   const [deviceId, setDeviceId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -24,6 +26,7 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
   const [held, setHeld] = useState(false);
 
   const close = () => {
+    if (external.current === mix.current?.output) external.current = null;
     mix.current?.close();
     mix.current = null;
     setHeld(false);
@@ -36,13 +39,13 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     await session.stopMusic();
   };
 
-  const start = async (source: MusicSource) => {
+  const start = async (source: MusicSource, captured?: MediaStream): Promise<MusicMix | undefined> => {
     if (busy) return;
     setBusy(true);
     session.setMusicProblem(undefined);
     let input: MediaStream;
     try {
-      input = await captureMusic(source, fake);
+      input = captured ?? await captureMusic(source, fake);
     } catch (err) {
       setBusy(false);
       const name = (err as DOMException)?.name;
@@ -65,9 +68,14 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
         if (mix.current === next) void stop();
       });
     }
+    if (captured) external.current = next.output;
     const ok = await session.startMusic(next.output, source.kind);
     setBusy(false);
-    if (!ok) return next.close();
+    if (!ok) {
+      if (external.current === next.output) external.current = null;
+      next.close();
+      return;
+    }
     // The old mix's output was stopped by the room when the new stream took its place.
     mix.current?.close();
     mix.current = next;
@@ -79,8 +87,11 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     const opened = source.kind === 'device' ? input.getAudioTracks()[0]?.getSettings().deviceId || source.deviceId : undefined;
     setDeviceId(opened);
     if (opened) savePrefs({ musicId: opened });
-    if (ended()) void stop();
+    if (ended()) { void stop(); return; }
+    return next;
   };
+
+  useMusicExtension(session, game, label, input => start({ kind: 'tab' }, input), stop);
 
   const setLevel = (v: number) => {
     const l = clampLevel(v);
@@ -99,7 +110,9 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean) {
     if (!session.musicOn && mix.current) close();
   });
 
-  return { level, setLevel, start, stop, deviceId, busy, label, held };
+  // Chromium silences the source tab during tabCapture. Monitor it here instead.
+  const monitorTab = !!external.current && external.current === session.musicStream;
+  return { level, setLevel, start, stop, deviceId, busy, label, held, monitorTab };
 }
 
 export type GmMusic = ReturnType<typeof useGmMusic>;
@@ -193,20 +206,27 @@ function LevelSlider({ music }: { music: GmMusic }) {
   );
 }
 
-/** Players keep their mute preference. The GM starts muted for each new source. */
+/** Keep personal listening separate from what the table receives. */
 export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; speakerId?: string }) {
   const { session } = p;
   const [volume, setVolume] = useState(() => clampLevel(loadPrefs().musicVolume ?? DEFAULT_VOLUME));
-  const [muted, setMuted] = useState(() => session.isGm || loadPrefs().musicMuted === true);
+  const [muted, setMuted] = useState(() => session.isGm ? !p.music?.monitorTab : loadPrefs().musicMuted === true);
   if (!session.musicOn) return null;
   const stream = session.musicStream;
   const gm = session.isGm && p.music;
   const fromTab = session.isGm && session.musicSource === 'tab';
+  const track = session.tracks?.current;
+  const details = [track?.artist, track?.album].filter(Boolean).join(' · ');
+  const caption = [track?.title, details].filter(Boolean).join(' — ');
   const monitor = session.isGm && !fromTab && !!p.music?.label && isOutputMonitor(p.music.label);
   return (
     <div className={gm ? 'music-bar gm' : 'music-bar'} data-music-bar data-music-playing={stream ? '1' : '0'}>
-      <span className="music-name" data-music-from-tab={fromTab || undefined}>
-        <MusicIcon size={16} /><span className="wide-only">{fromTab ? 'Tab music' : 'Music'}</span>
+      <span className="music-name" data-music-from-tab={fromTab || undefined} title={caption || undefined}>
+        {track?.artwork ? <img className="music-art" src={track.artwork} alt="" /> : <MusicIcon size={16} />}
+        {caption ? <span className="music-caption" aria-live="polite">
+          <span>{track?.title || details}</span>
+          {track?.title && details && <span className="dim small">{details}</span>}
+        </span> : <span className="wide-only">{fromTab ? 'Tab music' : 'Music'}</span>}
       </span>
       {gm && (
         <>
@@ -236,7 +256,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
         data-act="music-mute"
         aria-pressed={muted}
         aria-label={muted ? 'Unmute music for me' : 'Mute music for me'}
-        title={muted ? (fromTab ? 'Listen to the outgoing music. You may hear the tab twice.' : 'Play the music on this device')
+        title={muted ? (fromTab && !p.music?.monitorTab ? 'Listen to the outgoing music. You may hear the tab twice.' : 'Play the music on this device')
           : 'Mute music on this device only'}
         onClick={() => {
           setMuted(!muted);

@@ -12,7 +12,14 @@ python3 test/linux-music/run.py
 
 The test needs a Linux user session capable of running Flatpak, a system install of `org.videolan.VLC`, Chromium (`CHROME` can set its path), Node, Python 3.9+ with dbus-python and PyGObject, `dbus-daemon`, PipeWire with its PulseAudio server and CLI tools, WirePlumber with the `policy` profile, `pactl` and FFmpeg with PulseAudio support. Use a regular user. The script runs its own D-Bus, PipeWire and [WirePlumber policy](https://pipewire.pages.freedesktop.org/wireplumber/daemon/multi_instance.html) in a temporary home. It generates every test signal locally. No room, microphone, extension or dev server is needed.
 
-## What the test checks
+## Extension checks
+
+Run these separately, also from `web/app`. They use port 5473 and the actual GM UI. The test substitutes local methods for room join and network publication. The command above tests the real audio transport separately.
+
+- `python3 test/linux-music/run.py --desktop` runs the [dedicated input and host](../../../linux-music/README.md), registers Native Messaging only in a disposable browser profile and checks the same outgoing stream through missing provider, cover change, ambiguous routing, detach, reconnect and extension uninstall. This also needs `paplay` and `dbus-send`.
+- `python3 test/linux-music/run.py --tab` uses real Chromium tab capture. The Media Session getter throws for 35 seconds. The same audio must survive, recover the next track even if the table misses its first update, tolerate broken artwork and stop on navigation.
+
+## What the original experiment checks
 
 1. VLC plays a 440 Hz file through virtual speakers. The test mirrors only that instance's stereo output into a [PipeWire loopback](https://docs.pipewire.org/page_man_pw-loopback_1.html) named **TTRPG Music**. Its capture side has auto-connect disabled.
 2. Chromium plays 920 Hz and 1330 Hz in two other tabs. A separate measurement on the virtual speakers confirms both are audible. The app's [device selection, capture, mix and Opus settings](../../src/rtc/music.ts) feed one local WebRTC connection. The receiver must hear 440 Hz before the metadata reader starts.

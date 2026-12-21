@@ -5,6 +5,7 @@
 // pages on different versions of the site can warn instead of failing silently
 // (PRD §12, "version mismatch").
 
+import { nowPlaying, type NowPlaying } from './nowPlaying';
 import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
@@ -108,6 +109,16 @@ export interface RosterMsg extends Base, RosterSettings {
   ink?: string;
   /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
   music?: true;
+  musicId?: string;
+  trackRevision?: number;
+}
+export interface TrackRequest extends Base { t: 'trackGet' }
+export interface TrackMsg extends Base {
+  t: 'track';
+  source: string;
+  revision: number;
+  /** Absent clears the previous details without stopping playback. */
+  track?: NowPlaying;
 }
 /** GM to one page: not let in (stale link), or disconnected by the GM. */
 export interface ApprovalMsg extends Base { t: 'approval'; waiting: boolean }
@@ -230,7 +241,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -321,6 +332,7 @@ export function parse(data: unknown): Parsed {
     case 'ping':
     case 'cameraOff':
     case 'mute':
+    case 'trackGet':
     case 'mget':
     case 'bget':
       return { ok: true, msg: d as unknown as Msg };
@@ -335,6 +347,11 @@ export function parse(data: unknown): Parsed {
       if (!isRecShow(d.show)) delete d.show;
       if (d.show !== 'person' || typeof d.who !== 'string' || !/^[a-zA-Z0-9_]{1,128}$/.test(d.who)) delete d.who;
       return { ok: true, msg: d as unknown as HelloMsg };
+    case 'track':
+      if (typeof d.source !== 'string' || d.source.length !== 36 || !positive(d.revision)) return bad;
+      return { ok: true, msg: make<TrackMsg>(d.from, {
+        t: 'track', source: d.source, revision: d.revision, track: nowPlaying(d.track),
+      }) };
     case 'roster':
       if (typeof d.ink !== 'string' || d.ink.length > 40) delete d.ink; {
       const people = d.people;
@@ -365,6 +382,8 @@ export function parse(data: unknown): Parsed {
       if (d.recCall || (d.recQuality !== 'balanced' && d.recQuality !== 'low')) delete d.recQuality;
       if (d.board !== true || d.screen) delete d.board;
       if (d.music !== true) delete d.music;
+      if (!d.music || typeof d.musicId !== 'string' || d.musicId.length !== 36) delete d.musicId;
+      if (!d.musicId || !positive(d.trackRevision)) delete d.trackRevision;
       for (const p of people as Record<string, unknown>[]) {
         if (p.rec !== true) delete p.rec;
         if (!p.rec || !videoRequest(p.liveVideo)) delete p.liveVideo;

@@ -1,6 +1,6 @@
 # The GM’s goals and first principles
 
-[Contents](README.md) · 19 December 2026
+[Contents](README.md) · 20 December 2026
 
 ## The evening we are designing for
 
@@ -31,6 +31,7 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | Principle | Consequence for design |
 | --- | --- |
 | Consistency | One place to choose what the table sees and one to choose music. Different sources can share controls without pretending they have identical capabilities. |
+| Music works without metadata | Every supported GM setup must have at least one way to share music without track data. An optional integration may add a title and cover. Losing those details must leave the sound and volume controls working. See [music availability](decisions.md#music-availability). |
 | Idempotency | Reopening a running table should find the same session. Retrying delivery of a roll should return the same result. A deliberate second roll is a new action. |
 | Nothing to guess | Show the audience before sending, ownership before editing and recovery options when a save fails. A disabled action should explain what it needs. |
 | Simplicity with room to grow | Start with the smallest behavior that works through join, play, disconnect and return. Every optional feature adds combinations to test. |

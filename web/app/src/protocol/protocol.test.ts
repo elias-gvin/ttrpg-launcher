@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLink, cleanId, parseLink, recWant } from './link';
-import { make, parse, PROTOCOL, type BoardMsg, type BoardViewMsg, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg } from './messages';
+import { make, parse, PROTOCOL, type BoardMsg, type BoardViewMsg, type GoneMsg, type MediaMsg, type MuteMsg, type RingMsg, type RosterMsg, type SayMsg, type TrackMsg } from './messages';
 
 describe('join link', () => {
   it('reads room, password, game and name from the fragment', () => {
@@ -157,6 +157,20 @@ describe('messages', () => {
     const odd = parse({ ...make<RosterMsg>('gm', base), board: 'yes' });
     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
   });
+  it('bounds music metadata, strips remote art and validates source and revision', () => {
+    const msg = make<TrackMsg>('gm', { t: 'track', source: crypto.randomUUID(), revision: 1 });
+    const read = (track: unknown) => {
+      const result = parse({ ...msg, track });
+      return result.ok && (result.msg as TrackMsg).track;
+    };
+    expect(read({ title: '  title\n', artist: 'a'.repeat(200), url: 'private', artwork: 'https://example.test/cover' }))
+      .toEqual({ title: 'title', artist: 'a'.repeat(160) });
+    expect(read({ artwork: 'data:image/jpeg;base64,/9j/' + 'a'.repeat(8192) })).toBeUndefined();
+    expect(read({ artwork: 'data:image/svg+xml;base64,/9j/AAAA' })).toBeUndefined();
+    expect(parse({ ...msg, revision: -1 }).ok).toBe(false);
+    expect(parse({ ...msg, source: '' }).ok).toBe(false);
+  });
+
   it('the roster says "music" only as true (N12)', () => {
     const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
     const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true }));

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TTRPG.Ninja Music</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <h1><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>TTRPG.Ninja Music</h1>
+  <p id="status" role="status">Looking for active tables…</p>
+  <form hidden>
+    <label for="table">Share this tab’s audio with</label>
+    <select id="table" required></select>
+    <label><input id="details" type="checkbox" checked> Track details</label>
+    <label><input id="cover" type="checkbox" checked> Cover art</label>
+    <button>Share audio</button>
+  </form>
+  <button id="stop" hidden>Stop sharing</button>
+</body>
+</html>

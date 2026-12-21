@@ -8,6 +8,8 @@ window.tableConfig = {
   features: {
     peerSync: true,
     browserRecording: false,
+    // Requires an explicit share from the optional GM extension.
+    musicExtension: true,
     boardAnnotations: true,
     adaptiveBitrate: true,
     liveStreamReconfiguration: true,

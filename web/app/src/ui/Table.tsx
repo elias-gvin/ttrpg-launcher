@@ -236,7 +236,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
     for (const t of share.getAudioTracks()) t.enabled = !away;
   }, [away, share, session.isGm]);
   // Music (N12): on the GM's page the source and the level sent; everyone gets the bar.
-  const gmMusic = useGmMusic(session, away, link.fake);
+  const gmMusic = useGmMusic(session, away, link.fake, link.game);
   // Back after the page closed (2026-12-19): music from an input again by itself; a share or tab music, one line with the button.
   const [lostShare, setLostShare] = useState(!!stopped?.sharing);
   const [showRecovery, setShowRecovery] = useState(true);

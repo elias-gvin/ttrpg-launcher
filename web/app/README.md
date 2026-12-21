@@ -17,10 +17,12 @@ Open [the GM page](http://127.0.0.1:5173/) in desktop Chromium, Chrome or Edge. 
 | `npm run build` | TypeScript and the static site in `dist/` |
 | `npm run preview` | Serve the built site on port 5173 after stopping the dev server |
 | `npm run test:browser` | Local GM, player and phone layouts, board recovery, files, recording and media profiles |
+| `npm run test:extension` | Load the [optional GM extension](../chromium-music/README.md) in a temporary Chromium profile and check real tab audio and changing artwork on port 5473 |
+| `python3 test/linux-music/run.py --desktop` | [VLC and PipeWire](../linux-music/README.md) through Native Messaging into the GM page in a temporary profile |
 | `npm run test:live` | Serve the existing build on port 5463 and check real VDO.Ninja signalling, guest admission, switching devices and chat attachments |
 | `npm run test:live -- https://develop.ttrpg-ninja.pages.dev/` | Run that same scenario against the published `develop` preview |
 
-Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if it differs from `/usr/bin/chromium`. The local tests start their own servers on ports 5438, 5426 and 5447. The live test uses separate profiles, a disposable workspace and generated media. It contacts an external service, so run it separately after transport changes. See [release checks](../codex-docs/hosting.md) and [manual rehearsal](../codex-docs/playtest.ru.md).
+Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if it differs from `/usr/bin/chromium`. The local tests start their own servers on ports 5438, 5426, 5447 and 5473. The live test uses separate profiles, a disposable workspace and generated media. It contacts an external service, so run it separately after transport changes. See [release checks](../codex-docs/hosting.md) and [manual rehearsal](../codex-docs/playtest.ru.md).
 
 For manual testing, [open a disposable GM workspace](http://127.0.0.1:5173/#store=test&fake=1). The browser retains this workspace across reloads. `fake=1` supplies synthetic devices and `auto=1` skips the join form. Use test invitations only.
 
@@ -34,7 +36,7 @@ The board keeps a local recovery draft until the folder write succeeds. If the d
 
 [public/config.js](public/config.js) is a public script read on page load. Serve it with revalidation, keep secrets out of it and reload all participants and OBS sources between games after a protocol update.
 
-The checked-in configuration enables peer sync, temporary board annotations, adaptive bitrate and changes to active OBS streams. Browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../codex-docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../codex-docs/relay.md) also needs configured endpoints.
+The checked-in configuration enables peer sync, the optional [Chromium music extension](../chromium-music/README.md) integration, temporary board annotations, adaptive bitrate and changes to active OBS streams. Browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../codex-docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../codex-docs/relay.md) also needs configured endpoints.
 
 ## Code map
 
