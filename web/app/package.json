@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
     "test": "vitest run",
+    "verify": "npm test -- --no-file-parallelism --testTimeout=20000 && npm run build",
     "test:browser": "node test/idle-gm.mjs && node test/isolated.mjs && node test/media-profiles.mjs",
     "test:extension": "node test/music-extension.mjs",
     "test:live": "node test/seat-switch.mjs"

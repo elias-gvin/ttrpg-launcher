@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Only stable version tags. Accept both lightweight and annotated tags.
+version='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+fail() { echo "$1" >&2; exit 1; }
+
+case "$1" in
+  check)
+    [[ $2 =~ $version ]] || fail 'Expected a stable tag such as v1.2.3'
+    [[ $(git rev-parse --verify "refs/tags/$2^{commit}") == "$(git rev-parse HEAD)" ]] ||
+      fail 'The tag no longer points at this commit'
+    git merge-base --is-ancestor HEAD origin/develop || fail 'Release commit must be on develop'
+    git merge-base --is-ancestor origin/main HEAD || fail 'Release must fast-forward main'
+    ;;
+  pages)
+    # Pages can check out a shallow clone without any local tags.
+    case "${CF_PAGES_BRANCH:?}" in
+      develop) exit 0 ;;
+      main) ;;
+      *) fail 'Unexpected Pages branch' ;;
+    esac
+    sha=${CF_PAGES_COMMIT_SHA:?}
+    [[ $(git rev-parse HEAD) == "$sha" ]] || fail 'Unexpected Pages checkout'
+    tags=$(git ls-remote --tags https://github.com/elias-gvin/ttrpg-ninja.git 'refs/tags/v*')
+    while read -r target ref; do
+      tag=${ref#refs/tags/}
+      tag=${tag%'^{}'}
+      if [[ $target == "$sha" && $tag =~ $version ]]; then
+        echo "Building $tag ($sha)"
+        exit 0
+      fi
+    done <<< "$tags"
+    fail 'Production requires a stable version tag on the exact commit'
+    ;;
+  *) fail 'Expected check or pages' ;;
+esac

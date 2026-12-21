@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release candidate
+        if: github.ref_type == 'tag'
+        run: ci/release check "$GITHUB_REF_NAME"
+      - name: Conventional Commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            BASE=origin/main
+          elif [[ $BASE == 0000000000000000000000000000000000000000 ]]; then
+            BASE=origin/develop
+          fi
+          ci/commit-msg --range "$BASE" "$TIP"
+      - name: Check commit and release rules
+        run: ci/test
+
+  # Pages tests develop before publishing. Test PRs and releases here as well.
+  app:
+    needs: check
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run verify
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-main
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Fast-forward main to the tested commit
+        run: |
+          ci/release check "$GITHUB_REF_NAME"
+          git push origin HEAD:refs/heads/main

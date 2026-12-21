@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Git passes a message file. CI passes a range and checks every non-merge commit.
+set -euo pipefail
+
+pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test|ui)(\([[:alnum:]][[:alnum:]_./-]*\))?!?: [^[:space:]]'
+
+check() {
+  if ! [[ $1 =~ $pattern ]]; then
+    printf 'Expected type(scope): summary or type: summary%s. Example: feat(music): show track details\n' "${2:+ in $2}" >&2
+    exit 1
+  fi
+}
+
+if [[ $1 == --range ]]; then
+  git log --no-merges --format='%h %s' "$2..$3" -- | while read -r hash subject; do
+    check "$subject" "$hash"
+  done
+else
+  if git rev-parse --verify -q MERGE_HEAD >/dev/null; then exit 0; fi
+  message=$(git stripspace --strip-comments < "$1")
+  check "${message%%$'\n'*}"
+fi
