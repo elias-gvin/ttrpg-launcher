@@ -245,12 +245,13 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | U29 | Keep | [Annotations were missing on a phone](feedback-2026-12-20.ru.md#u29). | Verify visibility of existing strokes and access to drawing controls separately. Compare the same player role on phone and desktop, including late joins and rotation. |
 | U30 | Open | A player suggested opening Excalidraw in the app’s current dark or light theme. | For future discussion only. Check map contrast and whether local theme choices would affect other players or OBS before deciding. No change requested now. |
 
-## Music player feedback from a user on 21 December 2026
+## User feedback on 21 December 2026
 
 | ID | Status | User request | Acceptance check |
 | --- | --- | --- | --- |
 | U31 | Keep | Slowly scroll the current track title horizontally when it is too long for the player in the table header. | The entire title becomes readable as it scrolls. A title that fits stays still. |
 | U32 | Later | As a lower-priority alternative, show an equalizer-style visualization in the player. | Bars for different frequency bands rise and fall with the music. |
+| U33 | Keep | Replace the Pen tool’s pixel dropdown on the board with circles whose diameters show the available brush sizes. A slider is an alternative. | Players can see the selected thickness and choose a thinner or thicker stroke without reading pixel values. |
 
 ## Documentation and support
 
