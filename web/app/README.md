@@ -13,6 +13,7 @@ Open [the GM page](http://127.0.0.1:5173/) in desktop Chromium, Chrome or Edge. 
 
 | Command | What it exercises |
 | --- | --- |
+| `npm run verify` | Run the Pages test suite and build the site, as in pull requests and releases |
 | `npm test -- --no-file-parallelism --testTimeout=20000` | Unit and state tests with the same settings as Pages |
 | `npm run build` | TypeScript and the static site in `dist/` |
 | `npm run preview` | Serve the built site on port 5173 after stopping the dev server |

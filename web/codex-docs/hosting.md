@@ -5,14 +5,58 @@ The [GitHub repository](https://github.com/elias-gvin/ttrpg-ninja) connects dire
 
 | Branch | Address | Purpose |
 | --- | --- | --- |
-| `develop` | [develop.ttrpg-ninja.pages.dev](https://develop.ttrpg-ninja.pages.dev/) | Development and public testing. Pages builds this preview on pushes to `develop`. |
-| `main` | [ttrpg-ninja.pages.dev](https://ttrpg-ninja.pages.dev/) | Stable releases. Use this origin for games, invitations and OBS. |
+| `develop` | [develop.ttrpg-ninja.pages.dev](https://develop.ttrpg-ninja.pages.dev/) | Development and public testing. App changes trigger a preview. |
+| `main` | [ttrpg-ninja.pages.dev](https://ttrpg-ninja.pages.dev/) | Tagged releases. Use this origin for games, invitations and OBS. |
 
 ## Publishing a change
 
-1. **Deploy from develop** means publish to the test site. Push the candidate to `origin/develop`. If that commit is already there, check its deployment first. To rebuild the current remote head, run `cf pages deployments create ttrpg-ninja --branch develop`. Verify the commit and status with `cf pages deployments list --project-name ttrpg-ninja --env preview`, then check the [player and GM flows](playtest.ru.md) in a disposable game.
-2. **Release to production** requires a separate request. Between games, fast-forward `main` to the exact commit tested on `develop` and push `main`. If development continued, use the tested commit ID. Check the stable URL after Pages reports success.
-3. If a build fails, check its log in Workers & Pages. The previous successful build stays live. Fix the issue in development and repeat the preview.
+**Deploy from develop** means publish to the test site. Push the candidate to `origin/develop`. Keep the retired `test` branch deleted.
+
+| Change in a push to `develop` | Ordinary Pages build |
+| --- | --- |
+| Any file under `web/app/` other than Markdown, including code mixed with docs | Yes |
+| Only Markdown, even `web/app/README.md` | No |
+| Only project notes, CI files outside the app, `web/chromium-music/` or `web/linux-music/` | No |
+
+Pages uses the changed paths across the push. A `docs:` commit that edits app code still triggers a build. [Cloudflare can bypass the filter](https://developers.cloudflare.com/pages/configuration/build-watch-paths/) for empty changes, 20 or more commits, or 3,000 or more changed files. Manual rebuilds also bypass it.
+
+Verify the commit, status and preview alias with `cf pages deployments list --project-name ttrpg-ninja --env preview`. Check the [player and GM flows](playtest.ru.md) in a disposable game. Record the tested SHA. After a skipped push the preview can legitimately point to an earlier commit. To request a fresh build of the current remote head explicitly, run `cf pages deployments create ttrpg-ninja --branch develop`.
+
+### Conventional Commits
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Use `type: summary` or `type(scope): summary`. A breaking change can use `!` immediately before the colon, as in `feat(protocol)!: require the new invitation format`. Explain the migration in the body.
+
+The [title check](../../ci/commit-msg) accepts `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test` and `ui`. Examples include `fix(chat): wrap long filenames` and `docs: explain music setup`. Keep the scope short and omit spaces. Merge commits are exempt.
+
+Install the local check from the repository root in each clone. This preserves existing hooks, including Git LFS. If `commit-msg` already exists, integrate the check with that hook.
+
+```sh
+hook=$(git rev-parse --git-path hooks/commit-msg)
+mkdir -p "$(dirname "$hook")"
+test ! -e "$hook" && test ! -L "$hook" && install -m 755 ci/commit-msg "$hook"
+ci/test
+```
+
+The hook rejects a bad title before commit. [GitHub Actions](../../.github/workflows/ci.yml) checks the range of new commits on pushes and pull requests. A failed check is visible after a push. Pages starts independently on `develop`. Releases recheck all non-merge commits since `main`. Run `ci/commit-msg --range origin/main HEAD` locally to check that range.
+
+### Production releases
+
+Only release between games on an explicit production request. Use the exact SHA tested on `develop`, even if newer work has landed. Choose a fresh stable version. For example, with `tested_sha` set to the verified commit and `v1.2.3` replaced by the agreed version, run
+
+```sh
+git fetch origin --tags
+git merge-base --is-ancestor "$tested_sha" origin/develop &&
+  git merge-base --is-ancestor origin/main "$tested_sha" &&
+  git tag -a v1.2.3 "$tested_sha" -m 'Release v1.2.3' &&
+  git push origin refs/tags/v1.2.3
+```
+
+1. A [tag push](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushbranchestagsbranches-ignoretags-ignore) matching `v*` starts CI. [Release checks](../../ci/release) accept only stable `vMAJOR.MINOR.PATCH` tags without leading zeros. Lightweight and annotated tags work. The commit must be in `origin/develop` and allow a fast-forward from `origin/main`.
+2. Actions checks the titles, runs `ci/test` in a temporary repository and runs `npm ci` and `npm run verify` in `web/app`. Only the promotion job for a newly created tag gets write access. It rechecks the tag and fast-forwards `main`. Avoid direct pushes to `main` and never move a release tag.
+3. Pages applies the same path filter on `main`. For a production build it checks the exact checkout against the remote version tags. If the tag lookup fails or the commit has no stable tag, the build fails. A release with no watched changes can advance Git without rebuilding the site.
+4. Check Actions, then run `cf pages deployments list --project-name ttrpg-ninja --env production` and open the stable URL. A green promotion job confirms the Git update only. Confirm the deployed SHA before announcing a site release.
+
+If a build fails, the previous successful build stays live. Check Actions and the Pages log. Retry a transient failure at the failed step. For a code fix, repeat the preview and release with a fresh version.
 
 ### Moving from the old test site
 
@@ -35,7 +79,8 @@ Pages uses [branch controls](https://developers.cloudflare.com/pages/configurati
 | Pages setting | Value |
 | --- | --- |
 | Root directory | `web/app` |
-| Build command | `npm test -- --no-file-parallelism --testTimeout=20000 && npm run build` |
+| Build watch paths, relative to the repository | Include `web/app/*`, exclude `*.md` |
+| Build command | `bash ../../ci/release pages && npm run verify` |
 | Output directory | `dist` |
 
 Pages runs test files one at a time to reduce contention during the Markdown timing checks. Their 200 ms threshold stays in place. The layout test can exceed five seconds on a shared builder, so Pages allows up to 20 seconds per test. All tests must pass before the build runs.

@@ -1,12 +1,14 @@
 # Decisions and open questions
 
-[Contents](README.md) · 20 December 2026
+[Contents](README.md) · 21 December 2026
 
 **Reading rule.** A past GM decision is a constraint to carry forward until the GM changes it. A design suggestion can be popular and still need a decision. A behavior observed in code tells us what happens today, not what the GM wants forever.
 
 ## Releases and support
 
 20 December 2026 · The GM retired the separate `test` branch to simplify releases. [Cloudflare Pages](hosting.md) publishes `develop` to the test site and `main` to the stable site. A request to deploy from `develop` means a preview. Promote the tested revision to `main` only when the GM asks for a release.
+
+21 December 2026 · Documentation edits were rebuilding the table. The GM chose [path filters and tagged releases](hosting.md#publishing-a-change) to skip unrelated work and keep production releases deliberate. A new stable version tag starts the checks that used to precede a manual push to `main`. Pages keeps the GitHub integration so GitHub Actions needs no Cloudflare token. Conventional Commits make the history easier to scan and support future changelog generation.
 
 The GM chose the [MIT license](../../LICENSE) for TTRPG.Ninja. The [public documentation site and agent-assisted support](wishes.md#documentation-and-support) are separate backlog items. The support API still needs evaluation.
 
