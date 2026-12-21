@@ -1,6 +1,6 @@
 # GM wish register
 
-[Guide](README.md) · 20 December 2026 · [Glossary](glossary.md) · [Engineering](technology.md) · [Acceptance checks](playtest.ru.md)
+[Guide](README.md) · 21 December 2026 · [Glossary](glossary.md) · [Engineering](technology.md) · [Acceptance checks](playtest.ru.md)
 
 **Read the status as intent.** Core = essential to the GM’s games. Keep = accepted direction, possibly unfinished. Later = preserve for future work. Open = question, interest or trial. Replaced = historical idea with a newer answer. Out = deliberately excluded for now. Evidence of implementation lives in [the stabilization notes](stabilization.ru.md), [earlier reviews](review-0aabb43.md), code and tests. A Keep row does not promise a release date.
 
@@ -253,6 +253,14 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 Give GMs, players and spectators a searchable guide to every feature and its limits. Start with common tasks, then explain where to find each control, its default, who can use it and who sees the result. Cover desktop and mobile, storage and sync, the board, chat, calls, music, recording and OBS. Label experimental features and browser limitations. Include troubleshooting examples such as why a muted microphone still has a local level meter.
 
 Use the [glossary](glossary.md) and [playtest checklist](playtest.ru.md) to check coverage against the released app. The [possible docs address](hosting.md#optional-custom-domain) is still open.
+
+**Music setup guide · GM follow-up, 21 December 2026 (G10–G11b).** Show how to share music with a title and cover. Players need no extension. Start with audio alone, then walk the GM through the optional setup for each source.
+
+- [YouTube and YouTube Music in Chromium](../chromium-music/README.md) — install the extension and start the session. For a local game, grant access on the GM tab first. Open the extension **on the playing tab** and choose **Share audio**. Explain why opening it on the table can show **Share details** instead.
+- [VLC on Linux](../linux-music/README.md) — route only VLC to **TTRPG Music Output**, select **TTRPG Music** in the game and check local monitoring. For track details, register the helper for the correct Chromium profile and extension ID. Open the extension **on the GM tab** and choose **Share details**.
+- Show how to check what players hear and see after a track change. Cover missing titles, blocked artwork and how to keep sharing audio without metadata.
+
+**Suggested shortcut.** Link directly to this guide from the GM’s music menu with “How do I share music?” so the steps are easy to find during setup.
 
 ### E08 · Help through a coding agent · Open
 
