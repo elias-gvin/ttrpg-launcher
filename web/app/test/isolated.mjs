@@ -77,25 +77,10 @@ try {
       const img = new Image();
       img.src = 'data:image/png;base64,' + data;
       await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      const rgba = ctx.getImageData(0, 0, img.width, img.height).data;
-      let warm = 0, green = 0, light = 0, dark = 0;
-      for (let i = 0; i < rgba.length; i += 4) {
-        const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
-        if (r > g + 35 && g > b + 12 && r > 165) warm++;
-        if (g > r + 28 && g > b + 18) green++;
-        if (r + g + b > 650) light++;
-        if (r + g + b < 160) dark++;
-      }
-      return { warm, green, light, dark };
+      return window.boardColors(img);
     }, png);
   };
-  const checkMap = async (target, theme) => {
-    const { warm, green, light, dark } = await pixels(target, theme);
+  const checkMap = ({ warm, green, light, dark }, theme) => {
     assert.ok(warm > 500 && green > 500, `Map colors in ${theme} theme: ${warm} warm, ${green} green pixels`);
     assert.ok(theme === 'light' ? light > dark : dark > light, `Canvas contrast in ${theme} theme`);
   };
@@ -115,24 +100,40 @@ try {
   const [playerContext, player] = await mountPeer('viewer');
   const [obsContext, obs] = await mountPeer('recordBoard');
   await page.evaluate(() => window.deviceTheme('light'));
-  await checkMap(page, 'light');
+  checkMap(await pixels(page, 'light'), 'light');
   await page.evaluate(() => window.deviceTheme('dark'));
-  await checkMap(page, 'dark');
-  await checkMap(player, 'light');
-  await checkMap(obs, 'dark');
+  checkMap(await pixels(page, 'dark'), 'dark');
+  checkMap(await pixels(player, 'light'), 'light');
+  checkMap(await pixels(obs, 'dark'), 'dark');
   await player.evaluate(() => window.tableTheme('dark'));
-  await checkMap(player, 'dark');
+  checkMap(await pixels(player, 'dark'), 'dark');
   await player.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
   await player.evaluate(() => { window.tableTheme(undefined); window.deviceTheme('system'); });
   await player.waitForSelector('[data-board] .excalidraw.theme--dark');
   await player.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
-  await checkMap(player, 'light');
+  checkMap(await pixels(player, 'light'), 'light');
   assert.equal(await page.$eval('[data-board]', el => el.original), true);
   assert.deepEqual(await page.evaluate(() => [window.sceneReports, window.boardWrites]), counters);
   await playerContext.close();
   await obsContext.close();
   await page.bringToFront();
   console.log('The editor, player and OBS display the local theme and legible map colors. Theme switches do not remount or save the board.');
+
+  await page.evaluate(() => window.mountBoard(true, true));
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => window.deviceTheme(theme), theme);
+    await page.waitForFunction(dark => {
+      const area = document.querySelector('[data-board=gm] .excalidraw');
+      return area?.classList.contains('theme--dark') === dark;
+    }, {}, theme === 'dark');
+    const before = await page.evaluate(() => window.boardVideo.currentTime);
+    await page.waitForFunction(before => window.boardVideo.currentTime > before + 0.3,
+      { timeout: 5000 }, before);
+    const frame = await page.evaluate(() => window.boardColors(window.boardVideo));
+    checkMap(frame, theme);
+    assert.ok(frame.ink > 100, `Recording preserves the brush color in ${theme} theme`);
+  }
+  console.log('The local board recording retains map contrast and brush color through a theme change.');
 
   for (const role of ['player', 'guest', 'spectator', 'rec']) {
     await page.evaluate(role => window.viewer(role), role);

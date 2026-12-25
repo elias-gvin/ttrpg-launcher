@@ -2,6 +2,7 @@ import { BoardSaves } from '../src/state/boardSaves';
 // Loaded only by isolated.mjs. Use real UI components without joining an external room.
 import { createRoot } from 'react-dom/client';
 import Board from '../src/ui/Board';
+import { CaptureControls } from '../src/ui/CaptureControls';
 import { Files } from '../src/ui/Files';
 import { parse } from '../src/protocol/messages';
 import { Chat } from '../src/ui/Chat';
@@ -76,7 +77,10 @@ window.boardWrites = 0;
 
 const board = {
   boardSaves: new BoardSaves('isolated', text => board.saveBoardFile(text)),
-  layer:emptyLayer(),
+  layer: new InkHistory().apply(emptyLayer('map'), {
+    add: { points: [[26, 125], [188, 125]], color: '#2519bd', width: 8, token: 'map-mark' },
+  }, 'player'),
+  boardOn: true,
   isGm: true,
   log() {},
   boardHost: { setScene() { window.sceneReports++; }, setView() {} },
@@ -96,7 +100,41 @@ const board = {
     window.saved = text;
   },
 };
-window.mountBoard = on => root.render(on ? <Board session={board} /> : null);
+// Observe the browser recording source before encoding it into clips.
+window.boardVideo = document.createElement('video');
+window.boardVideo.muted = true;
+const boardCapture = {
+  includeShared: true,
+  clips: [],
+  load() {},
+  setBoard(stream) {
+    window.boardVideo.srcObject = stream ?? null;
+    if (stream) void window.boardVideo.play();
+  },
+};
+window.mountBoard = (on, record = false) => root.render(on ? <>
+  <Board session={board} />
+  {record && <CaptureControls capture={boardCapture} session={board} active />}
+</> : null);
+
+window.boardColors = source => {
+  const canvas = document.createElement('canvas');
+  canvas.width = source.videoWidth ?? source.width;
+  canvas.height = source.videoHeight ?? source.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(source, 0, 0);
+  const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let warm = 0, green = 0, light = 0, dark = 0, ink = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
+    if (r > g + 35 && g > b + 12 && r > 165) warm++;
+    if (g > r + 28 && g > b + 18) green++;
+    if (r + g + b > 650) light++;
+    if (r + g + b < 160) dark++;
+    if (Math.abs(r - 37) < 14 && Math.abs(g - 25) < 14 && Math.abs(b - 189) < 14) ink++;
+  }
+  return { warm, green, light, dark, ink };
+};
 
 window.calls = [];
 window.showChat = (present, open = true) => {
