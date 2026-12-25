@@ -86,34 +86,53 @@ async function guard(share) {
     if (!share.desktop) await run(share.source, () => true);
     const { result } = await run(share.target, token => window.ttrpgMusic?.check(token), share.token);
     if (!result) return stop(share);
-    if (share.pending) void label(share, share.pending);
+    if (share.pending) void label(share, share.pending, true);
     if (current === share) share.guard = setTimeout(() => guard(share), 5000);
   } catch { await stop(share); }
 }
 
-async function label(share, track) {
-  if (current !== share) return;
-  // A song may have no further events. Retry only the latest unacknowledged
-  // snapshot (including an empty one) on the next successful document check.
-  share.pending = track;
-  const ack = await run(share.target, (token, value) => window.ttrpgMusic?.track(token, value),
-    share.token, track).catch(() => null);
-  if (ack?.result && share.pending === track) share.pending = undefined;
+function label(share, track, retry = false) {
+  // Preserve the order of provider observations, including when a lease check
+  // retries a snapshot as the next one arrives.
+  share.delivery = (share.delivery ?? Promise.resolve()).then(async () => {
+    if (current !== share || (retry && share.pending !== track)) return;
+    share.pending = track;
+    const ack = await run(share.target, (token, value) => window.ttrpgMusic?.track(token, value),
+      share.token, track).catch(() => null);
+    if (ack?.result) share.pending = undefined;
+  });
+  return share.delivery;
+}
+
+function publish(share, track) {
+  const key = JSON.stringify(track);
+  if (key === share.published) return;
+  share.published = key;
+  void label(share, track);
 }
 
 async function update(share) {
   if (current !== share) return;
-  const result = await optional(run(share.source, readTrack)) ?? {};
-  const key = JSON.stringify(result);
-  if (key !== share.last) {
-    share.last = key;
-    const track = share.details ? { title: result.title, artist: result.artist, album: result.album } : {};
-    if (share.cover && result.image) {
-      track.artwork = await optional(run(share.source, thumbnail, result.image));
+  const result = await optional(run(share.source, readTrack, share.observer)) ?? {};
+  if (current !== share) return;
+  const track = share.details ? {
+    title: result.title, artist: result.artist, album: result.album,
+    playback: result.playback, stopped: result.stopped,
+  } : {};
+  const image = share.cover && result.image || undefined;
+  const key = JSON.stringify({ track, image });
+  if (key !== share.last?.key) {
+    const cover = share.last?.cover?.image === image ? share.last?.cover : image ? { image } : undefined;
+    const observation = share.last = { key, cover };
+    publish(share, cover?.artwork ? { ...track, artwork: cover.artwork } : track);
+    if (cover && !cover.artwork) {
+      cover.request ??= optional(run(share.source, thumbnail, image)).then(artwork => cover.artwork = artwork);
+      void cover.request.then(artwork => {
+        if (artwork && current === share && share.last === observation) publish(share, { ...track, artwork });
+      });
     }
-    await label(share, track);
   }
-  if (current === share) share.timer = setTimeout(() => update(share), 2000);
+  share.timer = setTimeout(() => update(share), 2000);
 }
 
 async function observe(share) {
@@ -172,7 +191,10 @@ async function start(share) {
     if (!result || current !== share) throw new Error();
     share.connected = true;
     void guard(share);
-    if (share.details || share.cover) void update(share);
+    if (share.details || share.cover) {
+      share.observer = crypto.randomUUID();
+      void update(share);
+    }
     return { ok: true };
   } catch {
     await stop(share);

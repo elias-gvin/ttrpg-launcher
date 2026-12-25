@@ -180,7 +180,9 @@ export class Session {
       seat: !opts.gm && opts.proof && opts.seatSecret && opts.proof.id === opts.id
         ? {proof:opts.proof, secret:opts.seatSecret} : undefined });
     if (features.musicExtension) this.tracks = new MusicTracks(opts.id, this.members,
-      (msg, uuid) => this.room.send(msg, uuid), () => this.emit());
+      (msg, uuid) => this.room.send(msg, uuid), () => this.emit(), opts.gm ? (output, event) => {
+        if (this.musicOn && this.musicStream === output) this.log(event);
+      } : undefined);
     this.room.onRelay = () => {
       if (this.isGm) this.sendRoster();
       else this.ackRelay();

@@ -83,6 +83,14 @@ try {
       await ctx.resume();
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 32;
+      const player = document.createElement('audio');
+      window.position = 12;
+      Object.defineProperties(player, {
+        paused: { get: () => window.ended === true },
+        ended: { get: () => window.ended === true },
+        currentTime: { get: () => window.position },
+      });
+      document.body.append(player);
       navigator.mediaSession.metadata = new MediaMetadata({
         title: 'Moonrise', artist: 'Example', album: 'Test album',
         artwork: [{ src: canvas.toDataURL('image/jpeg'), sizes: '32x32' }],
@@ -115,6 +123,57 @@ try {
     console.log('Captured tab audio and read the first track and cover.');
     await popup.close();
     await gm.bringToFront();
+    await gm.evaluate(() => {
+      const api = window.ttrpgMusic;
+      const accept = api.track;
+      window.playbackUpdates = [];
+      api.track = (token, track) => {
+        if (track?.title === 'Moonrise' || track?.stopped) window.playbackUpdates.push(track);
+        return accept(token, track);
+      };
+    });
+    await music.evaluate(() => { window.position = 0.1; });
+    await gm.waitForFunction(() => !!window.playbackUpdates[0]?.playback);
+    assert.equal(await gm.$('.music-title[data-overflow]'), null);
+    await music.evaluate(() => { window.ended = true; });
+    await gm.waitForFunction(() => window.playbackUpdates.some(track => track.stopped));
+    await gm.waitForSelector('.music-caption', { hidden: true });
+    assert.ok(await gm.evaluate(() => window.signal() && !!document.querySelector('[data-music-bar]')));
+    await music.evaluate(() => { window.ended = false; });
+    await gm.waitForFunction(() => {
+      const stopped = window.playbackUpdates.findIndex(track => track.stopped);
+      const restart = window.playbackUpdates.slice(stopped + 1).find(track => track.title === 'Moonrise');
+      return restart?.playback && restart.playback !== window.playbackUpdates[stopped].playback;
+    });
+    await gm.waitForFunction(() => document.querySelector('.music-title')?.textContent === 'Moonrise');
+    const longTitle = 'A title long enough to scroll across the music player while the table hears the same track';
+    await music.evaluate(title => { navigator.mediaSession.metadata = new MediaMetadata({ title }); }, longTitle);
+    await gm.waitForSelector('.music-title[data-overflow]');
+    assert.equal(await gm.$eval('.music-title', el => el.textContent), longTitle);
+    assert.equal(await gm.$eval('.music-title > span', el => getComputedStyle(el).animationName), 'music-title-scroll');
+    await gm.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    assert.equal(await gm.$eval('.music-title > span', el => getComputedStyle(el).animationName), 'none');
+    await gm.emulateMediaFeatures([]);
+    await music.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 48;
+      const src = canvas.toDataURL('image/jpeg');
+      const decode = Image.prototype.decode;
+      Image.prototype.decode = async function () {
+        await decode.call(this);
+        if (this.src === src) await new Promise(resolve => { window.releaseCover = resolve; });
+      };
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Slow cover', artwork: [{ src }] });
+    });
+    await music.waitForFunction(() => !!window.releaseCover);
+    await gm.waitForFunction(() => document.querySelector('.music-title')?.textContent === 'Slow cover', { timeout: 1000 });
+    assert.equal(await gm.$('.music-art'), null);
+    await music.evaluate(() => { navigator.mediaSession.metadata = new MediaMetadata({ title: 'After slow cover' }); });
+    await gm.waitForFunction(() => document.querySelector('.music-title')?.textContent === 'After slow cover', { timeout: 2800 });
+    await music.evaluate(() => window.releaseCover());
+    // Give the old decode time to return. Its cover belongs to the preceding track.
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(await gm.$('.music-art'), null);
     // Fail the metadata reader while keeping the same document, capture and GM mix alive.
     await music.evaluate(() => {
       Object.defineProperty(navigator.mediaSession, 'metadata', {

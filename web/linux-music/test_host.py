@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from host import VLC, read_track, routed_player, thumbnail
+from host import VLC, TrackObservation, read_track, routed_player, thumbnail
 from register import register
 
 
@@ -59,15 +59,29 @@ class Desktop(unittest.TestCase):
     @patch("host.thumbnail")
     def test_only_selected_fields_and_no_urls(self, art, interface):
         meta = {"xesam:title": "Song", "xesam:artist": ["A", "B"], "xesam:url": "private",
-                "mpris:artUrl": "file:///private"}
+                "mpris:artUrl": "file:///private", "mpris:trackid": "/track/1"}
         interface.return_value.Get.side_effect = ["Playing", meta, "Playing", meta, "Paused"]
         self.assertEqual(read_track(interface, "owner", ("flatpak", "321"), {"details": True}),
-                         {"title": "Song", "artist": "A, B"})
+                         ({"title": "Song", "artist": "A, B"}, "/track/1"))
         art.assert_not_called()
         art.return_value = "jpeg"
         self.assertEqual(read_track(interface, "owner", ("flatpak", "321"), {"cover": True}),
-                         {"artwork": "jpeg"})
-        self.assertEqual(read_track(interface, "owner", ("flatpak", "321"), {"details": True}), {})
+                         ({"artwork": "jpeg"}, "/track/1"))
+        self.assertEqual(read_track(interface, "owner", ("flatpak", "321"), {"details": True}), ({}, None))
+
+    def test_only_observed_restarts_advance_the_playback_id(self):
+        observer = TrackObservation()
+        first = observer.update({"title": "Song"}, "/track/1")
+        self.assertIsNone(observer.update({"title": "Song"}, "/track/1"))
+        cover = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1")
+        self.assertEqual(cover["playback"], first["playback"])
+        replay = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1", restarted=True)
+        self.assertNotEqual(replay["playback"], first["playback"])
+        self.assertIsNone(observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1"))
+        next_track = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/2")
+        self.assertNotEqual(next_track["playback"], replay["playback"])
+        self.assertEqual(observer.update({}, None), {})
+        self.assertIsNone(observer.update({}, None))
 
     @patch("host.sp.check_output")
     def test_no_remote_or_outside_art_and_optional_decoder(self, decode):

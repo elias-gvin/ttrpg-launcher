@@ -105,6 +105,7 @@ import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type PresenceMsg, typ
 import * as roomModule from '../rtc/room';
 import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { prepareAccess } from './access';
+import { readArchive, validRecord } from './archive';
 import { parseLink } from '../protocol/link';
 import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { newGame, newPlayer, playerLink, type Game } from './game';
@@ -680,7 +681,7 @@ describe('music (N12)', () => {
     tick(gm); tick(gm);
     for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toEqual(track);
     expect(sent.mock.calls.filter(([msg]) => msg.t === 'track')).toHaveLength(3);
-    expect(JSON.stringify(log)).not.toContain('Moonrise');
+    expect(log).toContainEqual({ type: 'music-track', track: { title: track.title, artist: track.artist, album: track.album } });
     const next = {} as MediaStream;
     await gm.startMusic(next, 'tab');
     gm.tracks!.update(fakeStream, track);
@@ -689,6 +690,68 @@ describe('music (N12)', () => {
     expect(a.tracks?.current).toEqual({ title: 'Next song' });
     await gm.stopMusic();
     for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toBeUndefined();
+  });
+
+  it('archives timed track changes, observed replays and metadata gaps from the active stream', async () => {
+    const { gm, a } = await table();
+    const save = vi.spyOn(a.archive!, 'save');
+    const period = gm.startedAt!;
+    await gm.startMusic(fakeStream, 'device');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(period + 1000);
+    try {
+      const track = { title: 'Moonrise', artist: 'Example', album: 'Album', playback: '1' };
+      gm.tracks!.update(fakeStream, { ...track, url: 'https://private.example' });
+      gm.tracks!.update(fakeStream, track);
+      gm.tracks!.update(fakeStream, { ...track, artwork: 'data:image/jpeg;base64,/9j/AAAA' });
+      now.mockReturnValue(period + 5000);
+      gm.tracks!.update(fakeStream, { ...track, playback: '2' });
+      gm.tracks!.update(fakeStream, { ...track, playback: '2' });
+      now.mockReturnValue(period + 5300);
+      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
+      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
+      now.mockReturnValue(period + 5500);
+      gm.tracks!.update(fakeStream, { ...track, playback: '3' });
+      now.mockReturnValue(period + 6000);
+      gm.tracks!.update(fakeStream, null);
+      gm.tracks!.update(fakeStream, {});
+      expect(gm.musicStream).toBe(fakeStream);
+      const next = {} as MediaStream;
+      await gm.startMusic(next, 'tab');
+      gm.tracks!.update(fakeStream, { title: 'Stale', playback: '3' });
+      now.mockReturnValue(period + 7200);
+      gm.tracks!.update(next, { title: 'x'.repeat(200) });
+      await gm.stopMusic();
+      gm.tracks!.update(next, track);
+    } finally { now.mockRestore(); }
+    const rows = save.mock.calls.map(([row]) => row).filter(row => row.type === 'music-track');
+    expect(rows.map(({ track, offsetMs }) => [track, offsetMs])).toEqual([
+      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 1000],
+      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5000],
+      [null, 5300],
+      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5500],
+      [null, 6000],
+      [{ title: 'x'.repeat(160) }, 7200],
+    ]);
+    expect(rows.filter(row => 'repeat' in row)).toEqual([
+      expect.objectContaining({ offsetMs: 5000, repeat: true }),
+      expect.objectContaining({ offsetMs: 5500, repeat: true }),
+    ]);
+    expect(rows.filter(row => 'stopped' in row)).toEqual([expect.objectContaining({ offsetMs: 5300, stopped: true })]);
+    expect(rows.every(row => row.actor === game.gmId && row.period === period)).toBe(true);
+    expect(readArchive(rows.map(row => JSON.stringify(row)).join('\n'))).toEqual(rows);
+    expect(validRecord({ ...rows[0], track: { title: 'song', artwork: 'image' } })).toBe(false);
+    expect(validRecord({ ...rows[0], track: { title: 'x'.repeat(161) } })).toBe(false);
+    expect(validRecord({ ...rows[0], track: null, repeat: true })).toBe(false);
+  });
+
+  it('still shows track details with session logging turned off', async () => {
+    const { gm, a } = await table({ saveLog: false });
+    const save = vi.spyOn(a.archive!, 'save');
+    await gm.startMusic(fakeStream, 'device');
+    gm.tracks!.update(fakeStream, { title: 'Moonrise' });
+    expect(a.tracks?.current?.title).toBe('Moonrise');
+    expect(log).toEqual([]);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('recovers lost metadata, clears without stopping audio and rejects late or forged packets', async () => {
