@@ -11,7 +11,9 @@ Anyone admitted to see the board can explore the published scene. Keep surprises
 
 ## Mark a published scene
 
-**Experimental** — when board annotations are available, the GM can enable **Allow annotations**. The GM and permanent players can use **Brush** to mark the scene. The size circles show the available thicknesses. Guests, spectators and OBS can see the marks. The live overlay appears in the OBS board view, while saving the Excalidraw scene preserves the original drawing. Changing scenes clears temporary marks. The full log tracks visual changes rather than individual strokes.
+**Experimental** — when board annotations are available, the GM opens **Annotations** on the shared board and selects **Allow annotations**. Admitted permanent players can then draw with **Brush**, choose a color and select a thickness from the size circles. The GM can use **Clear all annotations** to remove the marks or edit the original drawing with Excalidraw.
+
+Guests, spectators and OBS can see the marks. The live overlay appears in the OBS board view, while saving the Excalidraw scene preserves the original drawing. Changing scenes clears temporary marks. The full log tracks visual changes rather than individual strokes.
 
 ## Recover a draft
 
