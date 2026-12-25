@@ -37,6 +37,7 @@ const sections = [
 ];
 
 const publicLinks = new Set([
+  'https://github.com/elias-gvin/ttrpg-ninja/tree/develop',
   'https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music',
   'https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music',
 ]);

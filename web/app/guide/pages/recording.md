@@ -23,9 +23,14 @@ The default OBS video quality is **Best**. **Call** follows the call's quality w
 
 ## Game log and music timeline
 
-**Save full game log** is on by default and changes apply from the next session. The log timestamps session events, speech intervals including overlap, scene loads, media transitions, rolls and reveals. Use the GM's workspace logs or chat's **Export logs** for locally saved events. Mark a roll or scene change and use its timestamp to line up the recording.
+**Save full game log** is on by default and changes apply from the next session. The log timestamps session events, speech intervals including overlap, scene loads, media transitions, rolls and reveals.
 
-When track details are shared, the GM log records the title, artist and album when available, with time relative to session start. It records changes, repeat plays and stops. A metadata gap can occur while music is still audible. Use the [music setup guide](music.md) to restore details. [Who can read logs](privacy.md#chat-and-logs)
+- As GM, open `games/<game-id>/logs/` in your workspace folder and choose the `.jsonl` file named for the session start. Each line is a separate JSON event. The `offsetMs` field counts milliseconds from the start of the session. Use a known roll or scene change to align that timeline with the recording.
+- As a permanent player, expand the session log status in **Chat** and choose **Export logs** to download the logs saved in your browser.
+
+For the music timeline, read the `music-track` entries for any shared title, artist and album. A `repeat: true` entry indicates an observed replay of the same track. Some players do not report a replay, and polling can miss brief changes. A `track: null` entry marks a gap in details. If it also has `stopped: true`, the provider reported a stop. A `music` event with `on: false` marks the actual end of the table's share. Check the recording when the provider gives no title or timing is uncertain.
+
+[Restore track details](music.md#check-audio-title-and-cover) · [Who can read logs](privacy.md#chat-and-logs)
 
 ## Record on each device
 

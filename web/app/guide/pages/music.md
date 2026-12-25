@@ -11,20 +11,31 @@
 
 With ordinary tab or device capture, local monitoring starts muted. If you already hear the source through your headphones, leave it muted to avoid duplicate playback. An input marked as a system output monitor can transmit all desktop sounds including the call. Use a dedicated source to avoid echo.
 
+## Get the optional helpers
+
+Download the development branch as a ZIP from the [project on GitHub](https://github.com/elias-gvin/ttrpg-ninja/tree/develop) with **Code → Download ZIP**, then extract it. You can also clone it with Git.
+
+```sh
+git clone --branch develop https://github.com/elias-gvin/ttrpg-ninja.git
+cd ttrpg-ninja
+```
+
+The Chromium extension is in `web/chromium-music`. Run the Linux helper commands from the extracted or cloned repository root.
+
 ## YouTube and YouTube Music in Chromium
 
 Optional track details and cover art require the GM extension and the site's music extension integration. Players need only the ordinary table.
 
-1. Download or clone the repository containing the [Chromium extension](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music). In desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `web/chromium-music` folder containing the manifest.
+1. [Get the optional helpers](#get-the-optional-helpers). In desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `web/chromium-music` folder containing the manifest.
 2. Start a GM session. For a local game at `http://127.0.0.1`, click the extension on the GM tab once to grant temporary access. Repeat after closing that tab.
 3. Play music in a dedicated YouTube or YouTube Music tab. Open the extension **on the playing tab**, check the target table, optionally select **Track details** and **Cover art**, then choose **Share audio**. This capture replaces the current source.
 4. Check the mix in the game. Chromium silences the captured tab's usual playback for this extension, so the game monitors it for the GM. Close the popup to return to the game. Use **Stop** on the table or **Stop sharing** in the extension to finish.
 
-Opening the extension on the table shows table controls and can show **Share details** for a supported Linux input. Use the playing tab for **Share audio**. Stop before navigating that tab to anything private. Navigation to another document ends the capture.
+The [Chromium extension README](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music) lists the supported hosts and capture limits. Opening the extension on the table shows table controls and can show **Share details** for a supported Linux input. Use the playing tab for **Share audio**. Stop before navigating that tab to anything private. Navigation to another document ends the capture.
 
 ## VLC on Linux
 
-This optional setup needs PipeWire with PulseAudio compatibility and its session manager. From the repository root in a checkout containing the [Linux helper](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music), run the music route and leave that terminal open.
+This optional setup needs PipeWire with PulseAudio compatibility and its session manager. [Get the optional helpers](#get-the-optional-helpers), then run the music route from the repository root and leave that terminal open.
 
 ```sh
 web/linux-music/music-input
@@ -44,7 +55,7 @@ flatpak run --env=PULSE_SINK=ttrpg.music.sink org.videolan.VLC --no-one-instance
 2. As the same user, run `python3 web/linux-music/register.py EXTENSION_ID` in the checkout. For a custom Chromium user-data directory, pass `--profile /path/to/user-data` and use the parent of `Default` or `Profile 1`. Keep the checkout in place.
 3. While sharing **TTRPG Music**, open the extension **on the GM tab**, select the fields and choose **Share details**. **Stop sharing details** clears the text and cover while audio continues.
 
-Registration prints the Native Messaging manifest path and allows only the selected extension ID. To uninstall, stop sharing details and remove only that printed manifest. Native VLC is recognized only when the process playing on the dedicated route matches its media controls.
+The [Linux helper README](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music) lists the dependencies and supported player configurations. Registration prints the Native Messaging manifest path and allows only the selected extension ID. To uninstall, stop sharing details and remove only that printed manifest. Native VLC is recognized only when the process playing on the dedicated route matches its media controls.
 
 ## Check audio, title and cover
 
