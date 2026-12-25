@@ -24,15 +24,6 @@ interface Props {
 export function TableControls({ session, media, gmMusic, watch, covered, active, checking, open, setOpen, leave, rail, preview, cameraSettings }: Props) {
   const { micOn, camOn, hasMic, hasCam, devices, currentCam, currentMic, switchDevice, toggle,
     setOfferCallBack, away, goAway, switchingData, enableCamera } = media;
-  const blurred = media.cameraBackground.mode === 'blur' || media.cameraBackground.mode === 'soft';
-  const toggleBlur = async () => {
-    setOpen(null);
-    try {
-      if (!await media.changeCameraBackground({ mode: blurred ? 'off' : 'blur' })) {
-        media.setError('Camera changed. Try again.');
-      }
-    } catch (error) { media.setError((error as Error).message || 'Could not change the background.'); }
-  };
   const showName = session.screenOn
     ? 'Your screen is shared with the players. Click to change what they see'
     : session.boardOn
@@ -77,10 +68,6 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
           kind="cam"
         >
           <hr />
-          <button className="item" data-act="camera-blur" disabled={away || switchingData || media.changingBackground}
-            aria-pressed={blurred} onClick={() => void toggleBlur()}>
-            {blurred ? 'Turn off blur' : 'Blur background'}
-          </button>
           <button className="item" data-act="camera-effects" disabled={switchingData || media.changingBackground}
             onClick={() => { setOpen(null); preview(); }}><PhotoIcon size={17} />Backgrounds &amp; effects…</button>
           <button className="item" data-act="camera-settings"

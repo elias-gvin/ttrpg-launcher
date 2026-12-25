@@ -11,9 +11,9 @@ On desktop, the arrows beside mic and camera open device pickers. Use **Start ca
 
 ## Camera effects
 
-Open the arrow beside the camera. **Blur background** switches on blur immediately. **Turn off blur** shows your room again if the camera is on. For a private preview choose **Backgrounds & effects**. You can also reach the preview from **My settings → This device → Camera → Preview & background**.
+Click the arrow beside the camera and choose **Backgrounds & effects** to open a private preview. You can also reach it from **My settings → This device → Camera → Preview & background**.
 
-1. Choose **None**, **Soft blur**, **Blur** or a recent background. Use **My files** to search pictures in your own game files. **Upload**, drag and drop, or paste a picture to try a new one.
+1. Choose **Soft blur**, **Blur** or a recent background. Choose **None** to show your room again. Use **My files** to search pictures in your own game files. **Upload**, drag and drop, or paste a picture to try a new one.
 2. Select **I have a green screen** only for a physical green backdrop. You can add a picture or remove it while keeping green-screen removal.
 3. Choose **Apply to camera** to change the call. **Cancel** discards your draft. Until you apply, the table sees the previous feed. Applying while muted leaves your camera off.
 
