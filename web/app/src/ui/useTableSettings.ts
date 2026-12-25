@@ -37,7 +37,7 @@ export function useTableSettings(session: Session, media: CallMedia) {
     onDevice: (kind, deviceId) => void switchDevice(kind, deviceId),
     micTrack,
     camTrack,
-    callCameraOn: media.camOn && media.stream.getVideoTracks().some(track => track.enabled && track.readyState === 'live'),
+    liveCamera: media.camOn ? media.stream.getVideoTracks().find(track => track.enabled && track.readyState === 'live') ?? null : null,
     cameraBackground: media.cameraBackground,
     onCameraBackground: session.saveData || media.switchingData ? undefined : media.changeCameraBackground,
     micOn,

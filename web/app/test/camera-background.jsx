@@ -1,13 +1,16 @@
 import { createElement as element } from 'react';
 import { createRoot } from 'react-dom/client';
+import { JoinScreen } from '../src/ui/JoinScreen';
 import { Room } from '../src/rtc/room';
 import { CameraPreview } from '../src/ui/CameraPreview';
 import { useCallMedia } from '../src/ui/useCallMedia';
 
-export function setup() {
+export function setup(width = 300, height = 150) {
   const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
   const pen = canvas.getContext('2d');
-  setInterval(() => {
+  const paint = setInterval(() => {
     pen.fillStyle = '#00dc00';
     pen.fillRect(0, 0, canvas.width, canvas.height);
   }, 40);
@@ -44,16 +47,32 @@ export function setup() {
       window.finishPublish = resolve;
     });
   };
-  window.fixture = { stream, room, session, video, mic, holdDevice, holdPublication, unmount: () => root.unmount() };
+  window.fixture = { stream, room, session, video, mic, holdDevice, holdPublication, unmount() { root.unmount(); clearInterval(paint); void context.close(); } };
+  let preview = true;
   function App() {
     const current = useCallMedia({ session, joined, watch: false, phone: true, closeMenu: () => {} });
     window.call = current;
-    return element(CameraPreview, {
-      track: video, background: current.cameraBackground, callCameraOn: current.camOn && current.hasCam,
+    return preview && element(CameraPreview, {
+      track: current.camTrack, background: current.cameraBackground,
+      liveCamera: current.camOn ? stream.getVideoTracks()[0] : null,
       onApply: current.changeCameraBackground, onClose: () => root.unmount(),
     });
   }
   const render = () => root.render(element(App));
   window.fixture.render = render;
+  window.fixture.preview = visible => { preview = visible; render(); };
   render();
+}
+
+// Exercise the real join form and the GM's automatic join after a reload.
+export function rejoin(gm) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  root.render(element(JoinScreen, {
+    gm, link: { room: 'camera-test', name: 'Tester', fake: true, auto: gm, password: 'local' },
+    onJoin({ stream, camOn, micOn }) {
+      window.rejoined = { camOn, micOn, videoEnabled: stream.getVideoTracks()[0].enabled };
+      stream.getTracks().forEach(track => track.stop());
+      queueMicrotask(() => root.unmount());
+    },
+  }));
 }

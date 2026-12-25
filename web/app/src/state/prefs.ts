@@ -63,7 +63,9 @@ export function loadPrefs(): Prefs {
     if (!raw) return { ...defaults };
     return { ...defaults, ...(JSON.parse(raw) as Partial<Prefs>) };
   } catch {
-    return { ...defaults };
+    // If preferences cannot be read, an automatic join cannot assume that
+    // the user consented to sending an unprocessed camera.
+    return { ...defaults, camOn: false };
   }
 }
 

@@ -313,6 +313,65 @@ try {
     noVideo: true, cancelled: true, remainedOff: true, directRelease: true,
   });
   console.log('Low bandwidth released both camera pipelines and waited for the pending sender swap before removing video.');
+  await page.evaluate(() => import('/test/camera-background.jsx').then(fixture => fixture.setup()));
+  await page.waitForFunction(() => window.fixture.stream.getVideoTracks().length === 1 && window.call.camOn);
+  // An unanswered device prompt must not block a later Apply. Its late
+  // result must never replace the effect or update the chosen device.
+  await page.evaluate(() => {
+    window.fixture.holdDevice();
+    window.finishOpen = undefined;
+    window.lateDevice = window.call.switchDevice('cam', 'superseded');
+  });
+  await page.waitForFunction(() => !!window.finishOpen);
+  await page.evaluate(async () => (await import('/src/state/prefs.ts')).savePrefs({ camOn: true, micOn: true }));
+  await page.select(selectedMode, 'blur');
+  const apply = '[data-act=apply-camera-background]';
+  await page.waitForSelector(apply + ':enabled');
+  await page.click(apply);
+  await page.waitForFunction(() => window.call.cameraBackground.mode === 'blur' &&
+    document.querySelector('.camera-preview video')?.videoWidth);
+  assert.equal(await page.evaluate(() => window.cameraWorkers.size), 1);
+  assert.equal(await page.evaluate(async () => (await import('/src/state/prefs.ts')).loadPrefs().camOn), false);
+  assert.equal(await page.evaluate(async () => {
+    const active = window.fixture.stream.getVideoTracks()[0];
+    window.finishOpen();
+    await window.lateDevice;
+    return window.opened.readyState === 'ended' && active === window.fixture.stream.getVideoTracks()[0]
+      && (await import('/src/state/prefs.ts')).loadPrefs().camId !== 'superseded';
+  }), true);
+  // A raw draft must not replace the live effect, even when previewing Off.
+  await page.select(selectedMode, 'off');
+  await page.waitForSelector(apply + ':enabled');
+  assert.equal(await page.evaluate(() => window.call.cameraBackground.mode), 'blur');
+  await page.evaluate(() => window.fixture.preview(false));
+  await page.waitForSelector('.camera-preview', {hidden: true});
+  await page.evaluate(() => window.fixture.preview(true));
+  await page.waitForSelector('.camera-preview video:not([hidden])');
+  assert.equal(await page.evaluate(() => window.cameraWorkers.size), 1);
+  await page.evaluate(() => window.fixture.preview(false));
+  for (const kind of ['cam', 'cam', 'mic', 'mic']) {
+    await page.evaluate(k => window.call.toggle(k), kind);
+    await page.waitForFunction(k => window.call[k + 'On'] === window.sentState[k], {}, kind);
+  }
+  assert.deepEqual(await page.evaluate(async () => {
+    const {loadPrefs} = await import('/src/state/prefs.ts');
+    return [window.call.camOn, window.fixture.stream.getVideoTracks()[0].enabled, loadPrefs().camOn];
+  }), [true, true, false]);
+  await page.evaluate(() => window.fixture.unmount());
+  assert.equal(await page.evaluate(() => window.cameraWorkers.size), 0);
+  console.log('Matching previews reuse the live effect. Muting and unmuting preserve a private next join.');
+
+  for (const gm of [true, false]) {
+    await page.reload();
+    await page.evaluate(gm => import('/test/camera-background.jsx').then(fixture => fixture.rejoin(gm)), gm);
+    if (!gm) {
+      await page.waitForSelector('.join .primary:enabled');
+      await page.click('.join .primary');
+    }
+    await page.waitForFunction(() => window.rejoined);
+    assert.deepEqual(await page.evaluate(() => window.rejoined), {camOn: false, micOn: true, videoEnabled: false});
+  }
+  console.log('GM automatic join and player join handed over disabled video after reload.');
 } catch (error) {
   console.error(assets);
   throw error;

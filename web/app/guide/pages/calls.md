@@ -11,7 +11,9 @@ On desktop, the arrows beside mic and camera open device pickers. Use **Start ca
 
 ## Camera effects
 
-Join the call and open **My settings → This device → Camera → Preview & background**. Select **Camera background** and preview blur, a replacement image or green-screen removal. Choose **Apply to camera** when the preview looks right. The effect starts off each time you join a call. To keep the room behind you out of view, join with your camera switched off and turn it on after applying the effect.
+Join the call and open **My settings → This device → Camera → Preview & background**. Select **Camera background** and preview blur, a replacement image or green-screen removal. Choose **Apply to camera** when the preview looks right. A preview is private. If your camera is already on, everyone still sees the previous feed until you apply the change.
+
+Applying an effect sets your camera to **off** for the next join on this browser, including an automatic GM rejoin. The effect and image stay in the current call. After a reload, choose your background again before turning on the camera. Turning the camera on without an effect lets the table see your room.
 
 Processing runs locally. The processed feed is capped at 1280 × 720, and other participants and OBS receive it as ordinary video. For green-screen removal, use an evenly lit backdrop and choose an optional replacement image. The output is opaque. If your device struggles, choose **Off** in the background picker and apply it.
 

@@ -201,7 +201,7 @@ export interface DeviceProps {
   /** The microphone as it comes from the device, for the level bar. */
   micTrack?: MediaStreamTrack;
   camTrack?: MediaStreamTrack;
-  callCameraOn?: boolean;
+  liveCamera?: MediaStreamTrack | null;
   cameraBackground?: CameraBackground;
   onCameraBackground?: (setting: CameraBackground) => Promise<boolean>;
   micOn: boolean;
@@ -276,7 +276,7 @@ function useMicLevel({ micOn, micTrack, micId, cleanup, onMicOpened }: DevicePro
 export function DeviceSettings(p: DeviceProps) {
   const microphoneId = useId();
   const cameraId = useId();
-  const [preview, setPreview] = useState<{ track?: MediaStreamTrack; deviceId?: string }>();
+  const [preview, setPreview] = useState(false);
   const { checking, level: shown, problem, toggle } = useMicLevel(p);
   const manual = p.gate !== undefined;
   const speakers = p.devices.speakers;
@@ -336,11 +336,11 @@ export function DeviceSettings(p: DeviceProps) {
             {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
           </select>
           <button type="button" className="set-step" data-act="preview-camera" aria-haspopup="dialog"
-            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>{p.onCameraBackground ? 'Preview & background' : 'Preview camera'}</button>
+            onClick={() => setPreview(true)}>{p.onCameraBackground ? 'Preview & background' : 'Preview camera'}</button>
         </div>
         {p.cameraBackground && <div className="faint small">Background · {BACKGROUND_LABELS[p.cameraBackground.mode]}</div>}
-        {preview && <CameraPreview {...preview} callCameraOn={p.callCameraOn} background={p.cameraBackground} onApply={p.onCameraBackground}
-          onClose={() => setPreview(undefined)} />}
+        {preview && <CameraPreview track={p.camTrack} deviceId={p.camId} liveCamera={p.liveCamera} background={p.cameraBackground} onApply={p.onCameraBackground}
+          onClose={() => setPreview(false)} />}
         <CameraResolution />
       </section>
 

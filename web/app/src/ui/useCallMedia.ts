@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playBell } from '../rtc/bell';
+import { CallCamera } from '../rtc/callCamera';
 import type { CameraBackground } from '../rtc/cameraBackground';
 import { listDevices, type Devices } from '../rtc/media';
 import { Voices } from '../rtc/voices';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
 import type { JoinResult } from './JoinScreen';
-import { useCallCamera } from './useCallCamera';
 import { useMicrophone } from './useMicrophone';
 
 interface Call {
@@ -55,11 +55,15 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   mediaNow.current = { away, mic: micOn };
 
   const mic = useMicrophone(room, joined, () => bump(n => n + 1));
-  const camera = useCallCamera(room, stream, joined.camOn, session.saveData, message => {
-    beforeAway.current.cam = false;
-    applyMedia({ mic: mediaNow.current.mic, cam: false }, mediaNow.current.away, false);
-    setError(message);
-  });
+  const [camera] = useState(() => new CallCamera(
+    room, stream, joined.camOn, session.saveData,
+    () => bump(n => n + 1),
+    message => {
+      beforeAway.current.cam = false;
+      applyMedia({ mic: mediaNow.current.mic, cam: false }, mediaNow.current.away);
+      setError(message);
+    },
+  ));
   const closed = useRef(false);
   const release = () => {
     if (closed.current) return;
@@ -73,8 +77,8 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   useEffect(() => {
     let alive = true;
     onSession?.(session);
-    camera.joined.current = room.join(stream, { mic: joined.micOn, cam: joined.camOn });
-    camera.joined.current.then(() => {
+    camera.joined = room.join(stream, { mic: joined.micOn, cam: joined.camOn });
+    camera.joined.then(() => {
       if (alive && !closed.current && gate !== undefined) void mic.applyGate(gate).catch(() => undefined);
     }).catch((err: unknown) => {
       if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
@@ -104,34 +108,34 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   const hasCam = stream.getVideoTracks().length > 0;
 
   /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
-  const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean, save: boolean) => {
+  const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean) => {
     stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
     const cam = camera.setEnabled(next.cam);
     mediaNow.current = { away: isAway, mic: next.mic };
     mic.setEnabled(next.mic);
     setMicOn(next.mic);
     setCamOn(cam);
-    // Going away and coming back is not a choice of devices: a reload while away comes back
-    // with the mic and camera as they were before.
-    if (save) savePrefs({ micOn: next.mic, camOn: cam });
-    room.setMedia({ mic: next.mic && hasMic, cam: cam && hasCam, away: isAway });
+    room.setMedia({
+      mic: next.mic && stream.getAudioTracks().length > 0,
+      cam: cam && stream.getVideoTracks().length > 0,
+      away: isAway,
+    });
   };
 
-  const { suspend: suspendCamera, resume: resumeCamera } = camera;
   const switchBandwidth = useCallback(async (next: boolean) => {
     if (switchingDataNow.current || closed.current) return;
     switchingDataNow.current = true;
     setSwitchingData(true);
     try {
-      if (next) await suspendCamera();
+      if (next) await camera.suspend();
       if (!closed.current) await session.dataMode(next);
     } catch { setError('Could not update all media connections. Rejoin to apply the change.'); }
     finally {
-      if (!session.saveData) resumeCamera();
+      if (!session.saveData) camera.resume();
       switchingDataNow.current = false;
       if (!closed.current) setSwitchingData(false);
     }
-  }, [session, suspendCamera, resumeCamera]);
+  }, [session, camera]);
 
   // Don't leave the table in a mode the desktop layout can't turn off. Keep the
   // saved phone preference and never restart a camera on resize.
@@ -145,7 +149,7 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     closeMenu();
     if (next) {
       beforeAway.current.cam = false;
-      applyMedia({ mic: micOn, cam: false }, away, false);
+      applyMedia({ mic: micOn, cam: false }, away);
     }
     savePrefs({ saveData: next, camOn: false });
     void switchBandwidth(next);
@@ -169,9 +173,15 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     } catch (error) { setError((error as Error).message || 'Could not start the camera. Check camera access.'); }
   };
 
-  const changeCameraBackground = (background: CameraBackground) => camera.replace({
-    background, blocked: () => session.saveData,
-  });
+  const changeCameraBackground = (background: CameraBackground) => {
+    // The effect and its file live only in this call. Never auto-publish the
+    // unprocessed camera after a reload, including the GM's automatic join.
+    if (background.mode !== 'off') {
+      savePrefs({ camOn: false });
+      if (loadPrefs().camOn) setError('Could not save your camera preference. Turn the camera off before rejoining.');
+    }
+    return camera.replace({ background, blocked: () => session.saveData });
+  };
 
   const toggle = (kind: 'mic' | 'cam') => {
     if (kind === 'cam' && (switchingDataNow.current || session.saveData)) return;
@@ -185,7 +195,10 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
         return;
       }
     }
-    applyMedia(next, false, true);
+    applyMedia(next, false);
+    // Only an explicit toggle changes that device's preference. Away, a GM
+    // stop, or muting the microphone must not opt the camera back in.
+    savePrefs(kind === 'mic' ? { micOn: next.mic } : { camOn: next.cam && camera.background.mode === 'off' });
   };
 
   const goAway = (on: boolean) => {
@@ -195,10 +208,10 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     if (on) {
       camera.cancelPending();
       beforeAway.current = { mic: micOn, cam: camOn };
-      applyMedia({ mic: false, cam: false }, true, false);
+      applyMedia({ mic: false, cam: false }, true);
       setOfferCallBack(false);
     } else {
-      applyMedia(beforeAway.current, false, false);
+      applyMedia(beforeAway.current, false);
       if (beforeAway.current.mic) setGmMuted(false);
       setBellBanner(null);
       // The GM is back from a break: offer the bell in one click (V1-SCOPE v1.1).
@@ -236,7 +249,7 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     if (away) {
       if (mute) beforeAway.current.mic = false;
       if (stop) beforeAway.current.cam = false;
-    } else applyMedia({mic: !mute && micOn, cam: !stop && camOn}, false, false);
+    } else applyMedia({mic: !mute && micOn, cam: !stop && camOn}, false);
   });
 
   const switchDevice = async (kind: 'mic' | 'cam', deviceId: string) => {

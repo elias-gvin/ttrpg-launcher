@@ -20,9 +20,14 @@ export function keyGreen(pixels: Uint8ClampedArray): void {
   for (let i = 0; i < pixels.length; i += 4) {
     const other = Math.max(pixels[i], pixels[i + 2]);
     const excess = pixels[i + 1] - other;
-    const alpha = Math.min(1, Math.max(0, (excess - 16) / 55));
+    if (excess <= 16) continue;
+    if (excess >= 71) {
+      pixels[i + 3] = 0;
+      continue;
+    }
+    const alpha = (excess - 16) / 55;
     pixels[i + 3] *= 1 - alpha;
-    pixels[i + 1] -= Math.max(0, excess) * Math.min(1, alpha * 2);
+    pixels[i + 1] -= excess * Math.min(1, alpha * 2);
   }
 }
 
@@ -57,9 +62,9 @@ export async function processCamera(
   if (typeof HTMLCanvasElement.prototype.captureStream !== 'function') throw new Error(effectError);
   const video = document.createElement('video');
   const output = context(document.createElement('canvas'));
-  const foreground = context(document.createElement('canvas'), background.mode === 'green');
+  const foreground = context(document.createElement('canvas'), true);
   const blur = context(document.createElement('canvas'));
-  let frameBuffer: CanvasRenderingContext2D | undefined;
+  output.canvas.width = 0; // Force sizing on the first frame, even at the default 300 × 150.
   let worker: Worker | undefined;
   let rejectMask: ((error: Error) => void) | undefined;
   let image: ImageBitmap | undefined;
@@ -67,7 +72,7 @@ export async function processCamera(
   let closed = false;
   let enabled = true;
   let maskEpoch = 0;
-  let timer: ReturnType<typeof setTimeout>;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let rejectStartup!: (error: Error) => void;
   const startup = new Promise<never>((_, reject) => { rejectStartup = reject; });
   const timeout = setTimeout(() => rejectStartup(new Error(effectError)), 15000);
@@ -111,12 +116,12 @@ export async function processCamera(
   signal.addEventListener('abort', abort, { once: true });
 
   const maskOf = async (): Promise<ImageBitmap> => {
-    const input = frameBuffer!;
-    const ratio = Math.min(256 / foreground.canvas.width, 256 / foreground.canvas.height, 1);
-    input.canvas.width = Math.max(1, Math.round(foreground.canvas.width * ratio));
-    input.canvas.height = Math.max(1, Math.round(foreground.canvas.height * ratio));
-    input.drawImage(foreground.canvas, 0, 0, input.canvas.width, input.canvas.height);
-    const frame = await createImageBitmap(input.canvas);
+    const { width, height } = foreground.canvas;
+    const ratio = Math.min(256 / width, 256 / height, 1);
+    const frame = await createImageBitmap(foreground.canvas, {
+      resizeWidth: Math.max(1, Math.round(width * ratio)),
+      resizeHeight: Math.max(1, Math.round(height * ratio)),
+    });
     if (closed) {
       frame.close();
       throw new Error(effectError);
@@ -142,6 +147,11 @@ export async function processCamera(
     if (output.canvas.width !== w || output.canvas.height !== h) {
       output.canvas.width = foreground.canvas.width = w;
       output.canvas.height = foreground.canvas.height = h;
+      if (background.mode === 'blur') {
+        blur.canvas.width = 16;
+        blur.canvas.height = Math.max(1, Math.round(16 * h / w));
+        blur.imageSmoothingQuality = 'high';
+      }
     }
     foreground.drawImage(video, 0, 0, w, h);
     if (background.mode === 'green') {
@@ -154,9 +164,6 @@ export async function processCamera(
         if (closed || !enabled || epoch !== maskEpoch) return;
         if (background.mode === 'blur') {
           // A low-resolution copy softly blurs the full scene behind the foreground.
-          blur.canvas.width = 16;
-          blur.canvas.height = Math.max(1, Math.round(16 * h / w));
-          blur.imageSmoothingQuality = 'high';
           blur.drawImage(foreground.canvas, 0, 0, blur.canvas.width, blur.canvas.height);
         }
         foreground.globalCompositeOperation = 'destination-in';
@@ -174,19 +181,22 @@ export async function processCamera(
     output.drawImage(foreground.canvas, 0, 0);
   };
 
-  const schedule = () => {
+  // The frame budget includes processing time. Never queue another frame
+  // during inference, and leave the device idle while muted.
+  const schedule = (delay = frameInterval) => {
+    if (closed || !enabled || timer !== undefined) return;
     timer = setTimeout(async () => {
-      if (closed) return;
+      const start = performance.now();
       try {
-        if (!enabled) {
-          clear();
-          track?.requestFrame?.();
-        } else if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) await draw();
-        if (!closed) schedule();
+        if (enabled && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) await draw();
       } catch {
         fail(effectError);
       }
-    }, enabled ? frameInterval : 250);
+      timer = undefined;
+      const elapsed = performance.now() - start;
+      // Back off on slow devices instead of running continuously.
+      schedule(Math.max(elapsed / 2, frameInterval - elapsed));
+    }, delay);
   };
 
   try {
@@ -204,7 +214,6 @@ export async function processCamera(
       }
       if (background.mode !== 'green') {
         worker = new Worker(new URL('./cameraSegmentation.worker.ts', import.meta.url), { type: 'module', name: 'camera-segmentation' });
-        frameBuffer = context(document.createElement('canvas'));
       }
       await draw();
     })()]);
@@ -220,7 +229,8 @@ export async function processCamera(
         if (enabled === next) return;
         enabled = next;
         track!.enabled = next;
-        if (!next) {
+        if (next) schedule(0);
+        else {
           maskEpoch++;
           clear();
           track!.requestFrame?.();
