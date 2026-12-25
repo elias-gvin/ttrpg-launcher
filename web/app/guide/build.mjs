@@ -37,8 +37,8 @@ const sections = [
 ];
 
 const publicLinks = new Set([
-  'https://github.com/elias-gvin/ttrpg-ninja/tree/main/web/chromium-music',
-  'https://github.com/elias-gvin/ttrpg-ninja/tree/main/web/linux-music',
+  'https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music',
+  'https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music',
 ]);
 const images = new Map([['music-menu.png', { width: 560, height: 366 }]]);
 const assets = ['guide.css', 'guide.js', ...images.keys()];

@@ -15,7 +15,7 @@ With ordinary tab or device capture, local monitoring starts muted. If you alrea
 
 Optional track details and cover art require the GM extension and the site's music extension integration. Players need only the ordinary table.
 
-1. Get the [Chromium extension](https://github.com/elias-gvin/ttrpg-ninja/tree/main/web/chromium-music). In desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the extension folder containing the manifest.
+1. Download or clone the repository containing the [Chromium extension](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music). In desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `web/chromium-music` folder containing the manifest.
 2. Start a GM session. For a local game at `http://127.0.0.1`, click the extension on the GM tab once to grant temporary access. Repeat after closing that tab.
 3. Play music in a dedicated YouTube or YouTube Music tab. Open the extension **on the playing tab**, check the target table, optionally select **Track details** and **Cover art**, then choose **Share audio**. This capture replaces the current source.
 4. Check the mix in the game. Chromium silences the captured tab's usual playback for this extension, so the game monitors it for the GM. Close the popup to return to the game. Use **Stop** on the table or **Stop sharing** in the extension to finish.
@@ -24,7 +24,7 @@ Opening the extension on the table shows table controls and can show **Share det
 
 ## VLC on Linux
 
-This optional setup needs PipeWire with PulseAudio compatibility and its session manager. From a checkout of the [Linux helper](https://github.com/elias-gvin/ttrpg-ninja/tree/main/web/linux-music), run the music route and leave that terminal open.
+This optional setup needs PipeWire with PulseAudio compatibility and its session manager. From the repository root in a checkout containing the [Linux helper](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music), run the music route and leave that terminal open.
 
 ```sh
 web/linux-music/music-input
@@ -48,7 +48,7 @@ Registration prints the Native Messaging manifest path and allows only the selec
 
 ## Check audio, title and cover
 
-After a track change, ask a player which track they hear and which title or cover appears. Metadata can lag a few seconds. A missing or stale title can come from the playback page. When VLC stops, several apps use the same route, or the Linux helper loses its player, the details can disappear. Reopen the extension and opt in again after switching to a new VLC process. A blocked or unsupported image leaves available text and audio playing.
+After a track change, ask a player which track they hear and which title or cover appears. Metadata can lag a few seconds. A missing or stale title can come from the playback page. When VLC stops, several apps use the same route, or the Linux helper loses its player, the details can disappear. Reopen the extension and opt in again after switching to a new VLC process. A blocked or unsupported image leaves available text and audio playing. A title that does not fit scrolls in the music bar unless reduced motion is enabled.
 
 Track details can spoil the story. You can turn off details or cover art and keep the music playing. The app sends shared fields to the admitted table, including spectators and recording connections. With session logging enabled, the GM log saves available title, artist and album with session-relative timing, track changes, repeats, stops and gaps. See [Game log and music timeline](recording.md#game-log-and-music-timeline).
 
