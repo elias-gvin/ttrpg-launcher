@@ -42,6 +42,7 @@ try {
   await gm.waitForSelector(approve + ':checked');
   const link = async s => gm.$eval(s + ' [data-link]', e => e.dataset.link);
   const playerUrl = await link('[data-player=Pilot]'), guestUrl = await link('[data-guest=guest]');
+  const watchUrl = await link('[data-guest=watch]');
   console.log('GM and approval persisted');
 
   const phone = await open(playerUrl + '&fake=1', 390);
@@ -55,11 +56,13 @@ try {
 
   // Replacing a viewer must not end the other person's call. Check the actual
   // receiving tracks on each page, including the GM's view of the player.
-  const receive = (page, video) => page.waitForFunction(wantVideo => {
-    const stream = document.querySelector('.tile[data-peer]:not([data-me]) video')?.srcObject;
+  const receive = (page, video, name = '') => page.waitForFunction((wantVideo, peer) => {
+    const tile = [...document.querySelectorAll('.tile[data-peer]:not([data-me])')]
+      .find(el => !peer || el.querySelector('.nameplate')?.innerText.includes(peer));
+    const stream = tile?.querySelector('video')?.srcObject;
     const live = t => t.readyState === 'live' && !t.muted;
     return stream?.getAudioTracks().some(live) && stream.getVideoTracks().some(live) === wantVideo;
-  }, {}, video);
+  }, {}, video, name);
   await phone.setViewport({ width: 1024, height: 768 });
   await phone.waitForSelector('.table:not(.phone)');
   await Promise.all([receive(gm, true), receive(phone, true)]);
@@ -76,12 +79,37 @@ try {
   await phone.waitForSelector('.table.phone');
   console.log('Both sides keep voice in low bandwidth mode. Only remote video resumes automatically.');
 
+  const waiting = page => page.waitForFunction(() =>
+    document.querySelector('[data-waiting]')?.innerText.includes('Waiting for GM approval'));
+  const admit = async (page, name) => {
+    const button = await gm.waitForFunction(who => [...document.querySelectorAll('.join-requests .table-state')]
+      .find(row => row.querySelector('strong').innerText.includes(who))?.querySelector('.primary'), {}, name);
+    await button.asElement().click();
+    await page.waitForSelector('.table[data-phase=in][data-session=active]');
+    await receive(page, true, 'GM');
+  };
   const guest = await open(guestUrl + '&fake=1&auto=1&name=Temporary');
-  await gm.waitForSelector('.join-requests', { timeout: 35000 });
-  await guest.waitForFunction(() => document.body.innerText.includes('Waiting for GM approval'));
-  await click(gm, '.join-requests .primary');
-  await guest.waitForSelector('.table[data-phase=in][data-session=active]');
-  console.log('Guest approved');
+  await waiting(guest);
+  await admit(guest, 'Temporary');
+  const spectator = await open(watchUrl + '&fake=1&auto=1&name=Watcher');
+  await waiting(spectator);
+  await admit(spectator, 'Watcher');
+  await receive(gm, true, 'Temporary');
+
+  // A new GM connection asks both temporary links to wait again. Stopping
+  // their incoming media must keep the return path for each admission.
+  await gm.reload();
+  await gm.waitForSelector('.table[data-session=active]');
+  await Promise.all([waiting(guest), waiting(spectator), receive(gm, false, 'Pilot')]);
+  await gm.waitForFunction(() => document.querySelectorAll('.join-requests .primary').length === 2);
+  for (const page of [guest, spectator]) assert.equal(await page.$('.tile[data-peer]:not([data-me])'), null);
+  await admit(guest, 'Temporary');
+  await receive(gm, true, 'Temporary');
+  await waiting(spectator);
+  await admit(spectator, 'Watcher');
+  await receive(spectator, true, 'Temporary');
+  assert.equal(await gm.$('.join-requests'), null);
+  console.log('Guest and spectator readmitted independently after GM reload. Audio and video restored.');
   await click(phone, '[data-act=chat-toggle]');
   await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
   await phone.type('[data-chat-input]', 'Unsent');

@@ -46,6 +46,21 @@ export interface Peer {
   lastHeard: number;
 }
 
+/**
+ * SDK 1.6.2 sends a peer-wide bye on each matching viewer channel. Close only
+ * those channels first to preserve the reverse call and the GM's admission path.
+ * Match by stream ID just as stopViewing does, even during a UUID change.
+ */
+function stopViewingOnly(sdk: SDK, peer: Peer): void {
+  for (const connection of sdk.connections.values()) {
+    const viewer = connection.viewer as { streamID?: string; dataChannel?: RTCDataChannel } | undefined;
+    if (viewer?.streamID === peer.id) viewer.dataChannel?.close();
+  }
+  for (const track of peer.stream.getTracks()) track.stop();
+  peer.stream = new MediaStream();
+  sdk.stopViewing(peer.id);
+}
+
 export type RoomStatus = 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'left';
 
 export interface RoomOptions {
@@ -178,13 +193,8 @@ export class Room {
     const sdk = this.sdk;
     if (!sdk) return;
     for (const p of this.peers.values()) {
-      if (active) {
-        void this.subscribe(sdk, p.id);
-      } else {
-        for (const t of p.stream.getTracks()) t.stop();
-        p.stream = new MediaStream();
-        sdk.stopViewing(p.id);
-      }
+      if (active) void this.subscribe(sdk, p.id);
+      else stopViewingOnly(sdk, p);
     }
     this.send(this.mediaMsg());
   }
@@ -795,14 +805,7 @@ export class Room {
       }
     }
     if (this.admitted) for (const peer of [...this.peers.values()]) {
-      // SDK 1.6.2 sends a peer-wide bye from stopViewing over the viewer channel.
-      // Close just that channel first so the reverse call (including our mic) survives.
-      const connection = peer.uuid ? sdk.connections?.get(peer.uuid) : undefined;
-      const viewer = connection?.viewer as { dataChannel?: RTCDataChannel } | undefined;
-      viewer?.dataChannel?.close();
-      sdk.stopViewing(peer.id);
-      for (const track of peer.stream.getTracks()) track.stop();
-      peer.stream = new MediaStream();
+      stopViewingOnly(sdk, peer);
       jobs.push(this.subscribe(sdk, peer.id));
     }
     this.onChange();

@@ -115,13 +115,48 @@ describe('waiting room media', () => {
     await room.join(stream(), { mic: true, cam: true });
     event('videoaddedtoroom', { streamID: 'gm', uuid });
     const publisher = { dataChannel: { close: vi.fn() } };
-    const viewer = { dataChannel: { close: vi.fn() } };
+    const viewer = { streamID: 'gm', dataChannel: { close: vi.fn() } };
     mock.connections.set(uuid, { publisher, viewer });
     await room.setSaveData(true);
     expect(viewer.dataChannel.close).toHaveBeenCalledOnce();
     expect(viewer.dataChannel.close.mock.invocationCallOrder[0]).toBeLessThan(mock.stopViewing.mock.invocationCallOrder[0]);
     expect(publisher.dataChannel.close).not.toHaveBeenCalled();
     expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: false });
+    await room.leave();
+  });
+
+  it.each(['guest', 'spectator'])('keeps the GM connection while a %s waits for readmission', async role => {
+    const watch = role === 'spectator';
+    const room = new Room({ ...opts, watch });
+    await room.join(watch ? new MediaStream() : stream(), { mic: !watch, cam: !watch });
+    event('videoaddedtoroom', { streamID: 'gm', uuid });
+    room.setAdmitted(true);
+    const incoming = new Track('audio');
+    event('track', { streamID: 'gm', uuid, track: incoming });
+    const publisher = { dataChannel: { close: vi.fn() } };
+    const viewer = { streamID: 'gm', dataChannel: { close: vi.fn() } };
+    mock.connections.set(uuid, { publisher, viewer });
+    const other = { streamID: 'gm_screen', dataChannel: { close: vi.fn() } };
+    mock.connections.set('screen', { viewer: other });
+
+    room.setAdmitted(false);
+    expect(viewer.dataChannel.close).toHaveBeenCalledOnce();
+    expect(viewer.dataChannel.close.mock.invocationCallOrder[0]).toBeLessThan(mock.stopViewing.mock.invocationCallOrder[0]);
+    expect(publisher.dataChannel.close).not.toHaveBeenCalled();
+    expect(other.dataChannel.close).not.toHaveBeenCalled();
+    expect(incoming.stop).toHaveBeenCalledOnce();
+    expect(room.peers.get('gm')?.stream.getTracks()).toEqual([]);
+    if (!watch) expect(enabled()).toEqual([false, false]);
+    const late = new Track('video');
+    event('track', { streamID: 'gm', uuid, track: late });
+    expect(late.stop).toHaveBeenCalledOnce();
+    expect(mock.view).toHaveBeenCalledOnce();
+
+    room.setAdmitted(true);
+    expect(mock.view).toHaveBeenCalledTimes(2);
+    expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: true });
+    if (watch) expect(mock.published).toBeNull();
+    else expect(enabled()).toEqual([true, true]);
     await room.leave();
   });
 
