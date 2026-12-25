@@ -131,6 +131,7 @@ export function GameSettings(p: Props) {
           <button className="ws-btn" data-act="workspace-change" disabled={!!folderBlocked}
             title={folderBlocked || `Storage format v${store.formatVersion}`}
             onClick={() => void p.onChangeFolder()}>Change folder…</button>
+          <a className="small" href="./guide/" target="_blank" rel="noreferrer">Guide</a>
         </span>
       </header>
       {/* One bar for the game (board version 12): its name is the drop-down, then who you are, the state of the session and its buttons. */}
