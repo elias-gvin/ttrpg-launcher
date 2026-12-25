@@ -125,7 +125,7 @@ The first index preserves all 78 numbers in Claude’s [question log](archive/or
 | U05 | Keep | Theme and layout previews, adjustable scale, accent, background and font. Improve light theme readability and indicate enforced appearance. | [Reference](archive/original/DEV-PLAN.md#L319) · [Appearance](archive/original/DEV-PLAN.md#L767) |
 | U06 | Open | Try compact icons or emoji where they improve scanning. Avoid assuming that the latest drawing solves the GM’s ergonomic concerns. | [Icons](archive/original/DEV-PLAN.md#L728) |
 | U07 | Keep | Camera-off avatar, optional large pictures, separate small and sharp versions to control transfer and avoid blurred faces. | [Images](archive/original/DEV-PLAN.md#L1000) |
-| U08 | Later | Camera background blur and green-screen cutout. Interesting for presentation, optional compute cost. | [Camera](archive/original/DEV-PLAN.md#L707) |
+| U08 | Keep | Let users blur their camera background, replace it with an image they upload, or remove a green screen. | [Camera](archive/original/DEV-PLAN.md#L707) |
 | U09 | Keep | Slash button, discoverable examples, keyboard navigation, paperclip, drag and drop, paste, preview and full-size media. Surface type restrictions before picking. | [Chat trial](archive/original/DEV-PLAN.md#L235) |
 | U10 | Keep | Resizable chat, usable wide and side file views, clear hints. Avoid losing a note when switching panels. Check Auto, side, top, grid and speaker layouts with and without visuals. | [Layouts](archive/original/DEV-PLAN.md#L695) · [Morning notes](archive/original/DEV-PLAN.md#L1173) |
 | U11 | Keep | Speaker big tolerates pauses, holds the last speaker in silence and gives the visual equal space. Judge with two and three or more people. Exact timing is a trial. | [Speaker](archive/original/DEV-PLAN.md#L867) |
@@ -243,7 +243,7 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | T22 | Keep | A player following the same personal link on a computer while playing on a phone gets stuck waiting for the GM until the phone leaves. | [T02 takeover missing](feedback-2026-12-20.ru.md#t22). Offer an explicit switch or cancel on the second device. Keep one active seat and preserve unsent work on the first device. Independent of T21. |
 | G26 | Keep | [Simplify temporary annotations](feedback-2026-12-20.ru.md#g26) to Pen, color, width, personal Undo / Redo and Clear mine. Remove the list of marks. | Builds on G23. The GM suggests keeping only Clear all annotations for moderation. Separate the GM’s regular drawing tools and the permission to annotate. |
 | U29 | Keep | [Annotations were missing on a phone](feedback-2026-12-20.ru.md#u29). | Verify visibility of existing strokes and access to drawing controls separately. Compare the same player role on phone and desktop, including late joins and rotation. |
-| U30 | Open | A player suggested opening Excalidraw in the app’s current dark or light theme. | For future discussion only. Check map contrast and whether local theme choices would affect other players or OBS before deciding. No change requested now. |
+| U30 | Keep | Match Excalidraw to the local app’s light or dark theme. | Check map contrast in both themes and verify what other players and OBS see when a participant changes themes. |
 
 ## User feedback on 21 December 2026
 
@@ -251,13 +251,19 @@ This section adds to G08, G10, U12–U16 and F01–F09. **Keep** covers the requ
 | --- | --- | --- | --- |
 | U31 | Keep | Slowly scroll the current track title horizontally when it is too long for the player in the table header. | The entire title becomes readable as it scrolls. A title that fits stays still. |
 | U32 | Later | As a lower-priority alternative, show an equalizer-style visualization in the player. | Bars for different frequency bands rise and fall with the music. |
-| U33 | Keep | Replace the Pen tool’s pixel dropdown on the board with circles whose diameters show the available brush sizes. A slider is an alternative. | Players can see the selected thickness and choose a thinner or thicker stroke without reading pixel values. |
+| U33 | Keep | Rename the board annotation tool from **Pen** to **Brush**. Pair the label with a paintbrush icon in the [shared SVG style](../app/src/ui/icons.tsx). Replace the pixel dropdown with circles whose diameters show the available brush sizes. A slider is an alternative. | Players can distinguish the brush from the Edit pencil, see the selected thickness and choose a thinner or thicker stroke without reading pixel values. Use “Brush” consistently in accessible labels for color and width. |
+
+## Music source menu
+
+| ID | Status | User request | Acceptance check |
+| --- | --- | --- | --- |
+| U34 | Keep | Show **Browser tab…** and any available **TTRPG Music** inputs directly in the GM’s music menu. Group all remaining devices under **Other audio inputs**, collapsed by default. | Every input remains selectable and appears once. Preserve the active source indicator and warnings for output monitors. If TTRPG Music is unavailable, the browser tab and other available inputs remain accessible. |
 
 ## Documentation and support
 
-20 December 2026 · Two separate requests from the GM. Both are future work.
-
 ### E07 · Public documentation site · Keep
+
+Use [VDO.Ninja’s documentation](https://docs.vdo.ninja/) as a navigation reference. Keep articles short, with steps, screenshots where useful, limitations and related links. Provide full-text search, mobile navigation, light and dark themes, and a sidebar with Getting Started, Game Master, Players, Features, Recording & OBS, Troubleshooting, and Privacy & Security.
 
 Give GMs, players and spectators a searchable guide to every feature and its limits. Start with common tasks, then explain where to find each control, its default, who can use it and who sees the result. Cover desktop and mobile, storage and sync, the board, chat, calls, music, recording and OBS. Label experimental features and browser limitations. Include troubleshooting examples such as why a muted microphone still has a local level meter.
 
@@ -278,3 +284,15 @@ Explore a provider-independent API that a user can give their preferred coding a
 **Proposed first test.** Ask two different agents why an OBS source has music but no voice. Can they use the same documentation and diagnostics to guide the user, then prepare a useful report with the app version, steps, expected result and actual result?
 
 **Questions to resolve.** Which diagnostics can the user share? How should the agent show the report for approval and deliver it to the maintainer? Consider reusing **Report a problem** (U12). Keep invitations, private messages, game files and other players’ replicas out of diagnostics by default. See [storage and agent access](decentralization.md#storage-trust-and-agents). The API format and delivery channel are undecided.
+
+### E09 · Public documentation for AI agents · Keep
+
+Generate an index with links and short descriptions in `llms.txt`, the full public guide in `llms-full.txt`, and a `.md` version of every public page from the same sources as E07. Build from public content only. Exclude internal documents and private data. Check page coverage and links at build time.
+
+### E10 · Documentation MCP server · Later
+
+Offer agents from different providers read-only search and retrieval across the public E07 guide through MCP.
+
+### E11 · Ask AI · Later
+
+Let readers ask questions in natural language on the documentation site. Ground answers in the public guide and link to the relevant articles.
