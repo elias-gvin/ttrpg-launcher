@@ -107,6 +107,10 @@ export interface RosterMsg extends Base, RosterSettings {
   relay?: string;
   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
   board?: true;
+  /** A placeholder only. Older viewers see no board and cannot subscribe. */
+  boardHidden?: true;
+  /** Changes on reveal so even a viewer that missed the pause requests a full scene. */
+  boardId?: string;
   ink?: string;
   /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
   music?: true;
@@ -364,7 +368,7 @@ export function parse(data: unknown): Parsed {
         || (d.closedAt !== undefined && !time(d.closedAt)) || typeof d.gmName !== 'string') {
         return { ok: false, reason: 'malformed' };
       }
-      if (d.startedAt === null && (d.screen || d.music || d.board)) return bad;
+      if (d.startedAt === null && (d.screen || d.music || d.board || d.boardHidden)) return bad;
       if (typeof d.screen !== 'boolean') delete d.screen;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       // Colours from another page go into the page's style: only two plain "#rrggbb" values.
@@ -381,7 +385,9 @@ export function parse(data: unknown): Parsed {
       if (!channelId(d.relay)) delete d.relay;
       if (d.recCall !== true) delete d.recCall;
       if (d.recCall || (d.recQuality !== 'balanced' && d.recQuality !== 'low')) delete d.recQuality;
-      if (d.board !== true || d.screen) delete d.board;
+      if (d.boardHidden !== true || d.screen) delete d.boardHidden;
+      if (d.board !== true || d.screen || d.boardHidden) delete d.board;
+      if (!d.board || typeof d.boardId !== 'string' || d.boardId.length !== 36) delete d.boardId;
       if (d.music !== true) delete d.music;
       if (!d.music || typeof d.musicId !== 'string' || d.musicId.length !== 36) delete d.musicId;
       if (!d.musicId || !positive(d.trackRevision)) delete d.trackRevision;

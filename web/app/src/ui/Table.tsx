@@ -49,7 +49,7 @@ interface Props {
   /** GM only: whether the session picked up after a reload writes its log (N3). */
   saveLog?: boolean;
   /** GM only: the board was shown before a reload of this page (N10). */
-  board?: boolean;
+  board?: boolean | 'hidden';
   /**
    * GM only: what was playing or shown when this page was last closed or reloaded. Music
    * from an input starts again by itself; a screen share and music from a tab need the

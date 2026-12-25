@@ -1785,6 +1785,100 @@ describe('the board (N10)', () => {
       .toEqual(['board:true', 'board:false', 'share:true', 'share:false', 'board:true', 'board:false']);
   });
 
+  it('cancels a delayed opening when the GM clears the stage or requests a private file', async () => {
+    const { gm } = await table();
+    await gm.startShare();
+    const cancelled = gm.openBoard();
+    await gm.showNothing();
+    await cancelled;
+    expect(gm.boardOn).toBe(false);
+    await gm.startShare();
+    const opening = gm.openBoard();
+    const replacing = gm.openOnBoard('map.excalidraw', new File(['{}'], 'map.excalidraw'));
+    await Promise.all([opening, replacing]);
+    expect(gm.boardHidden).toBe(true);
+    expect(log.some(e => e.type === 'board' && e.on)).toBe(false);
+  });
+
+  it('opens privately, rejects requests and publishes only the current scene on reveal', async () => {
+    const { gm, a, b, w, ann } = await table();
+    const sent = vi.spyOn(gm.room, 'send');
+    await gm.openBoard('hidden');
+    for (const viewer of [a, b, w]) {
+      viewer.wantBoard(true);
+      expect(viewer.boardHidden).toBe(true);
+      viewer.setBoardHidden(false);
+      expect(viewer.boardHidden).toBe(true);
+    }
+    const opening = gm.openOnBoard('surprise.excalidraw', new File(['{}'], 'surprise.excalidraw'));
+    gm.setBoardHidden(false);
+    expect(gm.boardHidden).toBe(true);
+    await opening;
+    gm.setBoardHidden(false);
+    expect(gm.boardHidden).toBe(true);
+    gm.finishBoardLoad(gm.boardLoad!.seq);
+    gm.boardHost.setScene([el('secret')], {});
+    gm.boardHost.setView({ x: 4, y: 1, w: 200, h: 150 });
+    a.room.send(make(ann.id, {t:'bget'}));
+    a.room.send(make(ann.id, {t:'mget'}));
+    gm.boardHost.flush();
+    tick(gm, a, b, w);
+    await wait();
+    expect(gm.boardHost.watching).toBe(0);
+    expect(sent.mock.calls.some(([m]) => ['board','bview','marks'].includes(m.t))).toBe(false);
+    expect(JSON.stringify(sent.mock.calls)).not.toContain('surprise.excalidraw');
+    expect(log.some(e => e.type === 'scene')).toBe(false);
+    gm.boardHost.setScene([el('ready')], {});
+    gm.setBoardHidden(false);
+    await wait();
+    for (const viewer of [a, b, w]) {
+      expect(ids(viewer)).toEqual(['ready']);
+      expect(viewer.boardClient.view?.x).toBe(4);
+    }
+    expect(log.filter(e => e.type === 'board')).toEqual([
+      {type:'board', on:false, hidden:true}, {type:'board', on:true, hidden:false},
+    ]);
+  });
+
+  it('hiding cancels pending delivery, pauses drawing and recovers even if a viewer misses the hidden roster', async () => {
+    const {gm, a, b, ann} = await table();
+    await gm.openBoard();
+    gm.boardHost.setScene([el('old')], {});
+    a.wantBoard(true);
+    b.wantBoard(true);
+    await wait();
+    gm.allowMarks(true);
+    expect(a.canAnnotate).toBe(true);
+    const send = gm.room.send.bind(gm.room);
+    gm.room.send = (m, uuid) => {
+      if (m.t !== 'roster' || !m.boardHidden || uuid !== 'u-' + ann.id) send(m, uuid);
+    };
+    gm.boardHost.setScene([el('queued')], {});
+    gm.boardHost.flush();
+    gm.setBoardHidden(true);
+    expect(ids(b)).toEqual([]);
+    expect(b.canAnnotate).toBe(false);
+    expect(a.canAnnotate).toBe(true);
+    a.annotate({add:{token:'test', color:'#1144bb',width:4,points:[[15,19]]}});
+    gm.boardHost.setScene([el('editing')], {});
+    gm.boardHost.flush();
+    await wait();
+    expect(gm.layer.marks).toHaveLength(0);
+    expect(ids(a)).toEqual(['old']);
+    gm.boardHost.setScene([el('new')], {});
+    gm.setBoardHidden(false);
+    await wait();
+    for (const p of [a,b]) {
+      expect(ids(p)).toEqual(['new']);
+      expect(p.canAnnotate).toBe(true);
+    }
+    gm.setBoardHidden(true);
+    await gm.openOnBoard('new.excalidraw', new File(['{}'], 'new.excalidraw'));
+    gm.finishBoardLoad(gm.boardLoad!.seq);
+    gm.setBoardHidden(false);
+    expect(b.canAnnotate).toBe(false);
+  });
+
   it('only the GM can open the board', async () => {
     const t = await table();
     await t.a.openBoard();
@@ -2162,8 +2256,12 @@ describe('files and notes (N11)', () => {
   it('the GM opens a board file on the board', async () => {
     const t = await filesTable();
     await t.gm.fileWrite('Map.excalidraw', new Blob(['{"type":"excalidraw"}']));
-    await t.gm.openOnBoard('Map.excalidraw');
+    const loading = t.gm.openOnBoard('Map.excalidraw');
+    await t.gm.openBoard();
+    expect(t.gm.boardLive).toBe(false);
+    await loading;
     expect(t.gm.boardOn).toBe(true);
+    expect(t.gm.boardHidden).toBe(true);
     expect(t.gm.boardLoad).toMatchObject({ name: 'Map.excalidraw', text: '{"type":"excalidraw"}', seq: 1 });
     expect(t.gm.finishBoardLoad(1)).toBe(true);
     await t.gm.showNothing();

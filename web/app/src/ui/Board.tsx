@@ -12,8 +12,9 @@ import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMen
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
-import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
+import { boardGrid, differs, fileBytes, fileIdsOf, importedScene, MAX_BOARD_FILE_BYTES, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
 import { download } from './download';
+import { BoardControls } from './BoardControls';
 import { Marks } from './Marks';
 import { appliedTheme, subscribeAppliedTheme, type ThemeBase } from './theme';
 import { features } from '../config';
@@ -161,6 +162,7 @@ function GmBoard({ session, theme }: { session: Session; theme: ThemeBase }) {
       }
     }
     ready.current = true;
+    refresh(n => n + 1);
     report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
     void openPending(a);
   };
@@ -174,14 +176,19 @@ function GmBoard({ session, theme }: { session: Session; theme: ThemeBase }) {
    */
   const openPending = async (a: ExcalidrawImperativeAPI) => {
     const p = session.boardLoad;
-    if (!p || p.seq === opened.current || !ready.current || !box.current || noSave.current) return;
+    if (!p || p.seq === opened.current || !ready.current || !box.current) return;
+    if (noSave.current) { session.finishBoardLoad(p.seq, false); return; }
     opened.current = p.seq;
     try {
       const data = await loadFromBlob(new Blob([p.text], { type: 'application/json' }), null, null);
       if (!box.current || session.boardLoad !== p) return;
-      if (data.files) a.addFiles(Object.values(data.files));
-      a.updateScene({ elements: data.elements, appState: sharedState(data.appState.viewBackgroundColor, boardGrid(data.appState)), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      const scene = importedScene(data.elements, data.files ?? {}, a.getFiles());
+      if (scene.files.length) a.addFiles(scene.files);
+      a.updateScene({ elements: scene.elements, appState: sharedState(data.appState.viewBackgroundColor, boardGrid(data.appState)), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       a.scrollToContent();
+      // Different files can have identical version sums. Publish the actual replacement.
+      seen.current = '';
+      report(a.getSceneElementsIncludingDeleted(), a.getAppState(), a.getFiles());
       session.finishBoardLoad(p.seq);
       setProblem(undefined);
     } catch (e) {
@@ -229,6 +236,7 @@ function GmBoard({ session, theme }: { session: Session; theme: ThemeBase }) {
 
   const notes = [
     problem,
+    noSave.current && session.boardHidden && 'Reopen the board after fixing the save problem to show it to players.',
     tooLarge && 'The board is too large to send: the others do not see the latest changes. Remove some of it (large pictures first).',
     held.big > 0 && `${plural(held.big, 'A picture', 'pictures')} on the board ${held.big === 1 ? 'is' : 'are'} over 3.2 MB: the others do not see ${held.big === 1 ? 'it' : 'them'}.`,
     held.kind > 0 && `${plural(held.kind, 'A picture', 'pictures')} on the board ${held.kind === 1 ? 'is' : 'are'} not PNG, JPEG, WebP or GIF: the others do not see ${held.kind === 1 ? 'it' : 'them'}.`,
@@ -267,6 +275,7 @@ function GmBoard({ session, theme }: { session: Session; theme: ThemeBase }) {
         </MainMenu>
       </Excalidraw>
       {features.boardAnnotations && <Marks viewport={viewport} session={session} />}
+      <BoardControls session={session} ready={ready.current && !noSave.current} />
       {dialog && <BoardFiles session={session} mode={dialog} close={() => choose(undefined)} snapshot={() => {
         const a = api.current;
         if (!a || !ready.current) throw new Error('Wait for the board to load.');

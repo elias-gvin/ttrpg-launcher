@@ -1,19 +1,25 @@
 # Board and screen share
 
+## Prepare a scene privately
+
+1. Choose **Show → Prepare board privately** to open the board hidden from the start. If you are already showing a map, open **Board controls** and check **Hide board from players** before making changes.
+2. Check for **Board hidden**. Players, guests, spectators and OBS board sources see “The GM is preparing the next scene…” even if they join now. You can draw, move the view or use **Open…** to replace the scene with an Excalidraw file. The working board still autosaves.
+3. Review the whole scene. Choose **Show to players** when ready. Everyone receives the current scene and can explore beyond your viewport. Keep unrevealed rooms in a separate file.
+
+The session log records when you hide and show the board. Opening a file privately keeps its name out of the shared log. Hiding a board cannot take back anything people have already seen.
+
 ## Publish a map
 
-1. Start a session as GM and choose **Show → Board**. Draw in Excalidraw or use the board menu's **Open…** to load an existing scene.
-2. To open a saved scene from **Files**, select it and confirm. This replaces the shared working scene. Use **Save as…** to keep a separate copy before replacing it. Duplicate names get distinct copies.
-3. Wait for the save status. Use **Nothing** to hide the stage or **Share screen** to present a browser tab, window or display. Opening **Board** again restores the working scene.
-4. Toggle **Show grid** to publish grid lines. Grid snapping is an editing aid. Players and spectators can pan and zoom independently, then use **Back to GM**. An OBS board source follows the GM's viewport automatically. Your local theme can change how the drawing looks on your screen. The shared scene retains the same shapes, images and grid, and an enforced game theme applies across the table.
-
-Anyone admitted to see the board can explore the published scene. Keep surprises in another scene. If a browser cannot capture the chosen screen, use the board, or move screen sharing to a supported desktop browser.
+- **Show → Board** immediately shares the saved working scene, including changes you prepared privately. **Show → Nothing** closes the board. To reopen it safely for more edits, choose **Prepare board privately** again.
+- **Save as…** keeps a separate copy before replacing a scene. Duplicate names get distinct copies. Opening a map from **Files** starts privately if the board is closed. An open board keeps its current visibility.
+- **Show grid** publishes grid lines. Players and spectators can pan and zoom independently, then use **Back to GM**. An OBS board source follows the GM's viewport automatically. Your local theme affects how the map looks on your screen. An enforced game theme applies across the table.
+- **Share screen** presents a browser tab, window or display. Check the selected source for private material before sharing.
 
 ## Mark a published scene
 
-**Experimental** — when board annotations are available, the GM opens **Annotations** on the shared board and selects **Allow annotations**. Admitted permanent players can then draw with **Brush**, choose a color and select a thickness from the size circles. The GM can use **Clear all annotations** to remove the marks or edit the original drawing with Excalidraw.
+**Experimental** — when board annotations are available, the GM opens **Board controls** on the shared board and selects **Let players draw**. Admitted permanent players can then draw with **Brush**, choose a color and select a thickness from the size circles. The GM can use **Clear all annotations** to remove the marks or edit the original drawing with Excalidraw.
 
-Guests, spectators and OBS can see the marks. The live overlay appears in the OBS board view, while saving the Excalidraw scene preserves the original drawing. Changing scenes clears temporary marks. The full log tracks visual changes rather than individual strokes.
+Guests, spectators and OBS can see the marks. The live overlay appears in the OBS board view, while saving the Excalidraw scene preserves the original drawing. Hiding pauses drawing. Showing the same scene restores marks and drawing permission. Opening another scene clears the marks and turns drawing off. The full log tracks visual changes rather than individual strokes.
 
 ## Recover a draft
 

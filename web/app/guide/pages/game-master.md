@@ -19,6 +19,10 @@ In **People**, **Disconnect from table** lets the same player rejoin. Replace a 
 
 If the GM reloads, regular players can continue while connected. The GM can return to the same timer. Restart browser capture when prompted. If everyone who can keep the session alive disconnects, there is a two-minute return window. If regular players remain without the GM, the session warns at 25 minutes and ends at 30 minutes. Spectators and OBS do not extend either window.
 
+## Prepare a map during play
+
+Choose **Show → Prepare board privately**, or check **Board controls → Hide board from players** on a live map. While **Board hidden** is visible, the table sees a waiting message. Choose **Show to players** to reveal the [whole scene](board.md).
+
 ## Change appearance or workspace
 
 Change your own layout, scale and appearance in **Settings** at the table. The GM can enforce a game theme in **Game settings → Appearance**, including colors and big avatars. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.

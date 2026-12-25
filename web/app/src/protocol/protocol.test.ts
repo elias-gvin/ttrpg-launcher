@@ -154,6 +154,13 @@ describe('messages', () => {
     expect(on.ok && (on.msg as RosterMsg).board).toBe(true);
     const both = parse(make<RosterMsg>('gm', { ...base, board: true, screen: true }));
     expect(both.ok && (both.msg as RosterMsg).board).toBeUndefined();
+    const boardId = crypto.randomUUID();
+    const live = parse(make<RosterMsg>('gm', { ...base, board: true, boardId }));
+    expect(live.ok && (live.msg as RosterMsg).boardId).toBe(boardId);
+    const hidden = parse(make<RosterMsg>('gm', { ...base, board: true, boardId, boardHidden:true }));
+    expect(hidden.ok && (hidden.msg as RosterMsg).boardHidden).toBe(true);
+    expect(hidden.ok && (hidden.msg as RosterMsg).board).toBeUndefined();
+    expect(hidden.ok && (hidden.msg as RosterMsg).boardId).toBeUndefined();
     const odd = parse({ ...make<RosterMsg>('gm', base), board: 'yes' });
     expect(odd.ok && (odd.msg as RosterMsg).board).toBeUndefined();
   });

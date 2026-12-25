@@ -18,6 +18,20 @@ describe('the remembered GM session', () => {
     expect(resumable(idle, now)).toBeNull();
     expect(resumable({ ...idle, aliveAt: now }, now)?.startedAt).toBeNull();
   });
+  it('forgets a public board if persisting the hidden state fails', () => {
+    const items = new Map<string, string>();
+    const storage = { getItem: items.get.bind(items), setItem: vi.fn(items.set.bind(items)), removeItem: items.delete.bind(items) };
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('sessionStorage', storage);
+    try {
+      const running = { gameId: 'g', startedAt: Date.now(), view: 'table' as const };
+      writeLive({ ...running, board: true });
+      expect(readLive()?.board).toBe(true);
+      storage.setItem.mockImplementationOnce(() => { throw new Error('quota'); });
+      writeLive({ ...running, board: 'hidden' });
+      expect(readLive()).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('rejoins idle on reload, but a fresh tab needs an explicit takeover until Start', () => {
     const storage = () => {
       const items = new Map<string, string>();

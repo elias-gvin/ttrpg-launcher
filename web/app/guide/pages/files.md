@@ -7,6 +7,10 @@
 3. Wait for the editor to finish saving. **Versions** restores earlier text and preserves the current version separately. Use **Download** or copy the text if a save fails.
 4. Close the file before choosing **Change storage…** in **Files** or **Files → File settings → Files & Storage**. **Copy existing files** copies the collection and versions into an unused destination. **Switch without copying** opens the destination as it stands. If permission was revoked, reconnect the original folder.
 
+## Open a GM map
+
+During play, choose an Excalidraw file and confirm **Open on the board**. This replaces the working scene and leaves the file intact. A closed board opens privately. If the board is already live, select **Board controls → Hide board from players** first to [prepare the map in private](board.md).
+
 ## Send a copy or import from the GM
 
 Save and close a file, choose **Send**, then choose the recipients. The copy contains the version you sent. A queued handout is kept on your sending device until both sides are reachable. Check **Outbox** for pending delivery or to cancel it. A recipient can edit the delivered copy independently.

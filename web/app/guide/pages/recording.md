@@ -11,6 +11,8 @@ A recording link is sensitive. Use **Reset recording links** if one leaks. The a
 
 ## Build a scene from separate feeds
 
+When the GM [hides the board](board.md), OBS browser sources that include the board and the built-in board recorder show a waiting message. Capturing the GM's window or desktop directly in OBS can still reveal private edits.
+
 Open **Separate streams** for **Board or shared screen**, **Faces**, **Sound only**, **Music only** and individual voices and cameras. The custom source builder controls tiles, names and audio. Individual links for a particular person are available for the GM and permanent seats.
 
 Select one **Sound only** for voices, music and shared audio, and keep the visual inputs silent. If you mix individual voices, use **Music only** for music and set shared audio deliberately. Keep duplicate sources out of your mix. **Music only** carries no voice. [Diagnose music without voices](troubleshooting.md#obs-has-music-but-no-voices).

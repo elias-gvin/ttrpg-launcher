@@ -34,7 +34,8 @@ export function validRecord(value: unknown): value is RecordLine {
     case 'speech': return typeof row.on === 'boolean' && row.actor === row.id;
     case 'music': return validMusic(row);
     case 'join': case 'leave': case 'remove': case 'rename': return typeof row.name === 'string' && typeof row.id === 'string';
-    case 'share': case 'board': return typeof row.on === 'boolean';
+    case 'share': return typeof row.on === 'boolean';
+    case 'board': return typeof row.on === 'boolean' && (row.hidden === undefined || typeof row.hidden === 'boolean');
     case 'start': case 'end': case 'resume': return typeof row.game === 'string';
     case 'reveal': return typeof row.id === 'string' && (!row.result || validItem(row.result));
     default: return false;

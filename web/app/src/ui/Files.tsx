@@ -408,7 +408,8 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         )}
         {!boardLocked && boarding === f.name && (
           <div className="files-confirm" data-files-confirm="board">
-            Open “{f.name}” on the board? It replaces what is on the board now; this file stays as it is.{' '}
+            Open “{f.name}” on the board? This replaces the working scene and keeps the original file.{' '}
+            {session.boardLive ? 'Everyone will see the new scene.' : 'It opens privately until you choose Show to players.'}{' '}
             <button className="quiet" data-act="file-board-ok" onClick={() => { setBoarding(null); void run(() => session.openOnBoard(f.name), f.name); }}>Open on the board</button>{' '}
             <button className="quiet" onClick={() => setBoarding(null)}>Cancel</button>
           </div>

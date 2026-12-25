@@ -14,7 +14,7 @@ The first index preserves all 78 numbers in Claude’s [question log](archive/or
 | [Q02](archive/original/OPEN-QUESTIONS.md#L8) | Open | Logging is configurable. Exact defaults by category still need a decision because full archives can contain DMs. |
 | [Q03](archive/original/OPEN-QUESTIONS.md#L9) | Out | Simultaneous board and screen would compete for space. Choose one central visual. |
 | [Q04](archive/original/OPEN-QUESTIONS.md#L10) | Replaced | Per-session playlists and an internal player → external playback, Q75. Preserve existing music habits. |
-| [Q05](archive/original/OPEN-QUESTIONS.md#L11) | Open | Private preparation while showing another scene. Protect surprises, leave the preview UI undecided. |
+| [Q05](archive/original/OPEN-QUESTIONS.md#L11) | Keep | Open or switch the board to private preparation. Players and OBS see a waiting message until the GM reveals the scene. |
 | [Q06](archive/original/OPEN-QUESTIONS.md#L12) | Replaced | Cockpit variants 3b/3d/3e explored control placement. Use the existing table and the later settings review. |
 | [Q07](archive/original/OPEN-QUESTIONS.md#L13) | Later | Split panels and pop-out windows could use multiple monitors. Defer window coordination. |
 | [Q08](archive/original/OPEN-QUESTIONS.md#L14) | Replaced | Special note types → ordinary owner-managed documents. A handout can be an independent copy. |

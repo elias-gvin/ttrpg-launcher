@@ -17,7 +17,7 @@ export interface LiveRecord {
   saveLog?: boolean;
   /** Older running sessions keep their original second-resolution log name. */
   preciseLog?: boolean;
-  board?: boolean;
+  board?: boolean | 'hidden';
   /** When the holding tab last wrote this; absent in records from before 2026-12-19. */
   aliveAt?: number;
   /** Music was playing: from an input (started again by itself, the input is in prefs.musicId) or from a tab. */
@@ -53,12 +53,15 @@ export function writeLive(r: LiveRecord): void {
     if (r.startedAt === null) sessionStorage.setItem(IDLE_TAB, r.gameId);
     else sessionStorage.removeItem(IDLE_TAB);
     localStorage.setItem(LIVE_KEY, JSON.stringify({ ...r, aliveAt: Date.now() }));
-  } catch { /* the next opening then simply starts fresh */ }
+  } catch {
+    // A previous record may still say to publish a now-private board on reload.
+    forgetLive();
+  }
 }
 
 export function forgetLive(): void {
+  try { localStorage.removeItem(LIVE_KEY); } catch { /* inaccessible */ }
   try {
-    localStorage.removeItem(LIVE_KEY);
     sessionStorage.removeItem(LIVE_KEY);
     sessionStorage.removeItem(IDLE_TAB);
   } catch { /* nothing to forget */ }

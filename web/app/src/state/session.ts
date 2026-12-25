@@ -109,8 +109,8 @@ export interface SessionOptions {
    * absent: the game's setting now.
    */
   saveLog?: boolean;
-  /** GM only: the board was shown before this page was reloaded (N10); it is shown again. */
-  board?: boolean;
+  /** GM only. Restore the editor without publishing a private draft. */
+  board?: boolean | 'hidden';
   /** Tests: share a drawn picture instead of asking the browser for a screen. */
   fake?: boolean;
   /** What to fetch from the room (recording pages); absent: everything. */
@@ -209,7 +209,7 @@ export class Session {
       this.gmName = opts.name;
       if (this.startedAt !== null) this.chat = opts.history ?? [];
       this.applySettings(rosterSettings(opts.gm.game(), this.saveLog));
-      this.boardOn = this.startedAt !== null && !!opts.board;
+      this.boardState = this.startedAt !== null && (opts.board ?? false);
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
       else this.log({ type: 'start', game: opts.gm.game().name });
@@ -625,19 +625,27 @@ export class Session {
 
   // --- the board (N10) ---
 
-  /** True while the GM shows the board (on a player's page: as the GM's roster says). */
-  boardOn = false;
+  /** Keep the existing live record booleans for closed and published boards. */
+  private boardState: boolean | 'hidden' = false;
+  private boardId?: string;
+  private openingBoard = 0;
+  get boardOn() { return this.boardState !== false; }
+  get boardHidden() { return this.boardState === 'hidden'; }
+  get boardLive() { return this.boardState === true; }
   layer = emptyLayer();
   private ink = '';
   private inkHistory = new InkHistory();
   private inkReceiver = new InkReceiver();
   get author() { return this.opts.id; }
   get canAnnotate() {
-    return features.boardAnnotations && this.boardOn && this.startedAt !== null && this.phase === 'in'
+    return features.boardAnnotations && this.boardLive && this.startedAt !== null && this.phase === 'in'
       && (this.isGm || (this.isPermanentPlayer && this.gmPresent && !!this.layer.scene));
   }
   allowMarks(on: boolean) {
     if (!this.isGm || !this.canAnnotate) return;
+    this.resetMarks(on);
+  }
+  private resetMarks(on: boolean) {
     this.layer = emptyLayer(on ? crypto.randomUUID() : '');
     this.inkHistory = new InkHistory();
     this.publishMarks();
@@ -680,14 +688,32 @@ export class Session {
   /** The GM connection the scene was last asked from, and when. */
   private boardAsked: { uuid: string; at: number } | null = null;
 
-  /** GM: show the board in the middle instead of anything else. */
-  async openBoard(): Promise<void> {
-    if (!this.opts.gm || this.startedAt === null || this.boardOn) return;
+  /** Opening a file on an already hidden board must never publish it. */
+  async openBoard(mode: 'live' | 'hidden' = 'live'): Promise<void> {
+    if (!this.opts.gm || this.startedAt === null) return;
+    if (this.boardOn) {
+      if (mode === 'hidden') this.setBoardHidden(true);
+      return;
+    }
+    if (mode === 'live' && this.loadingBoard) return;
     const period = this.startedAt;
+    const request = ++this.openingBoard;
     if (this.screenOn) await this.stopShare();
-    if (period !== this.startedAt) return;
-    this.boardOn = true;
-    this.log({ type: 'board', on: true });
+    if (period !== this.startedAt || request !== this.openingBoard || this.boardOn || this.screenOn) return;
+    if (mode === 'live' && this.loadingBoard) return;
+    this.presentBoard(mode === 'hidden');
+  }
+
+  setBoardHidden(hidden: boolean): void {
+    if (!this.isGm || !this.boardOn || this.boardHidden === hidden || (!hidden && this.loadingBoard)) return;
+    this.presentBoard(hidden);
+  }
+
+  private presentBoard(hidden: boolean) {
+    this.boardState = hidden ? 'hidden' : true;
+    this.boardId = hidden ? undefined : crypto.randomUUID();
+    if (hidden) this.boardHost.disconnectViewers();
+    this.log({ type: 'board', on: !hidden, hidden });
     this.sendRoster();
     this.emit();
   }
@@ -701,8 +727,12 @@ export class Session {
 
   /** GM: take the board away; `tell` sends the roster now (else the caller does). */
   private closeBoard(tell: boolean): void {
-    if (!this.opts.gm || !this.boardOn) return;
-    this.boardOn = false;
+    if (!this.opts.gm) return;
+    this.openingBoard++;
+    this.readingBoard = undefined;
+    this.boardLoad = null;
+    if (!this.boardOn) return;
+    this.boardState = false;
     this.layer = emptyLayer();
     this.inkHistory = new InkHistory();
     this.boardHost.reset();
@@ -740,7 +770,7 @@ export class Session {
 
   private askBoard(): void {
     if (this.opts.gm || !this.opts.gmId) return;
-    if (!this.boardOn || this.phase !== 'in') {
+    if (!this.boardLive || this.phase !== 'in') {
       this.boardAsked = null;
       return;
     }
@@ -931,13 +961,17 @@ export class Session {
   /** GM: a board file from the GM's own files, waiting to be put on the board. `seq` goes up with each. */
   boardLoad: { name: string; text: string; seq: number } | null = null;
   private boardLoads = 0;
+  private readingBoard?: number;
+  get loadingBoard() { return this.readingBoard !== undefined || !!this.boardLoad; }
 
   /** Only the current request can be completed. A remount must never replay it. */
   finishBoardLoad(seq: number, success = true): boolean {
     if (this.boardLoad?.seq !== seq) return false;
-    if (success && this.layer.scene) this.allowMarks(false);
-    if (success) this.log({ type: 'scene', name: this.boardLoad.name });
+    // Scene names are part of the shared log, including its replay on reconnect.
+    if (success && !this.boardHidden) this.log({ type: 'scene', name: this.boardLoad.name });
     this.boardLoad = null;
+    if (success && this.layer.scene) this.resetMarks(false);
+    else this.emit();
     return true;
   }
 
@@ -946,12 +980,23 @@ export class Session {
     if (!this.opts.gm || kindOf(name) !== 'board') return;
     if (this.startedAt === null) throw new Error('Start a session before showing the board.');
     const period = this.startedAt;
-    const blob = imported ?? (await this.fileRead(name)).blob;
-    const text = await blob.text();
-    if (period !== this.startedAt) return;
-    this.boardLoad = { name, text, seq: ++this.boardLoads };
-    if (!this.boardOn) await this.openBoard();
+    const seq = ++this.boardLoads;
+    this.readingBoard = seq;
+    this.boardLoad = null;
     this.emit();
+    try {
+      const blob = imported ?? (await this.fileRead(name)).blob;
+      const text = await blob.text();
+      if (period !== this.startedAt || this.readingBoard !== seq) return;
+      this.boardLoad = { name, text, seq };
+      // Mounting the editor first restores the last working scene, which may be private.
+      if (!this.boardOn) await this.openBoard('hidden');
+    } finally {
+      if (this.readingBoard === seq) {
+        this.readingBoard = undefined;
+        this.emit();
+      }
+    }
   }
 
   // --- chat ---
@@ -1571,7 +1616,7 @@ export class Session {
     this.saveLog = this.opts.saveLog ?? savesLog(gm.game());
     if (witness && Date.now() - lastSeen < GM_AWAY_MS) {
       this.chat = this.opts.history ?? [];
-      this.boardOn = !!this.opts.board;
+      this.boardState = this.opts.board ?? false;
       this.log({ type: 'resume', game: gm.game().name, lastSeen });
     } else {
       this.log({ type: 'end', game: gm.game().name });
@@ -1590,7 +1635,8 @@ export class Session {
     if (this.screenOn) this.log({ type: 'share', on: false });
     if (this.musicOn) this.log({ type: 'music', version: 2, action: 'end' });
     if (this.boardOn) this.log({ type: 'board', on: false });
-    this.screenOn = this.boardOn = this.gmWarning = false;
+    this.screenOn = this.boardState = this.gmWarning = false;
+    this.readingBoard = undefined;
     this.boardLoad = null;
     this.clearMusic();
     this.layer = emptyLayer();
@@ -1741,7 +1787,8 @@ export class Session {
     const roster = make<RosterMsg>(this.opts.id, {
       t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn ? { screen: true } : {}),
-      ...(this.boardOn && !this.screenOn ? { board: true as const, ink:this.layer.scene ? this.ink : '' } : {}),
+      ...(this.boardHidden ? { boardHidden: true as const } : {}),
+      ...(this.boardLive ? { board: true as const, boardId: this.boardId, ink:this.layer.scene ? this.ink : '' } : {}),
       ...(this.musicOn ? { music: true as const, ...this.tracks?.announcement } : {}),
       ...settings,
     });
@@ -1945,7 +1992,7 @@ export class Session {
       return;
     }
     if (msg.t === 'mget') {
-      if (features.boardAnnotations && this.boardOn && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
+      if (features.boardAnnotations && this.boardLive && this.boardHost.viewers().includes(uuid)) this.sendMarks(uuid);
       return;
     }
     if (msg.t === 'boardAck') {
@@ -1954,7 +2001,7 @@ export class Session {
     }
     if (msg.t === 'bget') {
       // Anyone let in may watch the board (spectators and recording pages too), on the connection they were let in on.
-      if (this.boardOn) {
+      if (this.boardLive) {
         this.boardHost.subscribe(msg.from, uuid);
         if (features.boardAnnotations && this.layer.scene)
           this.sendMarks(uuid);
@@ -2007,12 +2054,15 @@ export class Session {
     this.screenOn = !!msg.screen;
     this.musicOn = !!msg.music;
     const board = !!msg.board;
-    if (this.boardOn && !board) this.boardClient.reset();
-    if (!board || !this.boardOn) {
+    if (this.boardLive && (!board || this.boardId !== msg.boardId)) {
+      this.boardClient.reset();
+      this.boardAsked = null;
+      this.inkReceiver = new InkReceiver();
       this.layer = emptyLayer();
       this.ink = '';
     }
-    this.boardOn = board;
+    this.boardId = msg.boardId;
+    this.boardState = msg.boardHidden ? 'hidden' : board;
     this.applySettings(msg);
     this.archivePeriod = !msg.noLog && msg.startedAt !== null ? msg.startedAt : undefined;
     this.roster.clear();
@@ -2064,7 +2114,7 @@ export class Session {
     } else if (msg.t === 'fres' || msg.t === 'fpart') {
       this.legacy.receive(msg, uuid);
     } else if (msg.t === 'marks') {
-      if (!features.boardAnnotations || !this.boardOn) return;
+      if (!features.boardAnnotations || !this.boardLive) return;
       const layer = this.inkReceiver.take(msg);
       if (!layer) return;
       this.ink = msg.ink;
@@ -2072,7 +2122,7 @@ export class Session {
       this.emit();
     } else if (msg.t === 'board' || msg.t === 'bview') {
       // Only from the GM page that let this page in, and only while it shows the board.
-      if (!this.boardOn) return;
+      if (!this.boardLive) return;
       if (msg.t === 'board') {
         if (this.boardClient.take(msg)) this.room.send(make<BoardAckMsg>(this.opts.id, { t: 'boardAck', id: msg.id }), uuid);
       } else this.boardClient.takeView({ x: msg.x, y: msg.y, w: msg.w, h: msg.h });

@@ -1,6 +1,6 @@
 // The GM's side: choose the storage folder, manage games, open the table.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { chatFromLog, logName, type ChatItem } from '../state/chat';
 import { gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import type { GmSide, Session } from '../state/session';
@@ -19,7 +19,7 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; archive?: RecordLine[]; saveLog?: boolean; board?: boolean; music?: 'device' | 'tab'; sharing?: boolean };
+type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; archive?: RecordLine[]; saveLog?: boolean; board?: boolean | 'hidden'; music?: 'device' | 'tab'; sharing?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17), and since 2026-12-19
 // neither does closing it: the running session is remembered in the browser (gmLive.ts),
@@ -87,7 +87,7 @@ export function GmApp() {
     // Music from an input starts again by itself; a share and music from a tab cannot, the GM is told (2026-12-19).
     setLive(was.startedAt === null ? { gameId: was.gameId, joined: null } : {
       gameId: was.gameId, joined: null, startedAt: was.startedAt, lastSeen: was.aliveAt ?? was.startedAt,
-      history, archive: readArchive(text), saveLog, legacyLog: !was.preciseLog, board: was.board === true, music: was.music, sharing: was.sharing === true,
+      history, archive: readArchive(text), saveLog, legacyLog: !was.preciseLog, board: was.board === 'hidden' ? 'hidden' : was.board === true, music: was.music, sharing: was.sharing === true,
     });
     setCurrentId(was.gameId);
     setView(view);
@@ -202,18 +202,25 @@ export function GmApp() {
   // What is shown and played, so opening this page again can bring it back or say it stopped (N10, 2026-12-19).
   const showing = useShowing(session);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!live || !session || session.checking || session.phase !== 'in' || !hold.current) return;
     const record: LiveRecord = {
       preciseLog: !live.legacyLog || session.startedAt !== live.startedAt,
-      gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog, board: session.boardOn,
+      gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog,
       ...(session.musicOn && session.musicSource ? { music: session.musicSource } : {}),
       ...(session.screenOn ? { sharing: true } : {}),
     };
-    writeLive(record);
+    // After a reveal the file on disk may still contain the previous private scene.
+    let active = true;
+    const remember = () => {
+      if (active && hold.current) writeLive({ ...record, board: session.boardHidden ||
+        (session.boardLive && session.boardSaves.dirty) ? 'hidden' : session.boardOn });
+    };
+    remember();
+    if (session.boardLive && session.boardSaves.dirty) void session.boardSaves.flush().then(remember);
     // A sign of life now and then, so a session left long ago is not picked up again (gmLive.STALE_MS).
-    const t = setInterval(() => { if (hold.current) writeLive(record); }, ALIVE_EVERY_MS);
-    return () => clearInterval(t);
+    const t = setInterval(remember, ALIVE_EVERY_MS);
+    return () => { active = false; clearInterval(t); };
   }, [live, session, view, showing]);
 
   // Game settings changed while the table is open: let the session re-check everyone.
@@ -467,5 +474,5 @@ function Gate(p: {
 /** Track the lifecycle and media needed for restoring this tab. */
 function useShowing(session: Session | null): string {
   const subscribe = useCallback((fn: () => void) => session?.subscribe(fn) ?? (() => undefined), [session]);
-  return useSyncExternalStore(subscribe, () => (session ? `${session.phase}:${session.checking}:${session.startedAt}:${session.boardOn ? 'b' : ''}${session.screenOn ? 's' : ''}${session.musicOn ? session.musicSource ?? '' : ''}` : ''));
+  return useSyncExternalStore(subscribe, () => (session ? `${session.phase}:${session.checking}:${session.startedAt}:${session.boardHidden ? 'h' : session.boardOn ? 'b' : ''}${session.screenOn ? 's' : ''}${session.musicOn ? session.musicSource ?? '' : ''}` : ''));
 }

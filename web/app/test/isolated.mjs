@@ -147,6 +147,13 @@ try {
     checkMap(frame, theme);
     assert.ok(frame.ink > 100, `Recording preserves the brush color in ${theme} theme`);
   }
+  await page.evaluate(() => window.setBoardHidden(true));
+  await page.waitForFunction(() => {
+    const frame = window.boardColors(window.boardVideo);
+    return frame.light > 100 && !frame.warm && !frame.green && !frame.ink;
+  }, { timeout: 5000 });
+  await page.evaluate(() => window.setBoardHidden(false));
+  await page.waitForFunction(() => window.boardColors(window.boardVideo).ink > 100);
   console.log('The local board recording retains map contrast and brush color through a theme change.');
 
   for (const role of ['player', 'guest', 'spectator', 'rec']) {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PART_CHARS } from './chat';
 import {
-  BoardClient, BoardHost, cut, diff, differs, fileIdsOf, MAX_BOARD_PARTS, merge, parsePayload, Pieces, scrollFor,
+  BoardClient, BoardHost, cut, diff, differs, fileIdsOf, importedScene, MAX_BOARD_PARTS, merge, parsePayload, Pieces, scrollFor,
   SEND_MS, validBg, validBoardFile, validEl, ASK_MS, HIGH_WATER, viewChanged, viewOf, VIEW_MS, type BoardEl, type BoardFile, type BoardPiece, type BoardView,
 } from './board';
 
@@ -9,6 +9,19 @@ const el = (id: string, version = 1, more: Partial<BoardEl> = {}): BoardEl => ({
 const png = (id: string, chars = 8): BoardFile => ({ id, mimeType: 'image/png', dataURL: 'data:image/png;base64,' + 'A'.repeat(chars), created: 1 });
 
 describe('board payloads', () => {
+  it('isolates imported images from private pictures kept for undo', () => {
+    const image = el('i', 1, { type: 'image', fileId: 'pic' });
+    const old = { pic: png('pic') };
+    const next = { pic: png('pic', 12) };
+    const scene = importedScene([image, image], next, old);
+    expect(scene.files).toHaveLength(1);
+    expect(scene.files[0].dataURL).toBe(next.pic.dataURL);
+    expect(scene.files[0].id).not.toBe('pic');
+    expect(scene.elements.map(e => e.fileId)).toEqual([scene.files[0].id, scene.files[0].id]);
+    expect(importedScene([image], {}, old).elements[0].fileId).toBeNull();
+    expect(importedScene([image], old, old).files).toEqual([]);
+  });
+
   it('cut and put back together, in any order', () => {
     const big = el('big', 3, { points: Array.from({ length: 4000 }, (_, i) => [i, i * 2]) });
     const pieces = cut({ k: 'els', els: [big, el('b')], full: true }, 'p1')!;

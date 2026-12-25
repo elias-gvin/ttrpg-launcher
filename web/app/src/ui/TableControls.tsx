@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '../state/session';
 import { MusicMenu, type useGmMusic } from './Music';
 import type { CallMedia } from './useCallMedia';
-import { AwayIcon, BellIcon, BoardIcon, PhotoIcon, SettingsIcon, CameraIcon, CameraOffIcon, ChevronIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, ShareIcon, StopShareIcon } from './icons';
+import { AwayIcon, BellIcon, BoardIcon, HiddenBoardIcon, PhotoIcon, SettingsIcon, CameraIcon, CameraOffIcon, ChevronIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, ShareIcon, StopShareIcon } from './icons';
 
 export type TableMenu = 'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null;
 interface Props {
@@ -26,6 +26,7 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
     setOfferCallBack, away, goAway, switchingData, enableCamera } = media;
   const showName = session.screenOn
     ? 'Your screen is shared with the players. Click to change what they see'
+    : session.boardHidden ? 'Board hidden. Only you can see your changes.'
     : session.boardOn
       ? 'The players see the board. Click to change what they see'
       : 'Show the players the board or a screen';
@@ -95,18 +96,22 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
           <button
             className={'share-btn ico menu' + (session.screenOn || session.boardOn ? ' on' : '')}
             data-act="show-menu"
-            data-showing={session.screenOn ? 'screen' : session.boardOn ? 'board' : 'nothing'}
+            data-showing={session.screenOn ? 'screen' : session.boardHidden ? 'hidden' : session.boardOn ? 'board' : 'nothing'}
             aria-haspopup="menu"
             aria-expanded={open === 'show'}
             title={showName}
             aria-label={showName}
             onClick={() => setOpen(open === 'show' ? null : 'show')}
           >
-            {session.boardOn && !session.screenOn ? <BoardIcon /> : <ShareIcon />}<span className="caret"><ChevronIcon size={12} /></span>
+            {session.boardHidden ? <HiddenBoardIcon /> : session.boardOn ? <BoardIcon /> : <ShareIcon />}<span className="caret"><ChevronIcon size={12} /></span>
           </button>
           {open === 'show' && (
             <div className="popover up show-menu" data-menu="show" role="menu">
-              <button className={'item' + (session.boardOn ? ' current' : '')} data-act="board-open" role="menuitemradio" aria-checked={session.boardOn} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>
+              {!session.boardHidden && <button className={'item' + (session.boardLive ? ' current' : '')} data-act="board-open" disabled={session.loadingBoard} role="menuitemradio" aria-checked={session.boardLive} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>}
+              <button className={'item' + (session.boardHidden ? ' current' : '')} data-act="board-private" role="menuitemradio"
+                aria-checked={session.boardHidden} onClick={() => { setOpen(null); void session.openBoard('hidden'); }}>
+                <HiddenBoardIcon size={18} />{session.boardHidden ? 'Board hidden' : 'Prepare board privately'}
+              </button>
               <button
                 className={'item' + (session.screenOn ? ' current' : '')}
                 data-act="share"
@@ -117,7 +122,7 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
                 onClick={() => { setOpen(null); void (session.screenOn ? session.stopShare() : session.startShare()); }}
               >{session.screenOn ? <><StopShareIcon size={18} />Stop sharing the screen</> : <><ShareIcon size={18} />Share screen</>}</button>
               <button className={'item' + (!session.screenOn && !session.boardOn ? ' current' : '')} data-act="show-nothing" role="menuitemradio" aria-checked={!session.screenOn && !session.boardOn} onClick={() => { setOpen(null); void session.showNothing(); }}><NothingIcon size={18} />Nothing</button>
-              {session.layer.scene && <span className="small dim">Player annotations on</span>}
+              {session.boardLive && session.layer.scene && <span className="small dim">Players can draw</span>}
             </div>
           )}
         </div>

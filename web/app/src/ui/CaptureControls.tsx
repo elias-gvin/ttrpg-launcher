@@ -58,7 +58,7 @@ function Library({ c }: { c: Capture }) {
 }
 
 /** Sample only the drawing surface, never the surrounding GM controls or desktop. */
-function useBoardCapture(c: Capture, enabled: boolean) {
+function useBoardCapture(c: Capture, session: Session, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let stream: MediaStream | undefined;
@@ -66,13 +66,26 @@ function useBoardCapture(c: Capture, enabled: boolean) {
     output.width = 1280;
     output.height = 720;
     const ctx = output.getContext('2d');
+    if (!ctx) return;
     const draw = () => {
+      if (!session.boardOn) return;
+      ctx.fillStyle = '#15161a';
+      ctx.fillRect(0, 0, output.width, output.height);
+      if (!stream && output.captureStream) {
+        stream = output.captureStream(5);
+        c.setBoard(stream);
+      }
+      if (session.boardHidden) {
+        ctx.fillStyle = '#e8e6e3';
+        ctx.font = '26px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('The GM is preparing the next scene…', 640, 360);
+        return;
+      }
       const surface = document.querySelector<HTMLCanvasElement>('[data-board="gm"] canvas.excalidraw__canvas:not(.interactive)');
-      if (!ctx || !surface?.width || !surface.height) return;
+      if (!surface?.width || !surface.height) return;
       const scale = Math.min(1280 / surface.width, 720 / surface.height);
       const w = surface.width * scale, h = surface.height * scale;
-      ctx.fillStyle = '#15161a';
-      ctx.fillRect(0, 0, 1280, 720);
       // Excalidraw pre-filters images in dark mode to compensate for the canvas's CSS filter.
       // drawImage only sees the raw pixels, so apply that CSS filter to the captured board.
       ctx.save();
@@ -81,10 +94,6 @@ function useBoardCapture(c: Capture, enabled: boolean) {
       ctx.restore();
       const ink = document.querySelector<HTMLCanvasElement>('[data-board="gm"] .marks-layer:not([hidden])');
       if (ink?.width && ink.height) ctx.drawImage(ink, (1280-w)/2, (720-h)/2, w, h);
-      if (!stream && output.captureStream) {
-        stream = output.captureStream(5);
-        c.setBoard(stream);
-      }
     };
     const timer = setInterval(draw, 200);
     return () => {
@@ -92,7 +101,7 @@ function useBoardCapture(c: Capture, enabled: boolean) {
       c.setBoard(undefined);
       stream?.getTracks().forEach(t => t.stop());
     };
-  }, [c, enabled]);
+  }, [c, session, enabled]);
 }
 
 export function CaptureControls({ capture: c, session, active }: { capture: Capture; session: Session; active: boolean }) {
@@ -101,7 +110,7 @@ export function CaptureControls({ capture: c, session, active }: { capture: Capt
   const [open, setOpen] = useState(false);
   const [, update] = useState(0);
   useEffect(() => { void c.load(); }, [c]);
-  useBoardCapture(c, c.includeShared && session.boardOn);
+  useBoardCapture(c, session, c.includeShared && session.boardOn);
   useEffect(() => {
     if (!c.recording) return;
     const timer = setInterval(() => update(n => n + 1), 1000);

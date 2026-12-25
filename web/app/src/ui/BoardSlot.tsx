@@ -1,7 +1,8 @@
 // Where the board goes in the middle of the table (N10). Excalidraw is large, so it is
 // loaded the first time a board is shown, not with the table.
 
-import { Component, lazy, memo, Suspense, type ReactNode } from 'react';
+import { Component, lazy, memo, Suspense, useSyncExternalStore, type ReactNode } from 'react';
+import { BoardIcon } from './icons';
 import type { Session } from '../state/session';
 
 const Board = lazy(() => import('./Board'));
@@ -11,6 +12,13 @@ const Board = lazy(() => import('./Board'));
  * nothing to take from that; it hears from the session itself.
  */
 export const BoardSlot = memo(function BoardSlot({ session, follow }: { session: Session; follow?: 'always' }) {
+  const hidden = useSyncExternalStore(fn => session.subscribe(fn), () => !session.isGm && session.boardHidden);
+  if (hidden) return (
+    <div className="board-wait board-private" data-board="hidden" role="status">
+      <BoardIcon size={36} />
+      The GM is preparing the next scene…
+    </div>
+  );
   return (
     <Failed>
       <Suspense fallback={<div className="board-wait" data-board-loading>Loading the board…</div>}>

@@ -93,7 +93,7 @@ const board = {
   log() {},
   boardHost: { setScene() { window.sceneReports++; }, setView() {} },
   subscribe: () => () => {},
-  finishBoardLoad: Session.prototype.finishBoardLoad,
+  finishBoardLoad() { this.boardLoad = null; },
   boardLoad: {
     seq: 1, name: 'map.excalidraw',
     text: JSON.stringify({ type: 'excalidraw', version: 2, elements: [
@@ -109,6 +109,7 @@ const board = {
   },
 };
 // Observe the browser recording source before encoding it into clips.
+window.setBoardHidden = hidden => { board.boardHidden = hidden; };
 window.boardVideo = document.createElement('video');
 window.boardVideo.muted = true;
 const boardCapture = {

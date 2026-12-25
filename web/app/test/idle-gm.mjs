@@ -540,7 +540,14 @@ try {
   await act('music-stop-bar');
   await page.setViewport({ width: 800, height: 600 });
   await act('show-menu');
-  await act('board-open');
+  await act('board-private');
+  await wait('[data-act=board-reveal]:enabled');
+  assert.equal((await record()).board, 'hidden');
+  await page.reload();
+  await wait('[data-act=board-reveal]:enabled');
+  assert.ok(await page.$('[data-act=show-menu][data-showing=hidden]'));
+  await act('board-reveal');
+  await wait('[data-act=show-menu][data-showing=board]');
   await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
   await page.waitForSelector('[data-board=gm][data-grid=false]');
   await page.click('[data-board=gm] canvas.interactive');
@@ -552,8 +559,15 @@ try {
   await (await wait('[data-allow-marks]')).click();
   await wait('.marks-tools button:disabled');
   assert.equal(await page.$('[data-brush]'), null);
+  await page.click('[data-hide-board]');
+  await wait('[data-allow-marks]:disabled');
+  await page.click('.marks-tools summary');
+  await act('board-reveal');
+  await page.click('.marks-tools summary');
+  await wait('[data-allow-marks]:enabled:checked');
   await page.click('[data-allow-marks]');
   await page.click('.marks-tools summary');
+  console.log('Private board survives a GM reload and pauses drawing until explicit reveal.');
   const shortcut = async key => {
     await page.click('[data-board=gm] canvas.interactive');
     await page.keyboard.down('Control');

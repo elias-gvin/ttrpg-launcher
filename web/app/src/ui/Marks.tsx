@@ -119,12 +119,7 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
         }
         paint();
       }} />
-    {session.canAnnotate && (session.isGm ?
-      <details className="marks-tools">
-        <summary>Annotations{scene && ' on'}</summary>
-        <label className="inline"><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>
-        {scene && <button disabled={!marks.length} onClick={() => session.allowMarks(true)}>Clear all annotations</button>}
-      </details> :
+    {!session.isGm && session.canAnnotate && (
       <div className="marks-tools ink-tools" role="group" aria-label="Annotations" onKeyDown={e => {
         if (e.key === 'Escape' && active) {
           setActive(false);

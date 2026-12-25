@@ -67,6 +67,29 @@ export interface BoardEl {
 /** A picture on the board, as Excalidraw keeps it (BinaryFileData). */
 export interface BoardFile { id: string; mimeType: string; dataURL: string; created: number }
 
+/** Excalidraw keeps old pictures for undo. A replacement must never inherit one
+ * by accident, even if its file reuses an ID or omits the corresponding bytes. */
+export function importedScene<E extends { type: string; fileId?: string | null }, F extends BoardFile>(
+  elements: readonly E[], incoming: Record<string, F>, existing: Record<string, F>,
+) {
+  const ids = new Map<string, string>();
+  const files: F[] = [];
+  const scene = elements.map(el => {
+    if (el.type !== 'image' || !el.fileId) return el;
+    const id = el.fileId;
+    const file = incoming[id];
+    if (!file || file.id !== id) return { ...el, fileId: null };
+    if (!ids.has(id)) {
+      const collision = existing[id] && existing[id].dataURL !== file.dataURL;
+      const next = collision ? crypto.randomUUID() : id;
+      ids.set(id, next);
+      if (!existing[next]) files.push({ ...file, id: next });
+    }
+    return { ...el, fileId: ids.get(id)! };
+  });
+  return { elements: scene, files };
+}
+
 /** The part of the board the GM's page shows: its centre and size, in board units. */
 export interface BoardView { x: number; y: number; w: number; h: number }
 
@@ -340,7 +363,7 @@ export class BoardHost {
   setScene(els: readonly BoardEl[], files: Record<string, BoardFile>, bg?: string, grid?: BoardGrid): void {
     this.grid = boardGrid(grid);
     this.els = els.filter(validEl);
-    for (const f of Object.values(files)) if (!this.files.has(f.id)) this.files.set(f.id, f);
+    for (const f of Object.values(files)) this.files.set(f.id, f);
     if (bg === undefined || validBg(bg)) this.bg = bg;
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = setTimeout(() => this.flush(), SEND_MS);
@@ -368,11 +391,16 @@ export class BoardHost {
     if (sub?.uuid === uuid && sub.ack?.packet === packet) sub.ack.finish(true);
   }
 
-  reset(): void {
+  /** Stop pending deliveries without throwing away the GM's working scene. */
+  disconnectViewers(): void {
     clearTimeout(this.sendTimer);
     clearTimeout(this.viewTimer);
     for (const sub of this.subs.values()) sub.ack?.finish(false);
     this.subs.clear();
+  }
+
+  reset(): void {
+    this.disconnectViewers();
     this.els = [];
     this.files.clear();
     this.bg = this.grid = undefined;

@@ -65,7 +65,7 @@ export function BoardFiles({ session, mode, snapshot, close }: {
         <button type="button" disabled={busy} onClick={() => void submit(true)}>Download a copy</button>
       </> : <>
         <label>Or import from this device <input type="file" accept=".excalidraw" onChange={e => { select(e.target.files?.[0]); e.target.value = ''; }} /></label>
-        <small>{source && <b>{typeof source === 'string' ? source : source.name} · </b>}Opening replaces the board for everyone. Save a copy first to keep the current scene.</small>
+        <small>{source && <b>{typeof source === 'string' ? source : source.name} · </b>}{session.boardHidden ? 'The new scene stays hidden.' : 'Opening replaces the board for everyone.'} Save a copy first to keep the current scene.</small>
       </>}
       {error && <span role="alert">{error}</span>}
       <div className="row end">
