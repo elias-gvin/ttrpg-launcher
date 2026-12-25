@@ -201,6 +201,7 @@ export interface DeviceProps {
   /** The microphone as it comes from the device, for the level bar. */
   micTrack?: MediaStreamTrack;
   camTrack?: MediaStreamTrack;
+  callCameraOn?: boolean;
   cameraBackground?: CameraBackground;
   onCameraBackground?: (setting: CameraBackground) => Promise<boolean>;
   micOn: boolean;
@@ -334,11 +335,11 @@ export function DeviceSettings(p: DeviceProps) {
             {p.devices.cameras.length === 0 && <option value="">{p.hasCam ? 'Default camera' : 'No camera'}</option>}
             {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
           </select>
-          <button type="button" className="set-step" data-act="preview-camera" aria-label="Preview camera" aria-haspopup="dialog"
-            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>{p.onCameraBackground ? 'Preview & background' : 'Preview'}</button>
+          <button type="button" className="set-step" data-act="preview-camera" aria-haspopup="dialog"
+            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>{p.onCameraBackground ? 'Preview & background' : 'Preview camera'}</button>
         </div>
         {p.cameraBackground && <div className="faint small">Background · {BACKGROUND_LABELS[p.cameraBackground.mode]}</div>}
-        {preview && <CameraPreview {...preview} background={p.cameraBackground} onApply={p.onCameraBackground}
+        {preview && <CameraPreview {...preview} callCameraOn={p.callCameraOn} background={p.cameraBackground} onApply={p.onCameraBackground}
           onClose={() => setPreview(undefined)} />}
         <CameraResolution />
       </section>

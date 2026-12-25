@@ -156,6 +156,7 @@ export async function processCamera(
           // A low-resolution copy softly blurs the full scene behind the foreground.
           blur.canvas.width = 16;
           blur.canvas.height = Math.max(1, Math.round(16 * h / w));
+          blur.imageSmoothingQuality = 'high';
           blur.drawImage(foreground.canvas, 0, 0, blur.canvas.width, blur.canvas.height);
         }
         foreground.globalCompositeOperation = 'destination-in';

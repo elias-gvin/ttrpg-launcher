@@ -18,13 +18,16 @@ export function setup() {
   const room = new Room({room: 'test', id: 'camera', name: 'Camera'});
   room.join = async local => {
     room.local = local;
-    room.sdk = { replaceTrack: async () => {}, addTrack: async () => {} };
+    room.sdk = { replaceTrack: async () => {}, addTrack: async () => {}, removeTrack: async () => {} };
   };
   room.setMedia = state => { window.sentState = state; };
   room.leave = async () => {};
   const session = {
     room, author: 'camera', visible: () => [], speech: () => {}, dispose: () => {},
-    dataMode: async next => { session.saveData = next; },
+    dataMode: async next => {
+      session.saveData = next;
+      await room.setSaveData(next);
+    },
   };
   const joined = { stream, camOn: true, micOn: true };
   const root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -35,12 +38,18 @@ export function setup() {
       window.finishOpen = () => resolve(new MediaStream([candidate]));
     });
   };
-  window.fixture = { stream, room, session, video, mic, holdDevice, unmount: () => root.unmount() };
+  const holdPublication = () => {
+    room.sdk.replaceTrack = (_previous, candidate) => new Promise(resolve => {
+      window.publishingCandidate = candidate;
+      window.finishPublish = resolve;
+    });
+  };
+  window.fixture = { stream, room, session, video, mic, holdDevice, holdPublication, unmount: () => root.unmount() };
   function App() {
     const current = useCallMedia({ session, joined, watch: false, phone: true, closeMenu: () => {} });
     window.call = current;
     return element(CameraPreview, {
-      track: video, background: current.cameraBackground,
+      track: video, background: current.cameraBackground, callCameraOn: current.camOn && current.hasCam,
       onApply: current.changeCameraBackground, onClose: () => root.unmount(),
     });
   }
