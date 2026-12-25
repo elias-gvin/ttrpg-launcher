@@ -36,7 +36,21 @@ try {
   assert.equal(await page.$eval('.manual-copy input', el => el.value), await page.$eval(copy, el => el.dataset.link));
   console.log('Clipboard denial offers the correct recording URL.');
 
-  await page.evaluate(() => import('/test/isolated.jsx').then(() => window.mountBoard(true)));
+  await page.evaluate(() => import('/test/isolated.jsx').then(() => window.compactTile()));
+  await page.locator('.tile-menu').click();
+  const reachable = selector => page.$eval(selector, el => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+      el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  assert.ok(await reachable('.tile input[type=range]'));
+  assert.ok(await reachable('.tile .danger'), 'The bottom action must be clickable outside a compact tile');
+  await page.click('.tile .danger');
+  await page.waitForSelector('.tile [data-act=remove]');
+  assert.ok(await reachable('.tile [data-act=remove]'));
+  console.log('Compact participant tiles keep the volume and disconnect controls in reach.');
+
+  await page.evaluate(() => window.mountBoard(true));
   await page.waitForFunction(() => window.saved && JSON.parse(window.saved).elements.length === 1);
   await page.evaluate(() => { window.diskFull = true; });
   await page.click('[data-testid=toolbar-rectangle]');

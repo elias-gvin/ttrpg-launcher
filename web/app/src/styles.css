@@ -145,7 +145,7 @@ input, select {
 .tile.recovering video { filter: grayscale(1) brightness(.5); }
 .veil { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(21, 22, 26, .55); color: #d0d3da; }
 .tile-menu { position: absolute; right: 6px; top: 4px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; color: #fff; background: rgba(0, 0, 0, .45); font-weight: 700; opacity: 0; }
-.tile:hover .tile-menu, .tile-menu:focus-visible { opacity: 1; }
+.tile:hover .tile-menu, .tile-menu:focus-visible, .tile-menu[aria-expanded=true] { opacity: 1; }
 .popover { position: absolute; right: 6px; top: 34px; z-index: 5; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px; box-shadow: 0 8px 20px var(--shadow); min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
 .popover.up { top: auto; bottom: 48px; right: auto; left: 0; padding: 6px; }
 .popover label { display: flex; flex-direction: column; gap: 6px; color: var(--dim); }
@@ -153,6 +153,27 @@ input, select {
 .popover .item { text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 4px; white-space: nowrap; }
 .popover .item:hover { background: var(--hover); }
 .popover .item.current { font-weight: 600; }
+/* Compact tiles clip the video and avatar. Float participant controls over the stage. */
+.tile[data-peer] { anchor-scope: --participant; }
+.tile[data-peer] .tile-menu { anchor-name: --participant; }
+.tile-menu + .popover {
+  --menu-width: min(260px, 100% - 16px);
+  position: fixed; inset: 0; margin: auto;
+  min-width: 0; width: var(--menu-width); height: fit-content; max-height: calc(100% - 16px);
+  overflow: auto; overflow-wrap: anywhere;
+}
+.tile-menu + .popover .item { white-space: normal; }
+.tile-menu + .popover .row { flex-wrap: wrap; }
+/* Keep the centered fallback on browsers without anchor positioning. */
+@supports (position-try-fallbacks: flip-block) and (top: anchor(bottom)) {
+  .tile-menu + .popover {
+    position-anchor: --participant;
+    inset: anchor(bottom) clamp(8px, anchor(right), 100% - var(--menu-width) - 8px) auto auto;
+    margin: 4px 0;
+    position-try-fallbacks: flip-block, --participant-middle;
+  }
+  @position-try --participant-middle { inset-block: 0; margin-block: auto; }
+}
 
 .bottombar { height: 64px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
 .split { position: relative; display: flex; }

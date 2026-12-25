@@ -7,6 +7,7 @@ import { Files } from '../src/ui/Files';
 import { parse } from '../src/protocol/messages';
 import { Chat } from '../src/ui/Chat';
 import { Recorder } from '../src/ui/Recorder';
+import { Tile } from '../src/ui/Tile';
 import { parseLink } from '../src/protocol/link';
 import { newGame, newPlayer, playerLink } from '../src/state/game';
 import { Store } from '../src/state/store';
@@ -20,6 +21,13 @@ const holder = document.createElement('div');
 holder.style = 'position:fixed;inset:0;z-index:50000;background:black';
 document.body.appendChild(holder);
 const root = createRoot(holder);
+
+window.compactTile = () => root.render(
+  <div className="slot" style={{ position: 'absolute', width: 160, height: 90, left: 10, bottom: 10 }}>
+    <Tile id="guest" name="Guest" stream={null} mic={false} cam={false} away
+      onVolume={() => {}} onMute={() => {}} onStopCamera={() => {}} onRemove={() => {}} />
+  </div>
+);
 
 import { emptyLayer, InkHistory } from '../src/state/marks';
 import { BoardClient } from '../src/state/board';

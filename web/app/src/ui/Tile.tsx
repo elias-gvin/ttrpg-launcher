@@ -202,7 +202,8 @@ export function Tile(p: TileProps) {
       </span>
       {!p.me && p.onVolume && (
         <>
-          <button className="tile-menu" aria-label={`Options for ${p.name}`} onClick={(e) => { e.stopPropagation(); setMenu(!menu); }}>⋮</button>
+          <button className="tile-menu" aria-label={`Options for ${p.name}`} aria-expanded={menu}
+            onClick={(e) => { e.stopPropagation(); setConfirming(false); setMenu(!menu); }}>⋮</button>
           {menu && (
             <div className="popover" onClick={(e) => e.stopPropagation()}>
               <label className="small">Volume, just for you
