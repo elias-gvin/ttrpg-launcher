@@ -11,13 +11,14 @@
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
     "test": "vitest run",
     "verify": "npm test -- --no-file-parallelism --testTimeout=20000 && npm run build",
-    "test:browser": "node test/idle-gm.mjs && node test/isolated.mjs && node test/media-profiles.mjs",
+    "test:browser": "node test/idle-gm.mjs && node test/isolated.mjs && node test/media-profiles.mjs && node test/camera-background.mjs",
     "test:extension": "node test/music-extension.mjs",
     "test:live": "node test/seat-switch.mjs"
   },
   "dependencies": {
     "@dice-roller/rpg-dice-roller": "^5.5.4",
     "@excalidraw/excalidraw": "^0.18.1",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@vdoninja/sdk": "1.6.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

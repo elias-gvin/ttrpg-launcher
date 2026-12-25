@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playBell } from '../rtc/bell';
-import { listDevices, openTrack, type Devices } from '../rtc/media';
+import type { CameraBackground } from '../rtc/cameraBackground';
+import { listDevices, type Devices } from '../rtc/media';
 import { Voices } from '../rtc/voices';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import type { Session } from '../state/session';
 import type { JoinResult } from './JoinScreen';
+import { useCallCamera } from './useCallCamera';
 import { useMicrophone } from './useMicrophone';
 
 interface Call {
@@ -47,12 +49,22 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
    */
   const [bellBanner, setBellBanner] = useState<'all' | 'you' | null>(null);
 
+  // Opening the device and preparing an effect can outlive a mute or a break.
+  const mediaNow = useRef({ away, mic: micOn });
+  mediaNow.current = { away, mic: micOn };
+
   const mic = useMicrophone(room, joined, () => bump(n => n + 1));
+  const camera = useCallCamera(room, stream, joined.camOn, message => {
+    beforeAway.current.cam = false;
+    applyMedia({ mic: mediaNow.current.mic, cam: false }, mediaNow.current.away, false);
+    setError(message);
+  });
   const closed = useRef(false);
   const release = () => {
     if (closed.current) return;
     closed.current = true;
     mic.close();
+    camera.close();
     stream.getTracks().forEach(track => track.stop());
     session.dispose();
   };
@@ -60,7 +72,8 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   useEffect(() => {
     let alive = true;
     onSession?.(session);
-    room.join(stream, { mic: joined.micOn, cam: joined.camOn }).then(() => {
+    camera.joined.current = room.join(stream, { mic: joined.micOn, cam: joined.camOn });
+    camera.joined.current.then(() => {
       if (alive && !closed.current && gate !== undefined) void mic.applyGate(gate).catch(() => undefined);
     }).catch((err: unknown) => {
       if (alive) setError((err as Error)?.message || 'Could not connect to the room.');
@@ -92,7 +105,8 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
   const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean, save: boolean) => {
     stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
-    stream.getVideoTracks().forEach((t) => (t.enabled = next.cam));
+    camera.setEnabled(next.cam);
+    mediaNow.current = { away: isAway, mic: next.mic };
     mic.setEnabled(next.mic);
     setMicOn(next.mic);
     setCamOn(next.cam);
@@ -120,48 +134,55 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     closeMenu();
     if (next) {
       beforeAway.current.cam = false;
+      camera.cancelPending();
       applyMedia({ mic: micOn, cam: false }, away, false);
     }
     savePrefs({ saveData: next, camOn: false });
     void switchBandwidth(next);
   };
 
-  // Opening the permission prompt can outlive a mute, a break or the whole call.
-  const camera = useRef({ enabled: camOn, away, mic: micOn });
-  camera.current = { enabled: camOn, away, mic: micOn };
-  const replaceCamera = async (deviceId: string | undefined, start: boolean) => {
+  const replaceCamera = (deviceId: string | undefined, start: boolean) => {
     const stopped = session.cameraStoppedByGm;
-    const track = await openTrack('video', deviceId);
-    const cancelled = () => closed.current || session.saveData || camera.current.away || session.cameraStoppedByGm !== stopped;
-    if (cancelled()) { track.stop(); return false; }
-    track.enabled = start || camera.current.enabled;
-    try { await room.replaceTrack(stream.getVideoTracks()[0], track); }
-    catch (error) { track.stop(); throw error; }
-    if (cancelled()) { track.enabled = false; if (closed.current) track.stop(); return false; }
-    if (!start) track.enabled = camera.current.enabled;
-    return true;
+    return camera.replace({
+      device: { id: deviceId, start },
+      blocked: () => session.saveData || mediaNow.current.away || session.cameraStoppedByGm !== stopped,
+    });
   };
 
   const enableCamera = async () => {
     if (session.saveData || away || switchingData) return;
     try {
       if (!await replaceCamera(loadPrefs().camId, true)) return;
+      camera.setEnabled(true);
       setCamOn(true);
-      room.setMedia({ mic: camera.current.mic && hasMic, cam: true });
-    } catch { setError('Could not start the camera. Check camera access.'); }
+      room.setMedia({ mic: mediaNow.current.mic && hasMic, cam: true });
+    } catch (error) { setError((error as Error).message || 'Could not start the camera. Check camera access.'); }
   };
+
+  const changeCameraBackground = (background: CameraBackground) => camera.replace({
+    background, blocked: () => session.saveData,
+  });
 
   const toggle = (kind: 'mic' | 'cam') => {
     const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
     if (next.mic) setGmMuted(false);
     if (next.cam) setGmStoppedCamera(false);
+    if (kind === 'cam') {
+      if (!next.cam) camera.cancelStart();
+      else if (stream.getVideoTracks()[0]?.readyState !== 'live') {
+        void enableCamera();
+        return;
+      }
+    }
     applyMedia(next, false, true);
   };
 
   const goAway = (on: boolean) => {
     closeMenu();
     if (on === away) return;
+    mediaNow.current.away = on;
     if (on) {
+      camera.cancelPending();
       beforeAway.current = { mic: micOn, cam: camOn };
       applyMedia({ mic: false, cam: false }, true, false);
       setOfferCallBack(false);
@@ -197,7 +218,10 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     mutes.current = session.mutedByGm;
     cameraStops.current = session.cameraStoppedByGm;
     if (mute) setGmMuted(true);
-    if (stop) setGmStoppedCamera(true);
+    if (stop) {
+      camera.cancelPending();
+      setGmStoppedCamera(true);
+    }
     if (away) {
       if (mute) beforeAway.current.mic = false;
       if (stop) beforeAway.current.cam = false;
@@ -259,13 +283,14 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     session.speech(voices.speaking);
   });
   const currentMic = mic.raw?.getSettings().deviceId;
-  const camTrack = stream.getVideoTracks()[0];
+  const camTrack = camera.raw;
   const currentCam = camTrack?.getSettings().deviceId;
 
   return {
     release, error, setError, stream, volumes, setVolume, devices, speakerId, setSpeakerId,
     hasMic, hasCam, micOn, camOn, currentMic, currentCam, camTrack, micTrack: mic.raw,
     cleanup, changeCleanup, gate, changeGate, changeData, switchingData, switchDevice,
+    cameraBackground: camera.background, changeCameraBackground,
     toggle, enableCamera, goAway, away, peers, voices, gmMuted, setGmMuted,
     gmStoppedCamera, setGmStoppedCamera, bellBanner, setBellBanner, offerCallBack, setOfferCallBack,
   };
