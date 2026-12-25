@@ -4,3 +4,9 @@
 /extensions/updates.xml
   Content-Type: application/xml
   Cache-Control: no-cache
+/linux/music-helper.py
+  Content-Type: text/plain; charset=utf-8
+  Content-Disposition: attachment; filename="music-helper.py"
+  Cache-Control: no-cache
+/linux/release.json
+  Cache-Control: no-cache

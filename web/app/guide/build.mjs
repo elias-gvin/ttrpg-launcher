@@ -37,6 +37,7 @@ const sections = [
 ];
 
 const publicLinks = new Set([
+  'https://develop.ttrpg-ninja.pages.dev/linux/music-helper.py',
   'https://develop.ttrpg-ninja.pages.dev/extensions/music.crx',
   'https://github.com/elias-gvin/ttrpg-ninja/tree/develop',
   'https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/chromium-music',

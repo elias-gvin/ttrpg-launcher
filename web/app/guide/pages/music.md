@@ -15,9 +15,20 @@ With ordinary tab or device capture, local monitoring starts muted. If you alrea
 
 1. Stop sharing and disable any unpacked TTRPG.Ninja Music copy. [Download the signed Linux preview](https://develop.ttrpg-ninja.pages.dev/extensions/music.crx) from the test site. This channel receives test releases.
 2. In desktop Chromium on Linux, open `chrome://extensions`, enable **Developer mode** if needed, drag the downloaded `music.crx` onto the page and confirm. Check the ID `pdjbdkcgcbjmekapkbncnladpdjlaajb`. Chromium periodically checks for updates. Use **Update** to check manually.
-3. Reload the GM and music tabs. Start a session and use **Share audio** on the playing tab. For VLC details run `python3 web/linux-music/register.py --preview` from the repository root. This replaces the old ID for the same helper. The Linux helper itself updates separately.
+3. Reload the GM and music tabs. Start a session and use **Share audio** on the playing tab. For VLC, also [install the Linux helper](#automatic-vlc-helper-updates).
 
 If your browser blocks external extensions, use the unpacked option below. Players need no extension.
+
+### Automatic VLC helper updates
+
+Skip this step for tab audio. For the signed Chromium preview and the default Chromium profile, install the helper once as your desktop user. It needs a systemd user session, OpenSSL, PipeWire with PulseAudio compatibility, `pw-loopback`, `pw-dump`, `pw-link` and system Python 3.9+ with dbus-python and PyGObject. FFmpeg enables local covers.
+
+1. [Download the Linux installer](https://develop.ttrpg-ninja.pages.dev/linux/music-helper.py) and review it. Open a terminal in the download folder.
+2. Run `/usr/bin/python3 -I music-helper.py install`. If it reports an existing registration, inspect the path it prints. To move from the old helper, stop sharing details and run `/usr/bin/python3 -I music-helper.py install --replace-registration`. This backs up the old registration and authorizes only the signed preview.
+3. Check `systemctl --user status ttrpg-music-update.timer`. It checks daily for signed test releases. The next helper launch uses the update. Current audio keeps running.
+4. Follow [VLC on Linux](#vlc-on-linux). Skip manual registration.
+
+To check now, run `systemctl --user start ttrpg-music-update.service`. To restore the previous release, run `/usr/bin/python3 -I ~/.local/share/ttrpg-ninja/linux-music/updater.py rollback`. This skips the rejected version until a newer release arrives. Restart the music route and reconnect details when convenient.
 
 ## Get the optional helpers
 
@@ -43,10 +54,10 @@ The [Chromium extension README](https://github.com/elias-gvin/ttrpg-ninja/tree/d
 
 ## VLC on Linux
 
-This optional setup needs PipeWire with PulseAudio compatibility and its session manager. [Get the optional helpers](#get-the-optional-helpers), then run the music route from the repository root and leave that terminal open.
+This optional setup needs PipeWire with PulseAudio compatibility and its session manager. After [automatic setup](#automatic-vlc-helper-updates), run the music route and leave that terminal open. For a manual checkout, run `web/linux-music/music-input` from the repository root instead.
 
 ```sh
-web/linux-music/music-input
+~/.local/share/ttrpg-ninja/linux-music/current/music-input
 ```
 
 1. In VLC, select **TTRPG Music Output**. Route only VLC there and keep your system output, browser and call on headphones.
@@ -59,11 +70,13 @@ flatpak run --env=PULSE_SINK=ttrpg.music.sink org.videolan.VLC --no-one-instance
 
 ### Add VLC track details
 
+With automatic setup, go straight to step 3. Steps 1 and 2 are for manual installations.
+
 1. Load the Chromium extension and copy its 32-letter ID from `chrome://extensions`. The reader needs Python 3.9+, dbus-python, PyGObject, `pw-dump` and `pw-link`. FFmpeg is optional for local covers. Desktop Chromium with VLC Flatpak is the tested combination.
 2. As the same user, run `python3 web/linux-music/register.py EXTENSION_ID` in the checkout. For a custom Chromium user-data directory, pass `--profile /path/to/user-data` and use the parent of `Default` or `Profile 1`. Keep the checkout in place.
 3. While sharing **TTRPG Music**, open the extension **on the GM tab**, select the fields and choose **Share details**. **Stop sharing details** clears the text and cover while audio continues.
 
-The [Linux helper README](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music) lists the dependencies and supported player configurations. Registration prints the Native Messaging manifest path and allows only the selected extension ID. To uninstall, stop sharing details and remove only that printed manifest. Native VLC is recognized only when the process playing on the dedicated route matches its media controls.
+The [Linux helper README](https://github.com/elias-gvin/ttrpg-ninja/tree/develop/web/linux-music) lists the dependencies and supported player configurations. Registration prints the Native Messaging manifest path and allows only the selected extension ID. For automatic setup, disable checks with `systemctl --user disable --now ttrpg-music-update.timer` before uninstalling. Follow the README to restore a previous registration. For manual setup, stop sharing details and remove only the printed manifest. Native VLC is recognized only when the process playing on the dedicated route matches its media controls.
 
 ## Check audio, title and cover
 

@@ -34,6 +34,8 @@ jobs:
           ci/commit-msg --range "$BASE" "$TIP"
       - name: Check signed music package against sources
         run: python3 web/package-music.py --check
+      - name: Verify Linux preview signature and sources
+        run: python3 web/linux-music/release.py
       - name: Check commit and release rules
         run: ci/test
 

@@ -51,3 +51,15 @@ python3 web/app/test/linux-music/run.py --desktop
 ```
 
 The [isolated tests](../app/test/linux-music/README.md) create their own audio graph and temporary Chromium profile. Only the explicit registration command above writes to your normal profile.
+
+## Automatic preview updates
+
+Follow the [music guide](https://develop.ttrpg-ninja.pages.dev/guide/music/#automatic-vlc-helper-updates) for the signed Chromium preview and the default Chromium user data directory. No root access is needed. The installed route is `~/.local/share/ttrpg-ninja/linux-music/current/music-input`. The timer checks daily for the host and route only. Install a reviewed new bootstrap manually if the updater itself needs a change.
+
+For diagnostics run `journalctl --user -u ttrpg-music-update.service`. A failed signature, host import or shell syntax check leaves the active version in place. The update switches a symlink after staging both files. Existing processes keep running. Rollback selects the previous directory and skips that newer build until a higher release arrives.
+
+To uninstall, stop sharing details and the route. Run `systemctl --user disable --now ttrpg-music-update.timer` and stop any running update with `systemctl --user stop ttrpg-music-update.service`. Remove the two ttrpg-music-update unit files from the user systemd configuration and run `systemctl --user daemon-reload`. Inspect the Chromium NativeMessagingHosts registration for ninja.ttrpg.music. If it still points into this installation, restore the saved original-registration.json from the installation directory under the original name ninja.ttrpg.music.json, or remove that registration if there was no previous one. Remove only the linux-music installation directory. Keep the parent directory and any signing keys.
+
+### Publishing
+
+On the signing machine run `python3 web/linux-music/release.py --sign N` with an increasing integer. Keep a private backup of `~/.local/share/ttrpg-ninja/linux-helper-preview.pem` outside Git. Run `python3 web/linux-music/release.py` to verify the signature and source match. Commit the public release.json with its sources. CI repeats verification. Test locally with `/usr/bin/python3 -B web/linux-music/test_updates.py`.
