@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 import dbus
 from dbus.mainloop.glib import DBusGMainLoop
@@ -95,7 +96,7 @@ def thumbnail(url, cache):
 def read_track(bus, owner, player, options):
     props = dbus.Interface(bus.get_object(owner, PATH), PROPS)
     if props.Get(PLAYER, "PlaybackStatus", timeout=1) != "Playing":
-        return {}
+        return {}, None
     meta = props.Get(PLAYER, "Metadata", timeout=1)
     track = {}
     if options.get("details") is True:
@@ -111,7 +112,23 @@ def read_track(bus, owner, player, options):
         image = thumbnail(str(meta.get("mpris:artUrl", "")), root / "vlc/art")
         if image:
             track["artwork"] = image
-    return track
+    return track, meta.get("mpris:trackid")
+
+
+class TrackObservation:
+    def __init__(self):
+        self.last = self.track_id = None
+        self.playback = uuid4().hex
+
+    def update(self, track, track_id, restarted=False):
+        if any(field in track for field in ("title", "artist", "album")):
+            if restarted or (track_id and self.track_id and track_id != self.track_id):
+                self.playback = uuid4().hex
+            track = {**track, "playback": self.playback}
+        self.track_id = track_id
+        if track != self.last:
+            self.last = track
+            return track
 
 
 def send(track):
@@ -126,33 +143,38 @@ def observe(options):
     bus = dbus.SessionBus(private=True)
     bus.set_exit_on_disconnect(False)
     bus.call_on_disconnection(lambda _: loop.quit())
-    pinned = owner = last = pending = None
+    pinned = owner = pending = None
+    restarted = False
+    observation = TrackObservation()
 
     def snapshot():
         nonlocal pinned, owner
         graph = json.loads(sp.check_output(["pw-dump"], timeout=2))
         player = routed_player(graph)
         if not player or (pinned and pinned != player):
-            return {}
+            owner = None
+            return {}, None
         pinned = player
         names = {bus.get_name_owner(name) for name in bus.list_names()
                  if name == SERVICE or name.startswith(SERVICE + ".")}
         matches = [name for name in names if identity(bus, name) == player]
         if len(matches) != 1:
-            return {}
+            owner = None
+            return {}, None
         owner = matches[0]
         return read_track(bus, owner, player, options)
 
     def refresh():
-        nonlocal last, pending
+        nonlocal pending, restarted
         pending = None
         try:
-            track = snapshot()
+            track, track_id = snapshot()
         except (OSError, ValueError, KeyError, configparser.Error, dbus.DBusException, sp.SubprocessError):
-            track = {}
-        if last != track:
-            send(track)
-            last = track
+            track, track_id = {}, None
+        payload = observation.update(track, track_id, restarted)
+        restarted = False
+        if payload is not None:
+            send(payload)
         return False
 
     def schedule():
@@ -165,11 +187,18 @@ def observe(options):
                 {"Metadata", "PlaybackStatus"} & (set(updates) | set(invalidated))):
             schedule()
 
+    def seeked(position, sender=None):
+        nonlocal restarted
+        if sender == owner and 0 <= position <= 500_000:
+            restarted = True
+            schedule()
+
     def renamed(name, _previous, _next):
         if name == SERVICE or name.startswith(SERVICE + "."):
             schedule()
 
     bus.add_signal_receiver(changed, "PropertiesChanged", PROPS, path=PATH, sender_keyword="sender")
+    bus.add_signal_receiver(seeked, "Seeked", PLAYER, path=PATH, sender_keyword="sender")
     bus.add_signal_receiver(renamed, "NameOwnerChanged", "org.freedesktop.DBus",
                             bus_name="org.freedesktop.DBus")
 

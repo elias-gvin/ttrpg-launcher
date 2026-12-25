@@ -3,7 +3,7 @@
 // the session sends it. Players only choose what they hear: their own volume and "Mute
 // for me" (V1-SCOPE v1.2: they cannot stop the music).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, listDevices } from '../rtc/media';
 import { captureMusic, clampLevel, isMusicDevice, isOutputMonitor, MusicMix, pickMusicDevice, type MusicSource } from '../rtc/music';
 import { useMusicExtension } from './musicExtension';
@@ -134,11 +134,32 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
   const list = fresh ?? p.inputs;
   const on = session.musicOn;
   const suggested = pickMusicDevice(list, loadPrefs().musicId);
-  // The music device first, then the rest as the browser lists them.
-  const inputs = [...list].sort((a, b) => Number(isMusicDevice(b.label)) - Number(isMusicDevice(a.label)));
+  const inputs = list.map((device, index) => ({ device, index }));
+  const preferred = inputs.filter(({ device }) => isMusicDevice(device.label));
+  const other = inputs.filter(({ device }) => !isMusicDevice(device.label));
+  const current = (device: MediaDeviceInfo) => on && session.musicSource === 'device' && music.deviceId === device.deviceId;
   const pick = (source: MusicSource) => {
     p.onClose();
     void music.start(source);
+  };
+  const inputItem = ({ device, index }: typeof inputs[number]) => {
+    const active = current(device);
+    const warning = isOutputMonitor(device.label);
+    return (
+      <button
+        key={device.deviceId || index}
+        className={'item' + (active ? ' current' : '') + (!on && device.deviceId === suggested ? ' accent' : '')}
+        data-act="music-device"
+        data-device-id={device.deviceId}
+        data-suggested={device.deviceId === suggested ? '1' : undefined}
+        role="menuitemradio"
+        aria-checked={active}
+        disabled={music.busy}
+        title={warning ? MONITOR_WARNING : undefined}
+        data-music-monitor={warning ? '1' : undefined}
+        onClick={() => pick({ kind: 'device', deviceId: device.deviceId })}
+      >{device.label || `Input ${index + 1}`}{warning ? ' ⚠' : ''}{active ? ' ✓' : ''}</button>
+    );
   };
   const name = on
     ? `Music is playing for everyone, from ${session.musicSource === 'tab' ? 'a browser tab' : 'a sound device'}. Click for the music menu`
@@ -166,24 +187,14 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
             disabled={music.busy}
             onClick={() => pick({ kind: 'tab' })}
           >{on && session.musicSource === 'tab' ? 'Another browser tab…' : 'Browser tab…'}</button>
-          {inputs.map((d, i) => {
-            const current = on && session.musicSource === 'device' && music.deviceId === d.deviceId;
-            return (
-              <button
-                key={d.deviceId || i}
-                className={'item' + (current ? ' current' : '') + (!on && d.deviceId === suggested ? ' accent' : '')}
-                data-act="music-device"
-                data-device-id={d.deviceId}
-                data-suggested={d.deviceId === suggested ? '1' : undefined}
-                role="menuitemradio"
-                aria-checked={current}
-                disabled={music.busy}
-                title={isOutputMonitor(d.label) ? MONITOR_WARNING : undefined}
-                data-music-monitor={isOutputMonitor(d.label) ? '1' : undefined}
-                onClick={() => pick({ kind: 'device', deviceId: d.deviceId })}
-              >{d.label || `Input ${i + 1}`}{isOutputMonitor(d.label) ? ' ⚠' : ''}{current ? ' ✓' : ''}</button>
-            );
-          })}
+          {preferred.map(inputItem)}
+          {!!other.length && <details className="music-other" data-music-other>
+            <summary className={'item' + (other.some(({ device }) => current(device)) ? ' current' : '')} role="menuitem">
+              Other audio inputs{other.some(({ device }) => current(device)) ? ' ✓' : ''}
+            </summary>
+            {other.map(inputItem)}
+          </details>}
+          <a className="item music-help" href="/guide/music/" role="menuitem" target="_blank" rel="noopener" onClick={p.onClose}>How do I share music?</a>
           {on && (
             <>
               <hr />
@@ -206,6 +217,30 @@ function LevelSlider({ music }: { music: GmMusic }) {
   );
 }
 
+function TrackTitle({ title }: { title: string }) {
+  const viewport = useRef<HTMLSpanElement>(null);
+  const text = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(0);
+  useEffect(() => {
+    const frame = viewport.current;
+    const line = text.current;
+    if (!frame || !line) return;
+    const measure = () => setOverflow(Math.max(0, line.offsetWidth - frame.clientWidth));
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    observer.observe(line);
+    measure();
+    return () => observer.disconnect();
+  }, [title]);
+  const style = overflow ? {
+    '--music-title-distance': `-${overflow}px`,
+    '--music-title-duration': `${Math.max(4, overflow / 24 + 2)}s`,
+  } as CSSProperties : undefined;
+  return <span ref={viewport} className="music-title" data-overflow={overflow > 0 || undefined} style={style}>
+    <span ref={text}>{title}</span>
+  </span>;
+}
+
 /** Keep personal listening separate from what the table receives. */
 export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; speakerId?: string }) {
   const { session } = p;
@@ -224,7 +259,7 @@ export function MusicBar(p: { session: Session; music?: GmMusic; away: boolean; 
       <span className="music-name" data-music-from-tab={fromTab || undefined} title={caption || undefined}>
         {track?.artwork ? <img className="music-art" src={track.artwork} alt="" /> : <MusicIcon size={16} />}
         {caption ? <span className="music-caption" aria-live="polite">
-          <span>{track?.title || details}</span>
+          {track?.title ? <TrackTitle key={track.title} title={track.title} /> : <span>{details}</span>}
           {track?.title && details && <span className="dim small">{details}</span>}
         </span> : <span className="wide-only">{fromTab ? 'Tab music' : 'Music'}</span>}
       </span>

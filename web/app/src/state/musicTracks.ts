@@ -1,5 +1,6 @@
 import { make, type RosterMsg, type TrackMsg, type TrackRequest } from '../protocol/messages';
 import { nowPlaying, type NowPlaying } from '../protocol/nowPlaying';
+import type { LogEvent } from './chat';
 import type { Membership } from './membership';
 
 /** Metadata only. Losing an observer or a packet has no authority over audio. */
@@ -8,12 +9,14 @@ export class MusicTracks {
   private revision = 0;
   private source?: string;
   private track?: NowPlaying;
+  private playback?: string;
 
   constructor(
     private readonly from: string,
     private readonly members: Membership,
     private readonly send: (msg: TrackMsg | TrackRequest, uuid: string) => void,
     private readonly changed: () => void,
+    private readonly observed?: (output: MediaStream, event: Extract<LogEvent, { type: 'music-track' }>) => void,
   ) {}
 
   get id() { return this.source; }
@@ -24,20 +27,36 @@ export class MusicTracks {
     this.output = output;
     this.source = output && crypto.randomUUID();
     this.track = undefined;
+    this.playback = undefined;
     this.revision = 0;
   }
 
   update(output: MediaStream, input: unknown) {
     if (!this.source || this.output !== output) return;
     const next = nowPlaying(input);
-    if (JSON.stringify(this.track) === JSON.stringify(next)) return;
-    this.track = next;
-    this.revision++;
-    for (const id of this.members.roster.keys()) {
-      const uuid = this.members.connection(id);
-      if (uuid) this.sync(uuid);
+    const playback = (input as { playback?: unknown } | null)?.playback;
+    const observation = typeof playback === 'string' && playback.length <= 80 ? playback : undefined;
+    const { artwork: _artwork, ...details } = next ?? {};
+    const { title, artist, album } = details;
+    const known = !!(title || artist || album);
+    const previous = this.track;
+    const repeat = observation !== undefined && this.playback !== undefined && this.playback !== observation;
+    this.playback = observation;
+    const changed = JSON.stringify(previous) !== JSON.stringify(next);
+    if (changed) {
+      this.track = next;
+      this.revision++;
+      for (const id of this.members.roster.keys()) {
+        const uuid = this.members.connection(id);
+        if (uuid) this.sync(uuid);
+      }
     }
-    this.changed();
+    if (title !== previous?.title || artist !== previous?.artist || album !== previous?.album) {
+      this.observed?.(output, known ? { type: 'music-track', track: details } : { type: 'music-track', track: null });
+    } else if (repeat && known) {
+      this.observed?.(output, { type: 'music-track', track: details, repeat: true });
+    }
+    if (changed) this.changed();
   }
 
   sync(uuid: string) {

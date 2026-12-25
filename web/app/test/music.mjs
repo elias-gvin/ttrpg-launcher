@@ -133,6 +133,9 @@ const musicPick = async (sel) => {
   await until('the music menu', () => has(gm, '[data-menu=music]'), 3000);
   // The menu lists the inputs again when it opens.
   await sleep(500);
+  if (await gm.$eval(sel, el => el.closest('[data-music-other]')?.open === false)) {
+    await click(gm, '[data-music-other] summary');
+  }
   await click(gm, sel);
 };
 const musicState = () => attr(gm, '[data-act=music-menu]', 'data-music');
@@ -260,6 +263,10 @@ try {
     const names = await gm.evaluate(() => [...document.querySelectorAll('[data-act=music-device]')].map((b) => b.textContent));
     if (await has(gm, '[data-music-no-device]')) throw new Error('missing optional device shown as a problem');
     if (!await has(gm, '[data-menu=music] button:first-of-type[data-act=music-tab]')) throw new Error('browser tab should be first');
+    if (!await has(gm, '[data-menu=music] [data-music-other]:not([open])')) throw new Error('other inputs should start collapsed');
+    if (await attr(gm, '[data-menu=music] .music-help', 'href') !== '/guide/music/') throw new Error('music guide link missing');
+    await click(gm, '[data-music-other] summary');
+    if (!await has(gm, '[data-music-other][open] [data-act=music-device]')) throw new Error('other inputs should open');
     await click(gm, '[data-act=music-menu]');
     return names.join(', ');
   });

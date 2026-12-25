@@ -628,6 +628,9 @@ div.file-options { display: flex; flex-direction: column; gap: 8px; }
 .split.music.on .music-btn { color: var(--accent); border-color: var(--accent); }
 .music-menu { min-width: 280px; max-width: min(420px, calc(100vw - 24px)); }
 .music-menu .item { overflow: hidden; text-overflow: ellipsis; }
+.music-menu .music-other summary { cursor: pointer; }
+.music-menu .music-other button { display: block; width: 100%; padding-inline-start: 20px; }
+.music-menu .music-help { color: var(--accent); text-decoration: none; }
 .music-menu .menu-head { padding: 4px 8px 2px; text-transform: uppercase; letter-spacing: .04em; }
 .music-level { padding: 4px 8px; }
 .music-bar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -635,6 +638,17 @@ div.file-options { display: flex; flex-direction: column; gap: 8px; }
 .music-art { width: 34px; height: 34px; border-radius: 5px; object-fit: cover; }
 .music-caption { display: grid; min-width: 0; max-width: min(18vw, 220px); text-align: left; }
 .music-caption > span { overflow: hidden; text-overflow: ellipsis; }
+.music-title > span { display: inline-block; width: max-content; }
+.music-title[data-overflow] > span {
+  animation: music-title-scroll var(--music-title-duration) linear infinite alternate;
+}
+@keyframes music-title-scroll {
+  0%, 12% { transform: translateX(0); }
+  88%, 100% { transform: translateX(var(--music-title-distance)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-title[data-overflow] > span { display: inline; animation: none; }
+}
 .music-bar.gm { display: grid; grid-template-columns: max-content max-content minmax(0, 96px) max-content; gap: 0 8px; }
 .music-bar.gm .music-name { grid-row: span 2; }
 .music-bar.gm button { justify-self: start; }

@@ -83,6 +83,12 @@ try {
       await ctx.resume();
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 32;
+      const player = document.createElement('audio');
+      window.position = 12;
+      Object.defineProperties(player, {
+        paused: { value: false }, currentTime: { get: () => window.position },
+      });
+      document.body.append(player);
       navigator.mediaSession.metadata = new MediaMetadata({
         title: 'Moonrise', artist: 'Example', album: 'Test album',
         artwork: [{ src: canvas.toDataURL('image/jpeg'), sizes: '32x32' }],
@@ -115,6 +121,26 @@ try {
     console.log('Captured tab audio and read the first track and cover.');
     await popup.close();
     await gm.bringToFront();
+    await gm.evaluate(() => {
+      const api = window.ttrpgMusic;
+      const accept = api.track;
+      window.playbackUpdates = [];
+      api.track = (token, track) => {
+        if (track?.title === 'Moonrise') window.playbackUpdates.push(track.playback);
+        return accept(token, track);
+      };
+    });
+    await music.evaluate(() => { window.position = 0.1; });
+    await gm.waitForFunction(() => window.playbackUpdates.length === 1 && !!window.playbackUpdates[0]);
+    assert.equal(await gm.$('.music-title[data-overflow]'), null);
+    const longTitle = 'A title long enough to scroll across the music player while the table hears the same track';
+    await music.evaluate(title => { navigator.mediaSession.metadata = new MediaMetadata({ title }); }, longTitle);
+    await gm.waitForSelector('.music-title[data-overflow]');
+    assert.equal(await gm.$eval('.music-title', el => el.textContent), longTitle);
+    assert.equal(await gm.$eval('.music-title > span', el => getComputedStyle(el).animationName), 'music-title-scroll');
+    await gm.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    assert.equal(await gm.$eval('.music-title > span', el => getComputedStyle(el).animationName), 'none');
+    await gm.emulateMediaFeatures([]);
     // Fail the metadata reader while keeping the same document, capture and GM mix alive.
     await music.evaluate(() => {
       Object.defineProperty(navigator.mediaSession, 'metadata', {

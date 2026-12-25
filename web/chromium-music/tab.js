@@ -1,11 +1,31 @@
 // These functions run in the corresponding tab's main world. Media Session
 // belongs to the page. Only read standard fields, never scrape the tab title.
-export function readTrack() {
+export function readTrack(observer) {
+  let playback;
+  if (observer) {
+    // Media Session has labels but no playback-instance identifier. Observe a
+    // single audible media element and treat a return to the start as a replay.
+    const key = Symbol.for('ttrpg.ninja.musicPlayback');
+    const state = window[key]?.observer === observer ? window[key] : { observer, plays: 0 };
+    const playing = [...document.querySelectorAll('audio, video')]
+      .filter(el => !el.paused && !el.ended && !el.muted && el.volume > 0);
+    const [element] = playing.length === 1 ? playing : [];
+    if (element && !element.seeking) {
+      const position = element.currentTime;
+      if (state.element === element && position < 2.5 && state.position - position >= 2.5) state.plays++;
+      state.position = position;
+      state.element = element;
+    } else if (!element && playing.length > 1) {
+      state.element = undefined;
+    }
+    window[key] = state;
+    playback = observer + ':' + state.plays;
+  }
   const m = navigator.mediaSession?.metadata;
   if (!m) return {};
   const artwork = m.artwork?.find(a => a.sizes?.includes('128x128')) || m.artwork?.[0];
   return { title: m.title.slice(0, 160), artist: m.artist.slice(0, 160), album: m.album.slice(0, 160),
-    image: artwork?.src?.length <= 4096 ? artwork.src : '' };
+    image: artwork?.src?.length <= 4096 ? artwork.src : '', playback };
 }
 
 export async function thumbnail(url) {

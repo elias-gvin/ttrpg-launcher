@@ -1,3 +1,4 @@
+import type { TrackDetails } from '../protocol/nowPlaying';
 // The chat: messages and dice rolls, and who is shown what.
 //
 // When the GM is present the GM sequences traffic and writes the session log.
@@ -299,6 +300,9 @@ export type LogEvent =
   | { type: 'spectators'; item: ChatItem }
   | { type: 'speech'; id: string; on: boolean }
   | { type: 'music-source'; source: 'device' | 'tab' }
+  | { type: 'music-track'; track: TrackDetails; repeat?: true }
+  /** Metadata is unavailable while the music stream remains on. */
+  | { type: 'music-track'; track: null }
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
   | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
   | { type: 'chat'; item: ChatItem; recovered?: true }
