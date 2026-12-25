@@ -658,7 +658,7 @@ describe('music (N12)', () => {
     // Switching the source keeps the music on and is not a new start in the log.
     expect(await t.gm.startMusic(fakeStream, 'tab')).toBe(true);
     expect(t.gm.musicSource).toBe('tab');
-    expect(log).toContainEqual({ type: 'music-source', source: 'tab' });
+    expect(log).toContainEqual({ type: 'music', version: 2, action: 'switch', source: 'tab' });
     await t.gm.stopMusic();
     await settle();
     for (const s of [t.a, t.b, t.w]) {
@@ -666,7 +666,11 @@ describe('music (N12)', () => {
       expect(musicWatching(s)).toBeNull();
       expect(s.musicStream).toBeNull();
     }
-    expect(log.filter((e) => e.type === 'music')).toEqual([{ type: 'music', on: true, source: 'device' }, { type: 'music', on: false }]);
+    expect(log.filter((e) => e.type === 'music')).toEqual([
+      { type: 'music', version: 2, action: 'start', source: 'device' },
+      { type: 'music', version: 2, action: 'switch', source: 'tab' },
+      { type: 'music', version: 2, action: 'end' },
+    ]);
   });
 
   it('shares the current tab’s metadata once per connection and forgets it on source changes', async () => {
@@ -681,7 +685,7 @@ describe('music (N12)', () => {
     tick(gm); tick(gm);
     for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toEqual(track);
     expect(sent.mock.calls.filter(([msg]) => msg.t === 'track')).toHaveLength(3);
-    expect(log).toContainEqual({ type: 'music-track', track: { title: track.title, artist: track.artist, album: track.album } });
+    expect(log).toContainEqual({ type: 'music', version: 2, action: 'observe', state: 'unknown', track: { title: track.title, artist: track.artist, album: track.album } });
     const next = {} as MediaStream;
     await gm.startMusic(next, 'tab');
     gm.tracks!.update(fakeStream, track);
@@ -692,56 +696,62 @@ describe('music (N12)', () => {
     for (const listener of [gm, a, b, w]) expect(listener.tracks?.current).toBeUndefined();
   });
 
-  it('archives timed track changes, observed replays and metadata gaps from the active stream', async () => {
+  it('archives music observations without guessing repeats or logging progress and cover updates', async () => {
     const { gm, a } = await table();
     const save = vi.spyOn(a.archive!, 'save');
     const period = gm.startedAt!;
     await gm.startMusic(fakeStream, 'device');
-    const now = vi.spyOn(Date, 'now').mockReturnValue(period + 1000);
+    const now = vi.spyOn(Date, 'now');
+    const track = { title: 'Moonrise', artist: 'Example', album: 'Album' };
+    const playing = { ...track, state: 'playing' };
+    const sample = (ms: number, value: unknown) => {
+      now.mockReturnValue(period + ms);
+      gm.tracks!.update(fakeStream, value);
+    };
     try {
-      const track = { title: 'Moonrise', artist: 'Example', album: 'Album', playback: '1' };
-      gm.tracks!.update(fakeStream, { ...track, url: 'https://private.example' });
-      gm.tracks!.update(fakeStream, track);
-      gm.tracks!.update(fakeStream, { ...track, artwork: 'data:image/jpeg;base64,/9j/AAAA' });
-      now.mockReturnValue(period + 5000);
-      gm.tracks!.update(fakeStream, { ...track, playback: '2' });
-      gm.tracks!.update(fakeStream, { ...track, playback: '2' });
-      now.mockReturnValue(period + 5300);
-      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
-      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
-      now.mockReturnValue(period + 5500);
-      gm.tracks!.update(fakeStream, { ...track, playback: '3' });
-      now.mockReturnValue(period + 6000);
-      gm.tracks!.update(fakeStream, null);
-      gm.tracks!.update(fakeStream, {});
+      sample(1000, { ...playing, url: 'https://private.example', positionMs: 80200 });
+      sample(2000, { ...playing, positionMs: 81200, artwork: 'data:image/jpeg;base64,/9j/AAAA' });
+      const seek = { ...playing, movement: 'seek', signal: 'first', previousPositionMs: 81200, positionMs: 0 };
+      sample(3000, seek);
+      sample(3001, { ...seek, artwork: 'data:image/jpeg;base64,/9j/AAAA' });
+      sample(3100, { ...seek, signal: 'second' });
+      sample(4000, { ...track, state: 'paused', positionMs: 900 });
+      sample(5000, { ...playing, positionMs: 900 });
+      sample(5300, { state: 'stopped' });
+      sample(5400, { state: 'stopped' });
+      sample(5500, { ...playing, positionMs: 0 });
+      sample(6000, null);
+      sample(6100, {});
+      sample(6200, { ...playing, movement: 'jump', signal: 'third', positionMs: 50 });
+      sample(6300, { ...playing, movement: 'item', signal: 'fourth' });
       expect(gm.musicStream).toBe(fakeStream);
       const next = {} as MediaStream;
       await gm.startMusic(next, 'tab');
-      gm.tracks!.update(fakeStream, { title: 'Stale', playback: '3' });
+      sample(6500, { title: 'Stale' });
       now.mockReturnValue(period + 7200);
-      gm.tracks!.update(next, { title: 'x'.repeat(200) });
+      gm.tracks!.update(next, { title: 'x'.repeat(200), positionMs: -1 });
       await gm.stopMusic();
       gm.tracks!.update(next, track);
     } finally { now.mockRestore(); }
-    const rows = save.mock.calls.map(([row]) => row).filter(row => row.type === 'music-track');
-    expect(rows.map(({ track, offsetMs }) => [track, offsetMs])).toEqual([
-      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 1000],
-      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5000],
-      [null, 5300],
-      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5500],
-      [null, 6000],
-      [{ title: 'x'.repeat(160) }, 7200],
-    ]);
-    expect(rows.filter(row => 'repeat' in row)).toEqual([
-      expect.objectContaining({ offsetMs: 5000, repeat: true }),
-      expect.objectContaining({ offsetMs: 5500, repeat: true }),
-    ]);
-    expect(rows.filter(row => 'stopped' in row)).toEqual([expect.objectContaining({ offsetMs: 5300, stopped: true })]);
+    const rows = save.mock.calls.map(([row]) => row).filter(row => row.type === 'music' && row.action === 'observe');
+    expect(rows.map(row => row.offsetMs)).toEqual([1000,3000,3100,4000,5000,5300,5500,6000,6200,6300,7200]);
+    expect(rows[0]).toMatchObject({ version: 2, track, state: 'playing', positionMs: 80200 });
+    expect(rows[1]).toMatchObject({ movement: 'seek', previousPositionMs: 81200, positionMs: 0 });
+    expect(rows[3]).toMatchObject({ state: 'paused', positionMs: 900 });
+    expect(rows[5]).toMatchObject({ state: 'stopped', track: null });
+    expect(rows[7]).toMatchObject({ state: 'unknown', track: null });
+    expect(rows[8]).toMatchObject({ movement: 'jump', positionMs: 50 });
+    expect(rows[9]).toMatchObject({ movement: 'item' });
+    expect(rows[10]).toMatchObject({ track: { title: 'x'.repeat(160) } });
+    expect(rows[10]).not.toHaveProperty('positionMs');
+    expect(JSON.stringify(rows)).not.toMatch(/repeat|artwork|private|signal/);
     expect(rows.every(row => row.actor === game.gmId && row.period === period)).toBe(true);
     expect(readArchive(rows.map(row => JSON.stringify(row)).join('\n'))).toEqual(rows);
-    expect(validRecord({ ...rows[0], track: { title: 'song', artwork: 'image' } })).toBe(false);
-    expect(validRecord({ ...rows[0], track: { title: 'x'.repeat(161) } })).toBe(false);
-    expect(validRecord({ ...rows[0], track: null, repeat: true })).toBe(false);
+    expect(rows.every(validRecord)).toBe(true);
+    for (const bad of [{version:1}, {state:'maybe'}, {movement:'repeat'}, {positionMs:-1}, {repeat:true},
+      {track:{artwork:'image'}}, {track:{title:'x'.repeat(161)}}, {type:'music-track'}]) {
+      expect(validRecord({ ...rows[0], ...bad })).toBe(false);
+    }
   });
 
   it('still shows track details with session logging turned off', async () => {
@@ -851,7 +861,7 @@ describe('music (N12)', () => {
     await settle();
     expect(late.musicStream).toBe(fakeStream);
     await t.gm.end();
-    expect(log.filter((e) => e.type === 'music').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
+    expect(log.filter((e) => e.type === 'music').map(e => e.action)).toEqual(['start', 'end']);
   });
 });
 

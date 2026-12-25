@@ -1,4 +1,4 @@
-import { trackFields } from '../protocol/nowPlaying';
+import { validMusic } from './musicTimeline';
 import { validItem, viewFor, type LogEvent } from './chat';
 import { LocalData } from './localData';
 
@@ -32,19 +32,9 @@ export function validRecord(value: unknown): value is RecordLine {
     case 'chat': return validItem(row.item);
     case 'scene': return typeof row.name === 'string' && row.name.length <= 255;
     case 'speech': return typeof row.on === 'boolean' && row.actor === row.id;
-    case 'music-track': {
-      if (row.track === null) return !('repeat' in row) && (row.stopped === undefined || row.stopped === true);
-      if (!row.track || typeof row.track !== 'object' || 'stopped' in row ||
-          (row.repeat !== undefined && row.repeat !== true)) return false;
-      const fields = Object.keys(row.track);
-      return fields.length > 0 && fields.every(key => trackFields.some(field => {
-        const value = row.track?.[field];
-        return key === field && typeof value === 'string' && value.length > 0 && value.length <= 160;
-      }));
-    }
-    case 'music-source': return row.source === 'device' || row.source === 'tab';
+    case 'music': return validMusic(row);
     case 'join': case 'leave': case 'remove': case 'rename': return typeof row.name === 'string' && typeof row.id === 'string';
-    case 'share': case 'music': case 'board': return typeof row.on === 'boolean';
+    case 'share': case 'board': return typeof row.on === 'boolean';
     case 'start': case 'end': case 'resume': return typeof row.game === 'string';
     case 'reveal': return typeof row.id === 'string' && (!row.result || validItem(row.result));
     default: return false;

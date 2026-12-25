@@ -1,6 +1,6 @@
 import { make, type RosterMsg, type TrackMsg, type TrackRequest } from '../protocol/messages';
 import { nowPlaying, type NowPlaying } from '../protocol/nowPlaying';
-import type { LogEvent } from './chat';
+import { MusicTimeline, type MusicEvent } from './musicTimeline';
 import type { Membership } from './membership';
 
 /** Metadata only. Losing an observer or a packet has no authority over audio. */
@@ -9,16 +9,14 @@ export class MusicTracks {
   private revision = 0;
   private source?: string;
   private track?: NowPlaying;
-  private playback?: string;
-  private stopped = false;
-  private stoppedTrack?: NowPlaying;
+  private timeline = new MusicTimeline();
 
   constructor(
     private readonly from: string,
     private readonly members: Membership,
     private readonly send: (msg: TrackMsg | TrackRequest, uuid: string) => void,
     private readonly changed: () => void,
-    private readonly observed?: (output: MediaStream, event: Extract<LogEvent, { type: 'music-track' }>) => void,
+    private readonly observed?: (output: MediaStream, event: MusicEvent) => void,
   ) {}
 
   get id() { return this.source; }
@@ -29,29 +27,14 @@ export class MusicTracks {
     this.output = output;
     this.source = output && crypto.randomUUID();
     this.track = undefined;
-    this.playback = undefined;
-    this.stopped = false;
-    this.stoppedTrack = undefined;
+    this.timeline = new MusicTimeline();
     this.revision = 0;
   }
 
   update(output: MediaStream, input: unknown) {
     if (!this.source || this.output !== output) return;
-    const signal = input as { playback?: unknown; stopped?: unknown } | null;
-    const stopped = signal?.stopped === true;
-    const next = stopped ? undefined : nowPlaying(input);
-    const playback = signal?.playback;
-    const observation = typeof playback === 'string' && playback.length <= 80 ? playback : undefined;
-    const { artwork: _artwork, ...details } = next ?? {};
-    const { title, artist, album } = details;
-    const known = !!(title || artist || album);
-    const previous = this.track;
-    const lastPlayed = this.stoppedTrack ?? previous;
-    const repeat = known && observation !== undefined && this.playback !== undefined && this.playback !== observation &&
-      title === lastPlayed?.title && artist === lastPlayed?.artist && album === lastPlayed?.album;
-    this.playback = observation;
-    this.stoppedTrack = stopped ? lastPlayed : undefined;
-    const changed = JSON.stringify(previous) !== JSON.stringify(next);
+    const next = nowPlaying(input);
+    const changed = JSON.stringify(this.track) !== JSON.stringify(next);
     if (changed) {
       this.track = next;
       this.revision++;
@@ -60,14 +43,11 @@ export class MusicTracks {
         if (uuid) this.sync(uuid);
       }
     }
-    if (stopped) {
-      if (!this.stopped) this.observed?.(output, { type: 'music-track', track: null, stopped: true });
-    } else if (repeat) {
-      this.observed?.(output, { type: 'music-track', track: details, repeat: true });
-    } else if (title !== previous?.title || artist !== previous?.artist || album !== previous?.album) {
-      this.observed?.(output, known ? { type: 'music-track', track: details } : { type: 'music-track', track: null });
+    // A seek can leave the label unchanged. Keep archive delivery behind live updates.
+    if (this.observed) {
+      const event = this.timeline.observe(input, next);
+      if (event) this.observed(output, event);
     }
-    this.stopped = stopped;
     if (changed) this.changed();
   }
 

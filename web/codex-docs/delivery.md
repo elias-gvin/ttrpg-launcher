@@ -12,7 +12,7 @@ The GM sends the current session’s feed to admitted seats and replays availabl
 
 ## 2. Timing and visual changes
 
-Speech events are independent start/stop edges observed from the GM’s actual voice meters. They include the speaker ID and can overlap. A screen share, music or board has its own on/off events. Changing the music input records `music-source`. The app sees a device or tab, so it cannot identify individual songs played inside another app. A successful board load from Files adds a `scene` with its filename. No strokes, raw audio or scene contents are written to the log. Browser interruptions and microphone thresholds affect observed times.
+Speech events are independent start/stop edges observed from the GM’s actual voice meters. They include the speaker ID and can overlap. Screen sharing and the board have their own on/off events. Music v2 uses `start`, `switch`, `observe` and `end` within the existing record envelope. [The timeline guide](../app/guide/pages/recording.md#game-log-and-music-timeline) describes optional provider observations. Interpret repeats after the session. A successful board load from Files adds a `scene` with its filename. No strokes, raw audio or scene contents are written to the log. Browser interruptions and microphone thresholds affect observed times.
 
 Steps 1–2 passed the unit suite (399 checks), production build and the archive export scenario with local WebRTC. Physical microphone thresholds still need a rehearsal.
 

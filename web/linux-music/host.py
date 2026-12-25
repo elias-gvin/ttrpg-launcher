@@ -102,11 +102,20 @@ def read_track(bus, owner, player, options):
     props = player_properties(bus, owner)
     status = props.Get(PLAYER, "PlaybackStatus", timeout=1)
     details = options.get("details") is True
-    if status != "Playing":
-        return {"stopped": True} if details and status == "Stopped" else {}, None, None
+    if status == "Stopped":
+        return ({"state": "stopped"} if details else {}), None, None
+    if status not in ("Playing", "Paused"):
+        return {}, None, None
     meta = props.Get(PLAYER, "Metadata", timeout=1)
     track = {}
     if details:
+        track["state"] = str(status).lower()
+        try:
+            position = int(props.Get(PLAYER, "Position", timeout=1))
+            if position >= 0:
+                track["positionMs"] = position // 1000
+        except (dbus.DBusException, TypeError, ValueError):
+            pass  # Some players do not expose Position.
         for field in ("title", "artist", "album"):
             value = meta.get("xesam:" + field)
             if isinstance(value, list):
@@ -123,22 +132,19 @@ def read_track(bus, owner, player, options):
 
 
 class TrackObservation:
+    # The MPRIS item ID and local paths never leave the native host.
     def __init__(self):
         self.last = self.track_id = None
-        self.playback = uuid4().hex
 
-    def update(self, track, track_id, restarted=False):
-        if track.get("stopped") is True:
-            track = {"stopped": True, "playback": self.playback}
-        elif any(field in track for field in ("title", "artist", "album")):
-            was_stopped = self.last and self.last.get("stopped") is True
-            if restarted or was_stopped or (track_id and self.track_id and track_id != self.track_id):
-                self.playback = uuid4().hex
-            track = {**track, "playback": self.playback}
+    def update(self, track, track_id, seek_ms=None):
+        track = dict(track)
+        if track.get("state") in ("playing", "paused"):
+            if seek_ms is not None:
+                track.update(movement="seek", positionMs=seek_ms, signal=uuid4().hex)
+            elif track_id and self.track_id and self.track_id != track_id:
+                track.update(movement="item", signal=uuid4().hex)
         self.track_id = track_id
-        if track != self.last:
-            self.last = track
-            return track
+        self.last = track
 
 
 def send(track):
@@ -154,7 +160,7 @@ def observe(options):
     bus.set_exit_on_disconnect(False)
     bus.call_on_disconnection(lambda _: loop.quit())
     pinned = owner = pending = None
-    restarted = False
+    seek_ms = None
     observation = TrackObservation()
     cover_key = cover_future = cover_ready = last_sent = None
 
@@ -165,10 +171,11 @@ def observe(options):
         if not player or (pinned and pinned != player):
             # VLC can remove its output ports at Stop. Confirm only playback
             # status from the same previously matched owner after a port loss.
-            if owner and observation.last and "playback" in observation.last:
+            if owner and observation.last and "state" in observation.last:
                 props = player_properties(bus, owner)
-                if props.Get(PLAYER, "PlaybackStatus", timeout=1) == "Stopped":
-                    return {"stopped": True}, None, None
+                status = props.Get(PLAYER, "PlaybackStatus", timeout=1)
+                if status in ("Stopped", "Paused"):
+                    return {"state": str(status).lower()}, None, None
             owner = None
             return {}, None, None
         pinned = player
@@ -198,14 +205,14 @@ def observe(options):
         return False
 
     def refresh():
-        nonlocal pending, restarted, cover_key, cover_future, cover_ready
+        nonlocal pending, seek_ms, cover_key, cover_future, cover_ready
         pending = None
         try:
             track, track_id, cover = snapshot()
         except (OSError, ValueError, KeyError, configparser.Error, dbus.DBusException, sp.SubprocessError):
             track, track_id, cover = {}, None, None
-        observation.update(track, track_id, restarted)
-        restarted = False
+        observation.update(track, track_id, seek_ms)
+        seek_ms = None
         key = (track_id, cover) if cover else None
         if key != cover_key:
             cover_key, cover_ready = key, None
@@ -228,9 +235,9 @@ def observe(options):
             schedule()
 
     def seeked(position, sender=None):
-        nonlocal restarted
-        if sender == owner and 0 <= position <= 500_000:
-            restarted = True
+        nonlocal seek_ms
+        if sender == owner and position >= 0 and options.get("details") is True:
+            seek_ms = int(position) // 1000
             schedule()
 
     def renamed(name, _previous, _next):

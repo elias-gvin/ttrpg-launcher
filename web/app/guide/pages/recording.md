@@ -28,7 +28,12 @@ The default OBS video quality is **Best**. **Call** follows the call's quality w
 - As GM, open `games/<game-id>/logs/` in your workspace folder and choose the `.jsonl` file named for the session start. Each line is a separate JSON event. The `offsetMs` field counts milliseconds from the start of the session. Use a known roll or scene change to align that timeline with the recording.
 - As a permanent player, expand the session log status in **Chat** and choose **Export logs** to download the logs saved in your browser.
 
-For the music timeline, read the `music-track` entries for any shared title, artist and album. A `repeat: true` entry indicates an observed replay of the same track. Some players do not report a replay, and polling can miss brief changes. A `track: null` entry marks a gap in details. If it also has `stopped: true`, the provider reported a stop. A `music` event with `on: false` marks the actual end of the table's share. Check the recording when the provider gives no title or timing is uncertain.
+For music, filter for `type: "music"` and `version: 2`. Read the rows in session order. The common log schema stays at 1.
+
+- `action: "start"`, `"switch"` and `"end"` describe the GM's audio share. A player can stop while the share remains open.
+- `action: "observe"` records a change in player state or track details. The state can be `playing`, `paused`, `ended`, `stopped` or `unknown`. A transition from paused to playing on the same item suggests a resume. A missing title or `track: null` alone does not mean the audio stopped.
+- `positionMs` is the available position in the track. `offsetMs` is when the GM table received the observation relative to session start. Browser polling and provider delays limit precision.
+- `movement: "seek"` means the player signalled a seek. `"jump"` means sampled positions diverged from normal progress. `previousPositionMs` is the last sample when available. `"item"` marks a different media element or player item. None of these proves an automatic repeat. Compare adjacent rows with the recording to identify replays.
 
 [Restore track details](music.md#check-audio-title-and-cover) · [Who can read logs](privacy.md#chat-and-logs)
 

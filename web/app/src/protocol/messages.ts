@@ -29,7 +29,8 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // files panel would wait in vain with no hint to reload, so pages are told to reload instead.
 // 8: seat files are local. Only legacy imports use the GM's file service.
 // 9: presence and an active session are independent. Never interpret idle as live play.
-export const PROTOCOL = 10;
+// 11: the archive feed carries versioned music observations instead of inferred replays.
+export const PROTOCOL = 11;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */

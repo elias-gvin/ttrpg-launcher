@@ -83,10 +83,10 @@ try {
       await ctx.resume();
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 32;
-      const player = document.createElement('audio');
+      const player = window.player = document.createElement('audio');
       window.position = 12;
       Object.defineProperties(player, {
-        paused: { get: () => window.ended === true },
+        paused: { get: () => !!(window.ended || window.paused) },
         ended: { get: () => window.ended === true },
         currentTime: { get: () => window.position },
       });
@@ -128,23 +128,58 @@ try {
       const accept = api.track;
       window.playbackUpdates = [];
       api.track = (token, track) => {
-        if (track?.title === 'Moonrise' || track?.stopped) window.playbackUpdates.push(track);
+        window.playbackUpdates.push(track);
         return accept(token, track);
       };
     });
     await music.evaluate(() => { window.position = 0.1; });
-    await gm.waitForFunction(() => !!window.playbackUpdates[0]?.playback);
+    await gm.waitForFunction(() => window.playbackUpdates.some(t => t.movement === 'jump' &&
+      t.previousPositionMs === 12000 && t.positionMs === 100));
+    await music.evaluate(() => {
+      window.position = 62;
+      window.player.dispatchEvent(new Event('seeked'));
+    });
+    await gm.waitForFunction(() => window.playbackUpdates.some(t => t.movement === 'seek' && t.positionMs === 62000));
+    await music.evaluate(() => { window.paused = true; window.player.dispatchEvent(new Event('pause')); });
+    await gm.waitForFunction(() => window.playbackUpdates.at(-1)?.state === 'paused');
+    await music.evaluate(() => { window.paused = false; window.player.dispatchEvent(new Event('play')); });
+    await gm.waitForFunction(() => window.playbackUpdates.at(-1)?.state === 'playing');
     assert.equal(await gm.$('.music-title[data-overflow]'), null);
     await music.evaluate(() => { window.ended = true; });
-    await gm.waitForFunction(() => window.playbackUpdates.some(track => track.stopped));
+    await gm.waitForFunction(() => window.playbackUpdates.some(track => track.state === 'ended'));
     await gm.waitForSelector('.music-caption', { hidden: true });
     assert.ok(await gm.evaluate(() => window.signal() && !!document.querySelector('[data-music-bar]')));
-    await music.evaluate(() => { window.ended = false; });
-    await gm.waitForFunction(() => {
-      const stopped = window.playbackUpdates.findIndex(track => track.stopped);
-      const restart = window.playbackUpdates.slice(stopped + 1).find(track => track.title === 'Moonrise');
-      return restart?.playback && restart.playback !== window.playbackUpdates[stopped].playback;
+    // Some web players create a new media element even for the same song.
+    await music.evaluate(() => {
+      const replacement = document.createElement('audio');
+      Object.defineProperties(replacement, {
+        paused: { get: () => false }, ended: { get: () => false }, currentTime: { get: () => 0 },
+      });
+      window.player.replaceWith(replacement);
+      window.player = replacement;
+      replacement.dispatchEvent(new Event('play'));
     });
+    await gm.waitForFunction(() => window.playbackUpdates.at(-1)?.state === 'playing' &&
+      window.playbackUpdates.at(-1)?.movement === 'item');
+    await gm.waitForFunction(async () => {
+      async function read(dir) {
+        for await (const [name, handle] of dir) {
+          if (handle.kind === 'directory') {
+            if (await read(handle)) return true;
+          } else if (name.endsWith('.jsonl')) {
+            const rows = (await (await handle.getFile()).text()).trim().split('\n').filter(Boolean)
+              .map(JSON.parse).filter(e => e.type === 'music' && e.version === 2 && e.action === 'observe');
+            if (rows.some(e => e.movement === 'seek' && e.positionMs === 62000) &&
+                rows.some(e => e.movement === 'jump') && rows.some(e => e.state === 'paused') &&
+                rows.some(e => e.state === 'ended') && rows.at(-1)?.state === 'playing' &&
+                rows.every(e => !('repeat' in e) && !e.track?.artwork)) return true;
+          }
+        }
+        return false;
+      }
+      return read(await navigator.storage.getDirectory());
+    });
+    console.log('Persisted a jump, seek, pause, resume, end and new play without claiming a repeat.');
     await gm.waitForFunction(() => document.querySelector('.music-title')?.textContent === 'Moonrise');
     const longTitle = 'A title long enough to scroll across the music player while the table hears the same track';
     await music.evaluate(title => { navigator.mediaSession.metadata = new MediaMetadata({ title }); }, longTitle);
@@ -222,7 +257,21 @@ try {
     await music.evaluate(() => window.tone.stop());
     await gm.click('[data-act=music-stop-bar]');
     await gm.waitForSelector('[data-music-bar]', { hidden: true });
-    await music.evaluate(() => { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Private song' }); });
+    await music.evaluate(() => {
+      const cover = document.createElement('canvas').toDataURL('image/jpeg');
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Private song', artwork: [{ src: cover }] });
+    });
+    await gm.evaluate(() => { window.playbackUpdates = []; });
+    await open();
+    await popup.click('#details');
+    await popup.click('form button');
+    await popup.waitForSelector('#stop:not([hidden])');
+    await gm.waitForSelector('.music-art');
+    assert.ok(await gm.evaluate(() => window.playbackUpdates.some(t => t?.artwork) &&
+      window.playbackUpdates.every(t => !t || Object.keys(t).every(k => k === 'artwork'))));
+    await popup.click('#stop');
+    await gm.waitForSelector('[data-music-bar]', { hidden: true });
+    console.log('Cover-only sharing sent no title, position or player state.');
     await open();
     await popup.click('#details');
     await popup.click('#cover');
@@ -254,8 +303,8 @@ try {
 
 async function checkDesktop(gm, open, extension) {
   const expectTone = hz => gm.waitForFunction(f => window.tonePlaying(f), { polling: 120 }, hz);
-  const player = action => execFileSync('dbus-send', ['--session', '--print-reply', '--dest=org.mpris.MediaPlayer2.vlc',
-    '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player.' + action]);
+  const player = (action, ...args) => execFileSync('dbus-send', ['--session', '--print-reply', '--dest=org.mpris.MediaPlayer2.vlc',
+    '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player.' + action, ...args]);
   const next = () => player('Next');
   const share = async () => {
     await open();
@@ -295,6 +344,23 @@ async function checkDesktop(gm, open, extension) {
   await popup.close();
   await gm.waitForSelector('.music-caption');
   assert.match(await gm.$eval('.music-caption', el => el.textContent), /First.*Lab.*Test album/);
+  await gm.evaluate(() => {
+    window.desktopReadings = [];
+    const api = window.ttrpgMusic;
+    const accept = api.track;
+    api.track = (token, reading) => {
+      window.desktopReadings.push(reading);
+      return accept(token, reading);
+    };
+  });
+  player('Seek', 'int64:1000000');
+  await gm.waitForFunction(() => window.desktopReadings.some(r => r.movement === 'seek' && r.positionMs >= 0));
+  player('Pause');
+  await gm.waitForFunction(() => window.desktopReadings.at(-1)?.state === 'paused');
+  player('Play');
+  await gm.waitForFunction(() => window.desktopReadings.at(-1)?.state === 'playing');
+  await expectTone(440);
+  console.log('VLC reported a seek, pause and resumed playback.');
   player('Stop');
   await gm.waitForSelector('.music-caption', { hidden: true });
   assert.ok(await gm.$('[data-music-bar]'));
@@ -307,7 +373,7 @@ async function checkDesktop(gm, open, extension) {
           const text = await (await handle.getFile()).text();
           for (const line of text.split('\n').filter(Boolean)) {
             const event = JSON.parse(line);
-            if (event.type === 'music-track' && event.track === null && event.stopped === true && event.offsetMs >= 0) return true;
+            if (event.type === 'music' && event.version === 2 && event.action === 'observe' && event.state === 'stopped' && event.offsetMs >= 0) return true;
           }
         }
       }

@@ -399,7 +399,7 @@ try {
     await until('off', async () => (await musicState()) === 'off', 5000);
     for (const p of [gm, ann, bob, eye]) await until('no music bar', async () => !(await music(p)).bar, 15000);
     const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l));
-    if (lines[0]?.on !== true || lines[0]?.source !== 'device' || lines.at(-1)?.on !== false) throw new Error('music lines in the log: ' + JSON.stringify(lines));
+    if (lines[0]?.action !== 'start' || lines[0]?.source !== 'device' || lines.at(-1)?.action !== 'end') throw new Error('music lines in the log: ' + JSON.stringify(lines));
   });
 
   await check('ending the session while music plays ends it cleanly', async () => {
@@ -409,8 +409,8 @@ try {
     await click(gm, '[data-act=end-yes]');
     for (const p of [gm, ann, bob]) await until('idle table', () => has(p, '.table[data-session=idle]'), 15000);
     await until('spectator sees End', async () => (await left(eye)) === 'ended', 15000);
-    const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l).on);
-    if (lines.at(-1) !== false) throw new Error('the log does not show the music ending: ' + JSON.stringify(lines));
+    const lines = (await logText()).split('\n').filter((l) => l.includes('"type":"music"')).map((l) => JSON.parse(l).action);
+    if (lines.at(-1) !== 'end') throw new Error('the log does not show the music ending: ' + JSON.stringify(lines));
   });
 } catch (e) {
   console.log('STOPPED: ' + e.message);

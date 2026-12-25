@@ -60,9 +60,9 @@ class Desktop(unittest.TestCase):
     def test_only_selected_fields_and_no_urls(self, art, interface):
         meta = {"xesam:title": "Song", "xesam:artist": ["A", "B"], "xesam:url": "private",
                 "mpris:artUrl": "file:///private", "mpris:trackid": "/track/1"}
-        interface.return_value.Get.side_effect = ["Playing", meta, "Playing", meta]
+        interface.return_value.Get.side_effect = ["Playing", meta, 9876543, "Playing", meta]
         self.assertEqual(read_track(interface, "owner", ("flatpak", "321"), {"details": True}),
-                         ({"title": "Song", "artist": "A, B"}, "/track/1", None))
+                         ({"title": "Song", "artist": "A, B", "state": "playing", "positionMs": 9876}, "/track/1", None))
         track, track_id, cover = read_track(interface, "owner", ("flatpak", "321"), {"cover": True})
         self.assertEqual((track, track_id), ({}, "/track/1"))
         self.assertEqual(cover[0], "file:///private")
@@ -70,34 +70,34 @@ class Desktop(unittest.TestCase):
 
     @patch("host.dbus.Interface")
     def test_confirmed_stop_is_distinct_from_pause_and_requires_detail_sharing(self, interface):
-        interface.return_value.Get.side_effect = ["Stopped", "Paused", "Unknown", "Stopped"]
+        interface.return_value.Get.side_effect = ["Stopped", "Paused", {}, 1234000, "Unknown", "Stopped"]
         player = ("flatpak", "321")
-        self.assertEqual(read_track(interface, "owner", player, {"details": True}), ({"stopped": True}, None, None))
-        for options in ({"details": True}, {"details": True}, {"cover": True}):
+        self.assertEqual(read_track(interface, "owner", player, {"details": True}), ({"state": "stopped"}, None, None))
+        self.assertEqual(read_track(interface, "owner", player, {"details": True}),
+                         ({"state": "paused", "positionMs": 1234}, None, None))
+        for options in ({"details": True}, {"cover": True}):
             self.assertEqual(read_track(interface, "owner", player, options), ({}, None, None))
 
-    def test_only_observed_restarts_advance_the_playback_id(self):
+    def test_seek_to_zero_is_not_a_replay_and_item_id_is_private(self):
         observer = TrackObservation()
-        first = observer.update({"title": "Song"}, "/track/1")
-        self.assertIsNone(observer.update({"title": "Song"}, "/track/1"))
-        cover = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1")
-        self.assertEqual(cover["playback"], first["playback"])
-        replay = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1", restarted=True)
-        self.assertNotEqual(replay["playback"], first["playback"])
-        self.assertIsNone(observer.update({"title": "Song", "artwork": "jpeg"}, "/track/1"))
-        next_track = observer.update({"title": "Song", "artwork": "jpeg"}, "/track/2")
-        self.assertNotEqual(next_track["playback"], replay["playback"])
-        self.assertEqual(observer.update({}, None), {})
-        self.assertIsNone(observer.update({}, None))
+        track = {"title": "Song", "state": "playing"}
+        observer.update(track, "/private/1")
+        self.assertEqual(observer.last, track)
+        observer.update(track, "/private/1", 0)
+        self.assertEqual(observer.last["movement"], "seek")
+        self.assertEqual(observer.last["positionMs"], 0)
+        observer.update(track, "/private/2")
+        self.assertEqual(observer.last["movement"], "item")
+        self.assertNotIn("/private/", str(observer.last))
+        observer.update(track, "/private/2")
+        self.assertEqual(observer.last, track)
 
-    def test_stopped_track_keeps_its_playback_id_until_restart(self):
+    def test_cover_only_and_detached_inputs_never_publish_position(self):
         observer = TrackObservation()
-        first = observer.update({"title": "Song"}, "/track/1")
-        self.assertEqual(observer.update({"stopped": True}, None),
-                         {"stopped": True, "playback": first["playback"]})
-        self.assertIsNone(observer.update({"stopped": True}, None))
-        replay = observer.update({"title": "Song"}, "/track/1")
-        self.assertNotEqual(replay["playback"], first["playback"])
+        observer.update({}, "/track/1", 42)
+        self.assertEqual(observer.last, {})
+        observer.update({}, "/track/2")
+        self.assertEqual(observer.last, {})
 
     @patch("host.sp.check_output")
     def test_no_remote_or_outside_art_and_optional_decoder(self, decode):

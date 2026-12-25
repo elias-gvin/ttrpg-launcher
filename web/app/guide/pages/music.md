@@ -20,7 +20,7 @@ git clone --branch develop https://github.com/elias-gvin/ttrpg-ninja.git
 cd ttrpg-ninja
 ```
 
-The Chromium extension is in `web/chromium-music`. Run the Linux helper commands from the extracted or cloned repository root.
+The Chromium extension is in `web/chromium-music`. To update, stop sharing, update that folder in place, open `chrome://extensions` and click **Reload** on TTRPG.Ninja Music. Check for version **0.2.0**. Reload the table and music tabs before sharing again. Run the Linux helper commands from the extracted or cloned repository root.
 
 ## YouTube and YouTube Music in Chromium
 
@@ -61,6 +61,6 @@ The [Linux helper README](https://github.com/elias-gvin/ttrpg-ninja/tree/develop
 
 After a track change, ask a player which track they hear and which title or cover appears. Metadata can lag a few seconds. A missing or stale title can come from the playback page. When VLC stops, several apps use the same route, or the Linux helper loses its player, the details can disappear. Reopen the extension and opt in again after switching to a new VLC process. A blocked or unsupported image leaves available text and audio playing. A title that does not fit scrolls in the music bar unless reduced motion is enabled.
 
-Track details can spoil the story. You can turn off details or cover art and keep the music playing. The app sends shared fields to the admitted table, including spectators and recording connections. With session logging enabled, the GM log saves available title, artist and album with session-relative timing, track changes, repeats, stops and gaps. See [Game log and music timeline](recording.md#game-log-and-music-timeline).
+Track details can spoil the story. You can turn off details or cover art and keep the music playing. The app sends shared fields to the admitted table, including spectators and recording connections. With session logging enabled, session archives save available titles, artists, albums and player activity when **Track details** is on. The audio share itself is logged even without details. See [Game log and music timeline](recording.md#game-log-and-music-timeline).
 
 [Check the recording mix](recording.md#build-a-scene-from-separate-feeds) · [Fix silent audio](troubleshooting.md#music-plays-but-no-one-hears-it)

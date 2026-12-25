@@ -2,6 +2,10 @@
 
 A GM can share a Chromium tab’s audio with one active table. The GM chooses whether to include track details and cover art. Players use the existing music bar and need no extension.
 
+## Update to 0.2.0
+
+Stop sharing before updating the unpacked folder in place. In `chrome://extensions` click **Reload** for TTRPG.Ninja Music, check the version, then reload the table and player tabs. Keep the extension ID and path if you have a VLC registration. Use the updated Linux helper from the same checkout.
+
 ## Try it
 
 1. Open `chrome://extensions` in Chromium 116 or later. Enable **Developer mode**, choose **Load unpacked** and select the directory containing this manifest. Unzip the download first if needed.
@@ -14,11 +18,11 @@ The GM hears the outgoing mix because [Chromium silences a captured tab](https:/
 
 ## What reaches the table
 
-Only audio comes from [tabCapture](https://developer.chrome.com/docs/extensions/reference/api/tabCapture). Every two seconds the extension checks the same document’s [Media Session metadata](https://developer.mozilla.org/en-US/docs/Web/API/MediaMetadata). A page may omit these fields or supply stale values. The extension does not guess from the page title.
+Only audio comes from [tabCapture](https://developer.chrome.com/docs/extensions/reference/api/tabCapture). On playback transitions and every two seconds the extension checks the same document’s [Media Session metadata](https://developer.mozilla.org/en-US/docs/Web/API/MediaMetadata). A page may omit these fields or supply stale values. The extension does not guess from the page title.
 
-- **Track details** sends title, artist and album when available. Turn it off to avoid revealing spoilers.
+- **Track details** sends title, artist, album and available player state, positions and seeks. Turn it off to avoid revealing spoilers.
 - **Cover art** sends a cropped 96 × 96 JPEG if the source page can read the image anonymously and the result fits the size limit. A blocked or missing cover leaves the music playing.
-- The GM page sends the selected fields over the existing data channel to admitted participants, including spectators and recording connections. It skips source URLs and does not add track details to the game log. Neither the extension nor the site needs an extra service.
+- The GM page sends the selected fields over the existing data channel to admitted participants, including spectators and recording connections. With session logging on, the GM and permanent seats can save shared details and timing observations in the version 2 music timeline. Covers, URLs and player identifiers stay out of those records. A position jump is not proof of replay. Neither the extension nor the site needs an extra service.
 
 ## Linux desktop players
 

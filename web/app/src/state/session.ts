@@ -582,7 +582,7 @@ export class Session {
       this.musicProblem = `Could not send the music to the room: ${err instanceof Error ? why(err) : 'no connection to the room'}`;
       if (this.musicOn) {
         this.clearMusic();
-        this.log({ type: 'music', on: false });
+        this.log({ type: 'music', version: 2, action: 'end' });
         this.sendRoster();
       }
       this.emit();
@@ -598,8 +598,7 @@ export class Session {
     this.musicOn = true;
     this.musicSource = source;
     this.tracks?.reset(stream);
-    if (!was) this.log({ type: 'music', on: true, source });
-    else this.log({ type: 'music-source', source });
+    this.log({ type: 'music', version: 2, action: was ? 'switch' : 'start', source });
     this.sendRoster();
     this.emit();
     return true;
@@ -610,7 +609,7 @@ export class Session {
     if (!this.opts.gm) return;
     if (this.musicOn) {
       this.clearMusic();
-      this.log({ type: 'music', on: false });
+      this.log({ type: 'music', version: 2, action: 'end' });
       // Tell everyone first, so their pages let go of the stream instead of waiting for it.
       this.sendRoster();
       this.emit();
@@ -1578,7 +1577,7 @@ export class Session {
     this.speech(new Set());
     if (this.startedAt === null) return;
     if (this.screenOn) this.log({ type: 'share', on: false });
-    if (this.musicOn) this.log({ type: 'music', on: false });
+    if (this.musicOn) this.log({ type: 'music', version: 2, action: 'end' });
     if (this.boardOn) this.log({ type: 'board', on: false });
     this.screenOn = this.boardOn = this.gmWarning = false;
     this.boardLoad = null;

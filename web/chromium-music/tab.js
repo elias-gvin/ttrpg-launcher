@@ -1,38 +1,71 @@
 // These functions run in the corresponding tab's main world. Media Session
 // belongs to the page. Only read standard fields, never scrape the tab title.
-export function readTrack(observer) {
-  let playback;
+export function readTrack(observer, seeked = false) {
+  const reading = {};
   if (observer) {
-    // Media Session has labels but no playback-instance identifier. Observe a
-    // single audible media element and treat a return to the start as a replay.
     const key = Symbol.for('ttrpg.ninja.musicPlayback');
-    const state = window[key]?.observer === observer ? window[key] : { observer, plays: 0 };
+    const previous = window[key]?.observer === observer ? window[key] : undefined;
+    const lastElement = previous?.element.deref();
     const audible = [...document.querySelectorAll('audio, video')].filter(el => !el.muted && el.volume > 0);
     const playing = audible.filter(el => !el.paused && !el.ended);
-    window[key] = state;
-    if (playing.length === 0 && audible.includes(state.element) && (state.element.ended || state.stopped)) {
-      state.stopped = true;
-      return { stopped: true, playback: observer + ':' + state.plays };
-    }
-    const [element] = playing.length === 1 ? playing : [];
+    // Do not assign a position to one of several simultaneous players.
+    const element = playing.length === 1 ? playing[0] : audible.length === 1 ? audible[0]
+      : !playing.length && audible.includes(lastElement) ? lastElement : undefined;
     if (element && !element.seeking) {
-      const position = element.currentTime;
-      if (state.element === element && (state.stopped || (position < 2.5 && state.position - position >= 2.5))) {
-        state.plays++;
+      reading.state = element.ended ? 'ended' : element.paused ? 'paused' : 'playing';
+      const position = Math.round(element.currentTime * 1000);
+      if (Number.isSafeInteger(position) && position >= 0) reading.positionMs = position;
+      const now = performance.now();
+      if (previous && lastElement !== element) reading.movement = 'item';
+      else if (seeked) reading.movement = 'seek';
+      else if (previous && previous.state !== 'ended' && reading.positionMs !== undefined) {
+        const delta = position - previous.positionMs;
+        const expected = (now - previous.at) * (element.playbackRate || 1);
+        if (delta < -250 || delta > expected + 1000) reading.movement = 'jump';
       }
-      state.position = position;
-      state.element = element;
-    } else if (!element && playing.length > 1) {
-      state.element = undefined;
+      if (reading.movement && lastElement === element) reading.previousPositionMs = previous.positionMs;
+      // The player can remove a media element with a large buffer at any time.
+      window[key] = { observer, element: new WeakRef(element), state: reading.state, at: now, positionMs: reading.positionMs };
+      if (element.ended) return reading;
+    } else if (element?.seeking) {
+      // A seek in progress is neither a gap nor a pause.
+      return { busy: true };
+    } else {
+      window[key] = undefined;
     }
-    state.stopped = false;
-    playback = observer + ':' + state.plays;
   }
-  const m = navigator.mediaSession?.metadata;
-  if (!m) return {};
+  let m;
+  try { m = navigator.mediaSession?.metadata; } catch { return reading; }
+  if (!m) return reading;
   const artwork = m.artwork?.find(a => a.sizes?.includes('128x128')) || m.artwork?.[0];
-  return { title: m.title.slice(0, 160), artist: m.artist.slice(0, 160), album: m.album.slice(0, 160),
-    image: artwork?.src?.length <= 4096 ? artwork.src : '', playback };
+  return { ...reading, title: m.title.slice(0, 160), artist: m.artist.slice(0, 160), album: m.album.slice(0, 160),
+    image: artwork?.src?.length <= 4096 ? artwork.src : '' };
+}
+
+// Installed in Chromium's isolated world. Wake the reader on transitions
+// between polls. Nothing here changes the player's controls or audio.
+export function watchPlayback(observer, stop) {
+  const active = globalThis.musicEvents;
+  if (stop && active?.observer !== observer) return;
+  active?.controller.abort();
+  if (stop) {
+    delete globalThis.musicEvents;
+    return;
+  }
+  const controller = new AbortController();
+  globalThis.musicEvents = { observer, controller };
+  const notify = event => {
+    const el = event.target;
+    if (!(el instanceof HTMLMediaElement) || el.muted || !el.volume) return;
+    if (event.type === 'seeked' && [...document.querySelectorAll('audio, video')].some(other =>
+      other !== el && !other.muted && other.volume && !other.paused && !other.ended)) return;
+    void chrome.runtime.sendMessage({ type: 'sample', observer, seeked: event.type === 'seeked' })
+      .catch(() => controller.abort());
+  };
+  for (const type of ['play', 'pause', 'ended', 'seeked']) {
+    document.addEventListener(type, notify, { capture: true, signal: controller.signal });
+  }
+  addEventListener('pagehide', () => controller.abort(), { once: true, signal: controller.signal });
 }
 
 export async function thumbnail(url) {

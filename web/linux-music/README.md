@@ -23,6 +23,8 @@ The [loopback](https://docs.pipewire.org/page_man_pw-loopback_1.html) is indepen
 
 ## Optional title, artist, album and artwork
 
+The version 2 timeline records the available player state and position with **Track details** enabled. MPRIS seek signals include their destination, even when it is zero. If the extension ID and registered path are unchanged, stop sharing details and reconnect to load the updated reader.
+
 The reader needs Python 3.9+, dbus-python, PyGObject, `pw-dump` and `pw-link`. FFmpeg is optional for local covers. The tested combination is desktop Chromium and VLC Flatpak. Native VLC is recognized only when the playback process and MPRIS owner match. Packaging and sandbox differences can prevent detection.
 
 1. Use a GM page with `features.musicExtension` enabled and [load the unpacked extension](../chromium-music/README.md). Copy its 32-letter ID from `chrome://extensions`.

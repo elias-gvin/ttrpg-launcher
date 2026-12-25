@@ -1,4 +1,4 @@
-import { readTrack, thumbnail } from './tab.js';
+import { readTrack, thumbnail, watchPlayback } from './tab.js';
 
 // Only the selected player's document and an active GM table participate.
 // Only the table name and origin are shown in the popup. Keep invitations private.
@@ -69,12 +69,20 @@ async function connect(key, token, streamId) {
   }
 }
 
+function watch(share, stop = false) {
+  return chrome.scripting.executeScript({
+    target: { tabId: share.source.id, documentIds: [share.source.documentId] },
+    func: watchPlayback, args: [share.observer, stop],
+  }).catch(() => {}); // Polling remains available if an event hook cannot be installed.
+}
+
 async function stop(share) {
   if (!share || current !== share) return;
   current = undefined;
   clearTimeout(share.timer);
   clearTimeout(share.guard);
   share.port?.disconnect();
+  if (share.observer) void watch(share, true);
   await run(share.target, token => window.ttrpgMusic?.disconnect(token), share.token).catch(() => {});
 }
 
@@ -111,17 +119,36 @@ function publish(share, track) {
   void label(share, track);
 }
 
-async function update(share) {
+function update(share, seeked = false) {
   if (current !== share) return;
-  const result = await optional(run(share.source, readTrack, share.observer)) ?? {};
-  if (current !== share) return;
+  clearTimeout(share.timer);
+  // Serialize player reads. Artwork runs independently, and cannot delay a seek.
+  share.read = (share.read ?? Promise.resolve()).then(async () => {
+    if (current !== share) return;
+    const result = await optional(run(share.source, readTrack, share.observer ?? null, seeked)) ?? {};
+    if (current !== share) return;
+    if (!result.busy) display(share, result);
+    clearTimeout(share.timer);
+    share.timer = setTimeout(() => update(share), 2000);
+  });
+}
+
+function display(share, result) {
   const track = share.details ? {
-    title: result.title, artist: result.artist, album: result.album,
-    playback: result.playback, stopped: result.stopped,
+    title: result.title, artist: result.artist, album: result.album, state: result.state,
   } : {};
   const image = share.cover && result.image || undefined;
+  // Ordinary progress alone must not trigger messages or log writes.
   const key = JSON.stringify({ track, image });
-  if (key !== share.last?.key) {
+  if (key !== share.last?.key || (share.details && result.movement)) {
+    if (share.details) {
+      track.positionMs = result.positionMs;
+      if (result.movement) {
+        track.movement = result.movement;
+        track.previousPositionMs = result.previousPositionMs;
+        track.signal = crypto.randomUUID();
+      }
+    }
     const cover = share.last?.cover?.image === image ? share.last?.cover : image ? { image } : undefined;
     const observation = share.last = { key, cover };
     publish(share, cover?.artwork ? { ...track, artwork: cover.artwork } : track);
@@ -132,7 +159,6 @@ async function update(share) {
       });
     }
   }
-  share.timer = setTimeout(() => update(share), 2000);
 }
 
 async function observe(share) {
@@ -192,7 +218,10 @@ async function start(share) {
     share.connected = true;
     void guard(share);
     if (share.details || share.cover) {
-      share.observer = crypto.randomUUID();
+      if (share.details) {
+        share.observer = crypto.randomUUID();
+        await watch(share);
+      }
       void update(share);
     }
     return { ok: true };
@@ -203,6 +232,11 @@ async function start(share) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'sample' && current?.observer && sender.documentId === current.source.documentId
+      && message.observer === current.observer) {
+    update(current, message.seeked === true);
+    return;
+  }
   if (message.type === 'left' && current && sender.documentId === current.source?.documentId) {
     void stop(current);
     return;
