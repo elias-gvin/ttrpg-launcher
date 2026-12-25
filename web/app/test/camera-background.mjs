@@ -59,7 +59,8 @@ try {
     const fill = background.getContext('2d');
     fill.fillStyle = '#2040e0';
     fill.fillRect(0, 0, background.width, background.height);
-    const image = new File([await new Promise(resolve => background.toBlob(resolve))], 'blue.png', {type: 'image/png'});
+    const {CameraPicture} = await import('/src/state/cameraPicture.ts');
+    const image = new CameraPicture(new File([await new Promise(resolve => background.toBlob(resolve))], 'blue.png', {type: 'image/png'}));
     const args = [new AbortController().signal, message => { throw Error(message); }];
     const processed = await processCamera(raw, {mode: 'green', image}, ...args);
     const makeVideo = async stream => {
@@ -187,7 +188,8 @@ try {
     const fill = backdrop.getContext('2d');
     fill.fillStyle = '#2040e0';
     fill.fillRect(0, 0, backdrop.width, backdrop.height);
-    const image = new File([await new Promise(resolve => backdrop.toBlob(resolve))], 'blue.png', {type: 'image/png'});
+    const {CameraPicture} = await import('/src/state/cameraPicture.ts');
+    const image = new CameraPicture(new File([await new Promise(resolve => backdrop.toBlob(resolve))], 'blue.png', {type: 'image/png'}));
     const output = {};
     for (const setting of [{mode: 'image', image}, {mode: 'blur'}]) {
       const processed = await processCamera(raw, setting, new AbortController().signal, message => { throw Error(message); });
@@ -213,6 +215,43 @@ try {
   assert.ok(composite.blur.slice(0, 2).every(([r]) => r > 30 && r < 225) && red(composite.blur[2]), JSON.stringify(composite));
   assert.equal(composite.workers, 0);
   console.log('A deterministic mask preserved the foreground and attenuated high-frequency background detail.');
+
+  // The dialog can be reopened before the first save returns its final name.
+  await page.evaluate(async () => {
+    window.writes = 0;
+    (await import('/test/camera-background.jsx')).setup(300, 150, {
+      filesReachable: true, localFileScope: 'test', fileList: async () => [],
+      saveLocalPicture: () => {
+        window.writes++;
+        return new Promise(resolve => { window.finishWrite = () => resolve({ name: 'room (2).png' }); });
+      },
+    });
+  });
+  const applyPicture = () => page.locator('[data-act=apply-camera-background]:enabled').click();
+  const saving = () => page.waitForFunction(() => document.querySelector('.camera-preview [role=status]')?.textContent.includes('Saving picture'));
+  await page.waitForSelector('.camera-preview video:not([hidden])');
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise(resolve => canvas.toBlob(resolve));
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([blob], 'room.png', {type:'image/png'}));
+    document.querySelector('.camera-preview').dispatchEvent(new DragEvent('drop', {bubbles:true, dataTransfer}));
+  });
+  await applyPicture();
+  await saving();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.camera-preview'));
+  await page.evaluate(() => window.fixture.preview(true));
+  await page.waitForSelector('.camera-preview video:not([hidden])');
+  await page.click('[data-effect=green]');
+  await applyPicture();
+  await saving();
+  assert.equal(await page.evaluate(() => window.writes), 1);
+  await page.evaluate(() => window.finishWrite());
+  await page.waitForFunction(() => document.querySelector('.camera-preview').textContent.includes('room (2).png'));
+  assert.equal(await page.evaluate(() => window.call.cameraBackground.image.stored), 'room (2).png');
+  await page.evaluate(() => window.fixture.unmount());
+  console.log('Reopening a saving background and changing green screen shared one write and its resolved name.');
 
   await page.evaluate(() => import('/test/camera-background.jsx').then(fixture => fixture.setup()));
   await (await page.waitForSelector('[data-effect=green]')).click();

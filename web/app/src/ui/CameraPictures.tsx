@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { kindOf, errorText, type FileEntry } from '../state/files';
 import { FileProblem, type Session } from '../state/session';
-import { selectionOf, type Selection } from './cameraSelection';
+import { CameraPicture } from '../state/cameraPicture';
 import { FilesIcon } from './icons';
 
 export type CameraFiles = Pick<Session, 'sync' | 'localFileScope' | 'filesReachable' | 'fileList' | 'fileRead' | 'saveLocalPicture' | 'filesRevision' | 'localPictureRevision'>;
@@ -24,7 +24,7 @@ export function remember(files: CameraFiles, name: string) {
 
 // Decode only the current page and release full-size pixels before showing the thumbnail.
 function Picture({ files, entry, selected, pick }: {
-  files: CameraFiles; entry: FileEntry; selected: boolean; pick: (s: Selection) => void;
+  files: CameraFiles; entry: FileEntry; selected: boolean; pick: (s: CameraPicture) => void;
 }) {
   const preview = useRef<HTMLCanvasElement>(null);
   const [picture, set] = useState<File>();
@@ -49,7 +49,7 @@ function Picture({ files, entry, selected, pick }: {
   }, [files, entry.name, entry.at]);
   return <button type="button" className="camera-picture" disabled={!picture || !!error}
     title={error || entry.name} aria-label={entry.name} aria-pressed={selected}
-    onClick={() => picture && pick(selectionOf(picture, entry.name))}>
+    onClick={() => picture && pick(new CameraPicture(picture, entry.name))}>
     <canvas ref={preview} width={256} height={160} hidden={!!error} />
     {error && 'Unavailable'}
     <span>{entry.name}</span>
@@ -58,7 +58,7 @@ function Picture({ files, entry, selected, pick }: {
 
 const pageSize = 6;
 export function CameraPictures({ files, selection, select, upload }: {
-  files?: CameraFiles; selection?: Selection; select: (next: Selection) => void; upload: () => void;
+  files?: CameraFiles; selection?: CameraPicture; select: (next: CameraPicture) => void; upload: () => void;
 }) {
   const [entries, list] = useState<FileEntry[]>([]);
   const [error, fail] = useState('');

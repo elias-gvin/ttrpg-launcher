@@ -1,9 +1,11 @@
 /// <reference types="vite/client" />
+import type { CameraPicture } from '../state/cameraPicture';
+
 export type CameraBackground =
   | { mode: 'off' }
   | { mode: 'soft' | 'blur' }
-  | { mode: 'image'; image: File }
-  | { mode: 'green'; image?: File };
+  | { mode: 'image'; image: CameraPicture }
+  | { mode: 'green'; image?: CameraPicture };
 
 export const BACKGROUND_OFF: CameraBackground = { mode: 'off' };
 
@@ -207,7 +209,7 @@ export async function processCamera(
       await video.play();
       if (closed) return;
       if ('image' in background && background.image) {
-        const bitmap = await backdrop(background.image);
+        const bitmap = await backdrop(background.image.file);
         if (closed) return bitmap.close();
         image = bitmap;
       }

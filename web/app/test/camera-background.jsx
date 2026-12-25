@@ -5,7 +5,7 @@ import { Room } from '../src/rtc/room';
 import { CameraPreview } from '../src/ui/CameraPreview';
 import { useCallMedia } from '../src/ui/useCallMedia';
 
-export function setup(width = 300, height = 150) {
+export function setup(width = 300, height = 150, files) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -55,7 +55,7 @@ export function setup(width = 300, height = 150) {
     return preview && element(CameraPreview, {
       track: current.camTrack, background: current.cameraBackground,
       liveCamera: current.camOn ? stream.getVideoTracks()[0] : null,
-      onApply: current.changeCameraBackground, onClose: () => root.unmount(),
+      files, onApply: current.changeCameraBackground, onClose: () => window.fixture.preview(false),
     });
   }
   const render = () => root.render(element(App));
