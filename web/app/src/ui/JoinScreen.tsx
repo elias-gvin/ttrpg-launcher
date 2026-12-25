@@ -198,6 +198,7 @@ export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
               ? 'Headphones help prevent echo.'
               : 'You can still join to listen and watch.'}
           </div>
+          <a className="small" href="./guide/" target="_blank" rel="noreferrer">Guide</a>
           <button className="primary" disabled={!ready}>{gm ? 'Open table' : watch ? 'Watch table' : 'Join table'}</button>
         </div>
       </form>

@@ -2,6 +2,7 @@ import { createReadStream, existsSync, readdirSync, readFileSync, statSync } fro
 import { join, relative, sep } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { publicGuide } from './guide/build.mjs';
 
 /**
  * Excalidraw's fonts (the board, N10), served from this site under excalidraw-assets/
@@ -41,7 +42,7 @@ function excalidrawFonts(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), excalidrawFonts()],
+  plugins: [react(), excalidrawFonts(), publicGuide()],
   // Relative paths, so the built site works from any folder of a static host.
   base: './',
   test: { environment: 'node', include: ['src/**/*.test.ts'] },

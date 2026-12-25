@@ -27,6 +27,10 @@ Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if i
 
 For manual testing, [open a disposable GM workspace](http://127.0.0.1:5173/#store=test&fake=1). The browser retains this workspace across reloads. `fake=1` supplies synthetic devices and `auto=1` skips the join form. Use test invitations only.
 
+## Public guide
+
+Open `/guide/` in Vite dev or the built site. The article allowlist and descriptions are in `guide/build.mjs`, and the Markdown sources are in `guide/pages/`. Update the allowlist when adding an article. The build checks local links and exports each page as Markdown, as well as root `llms.txt` and `llms-full.txt`. Add external links to the public allowlist after checking their destinations.
+
 ## Storage
 
 The GM's folder includes `table.json` and one directory under `games/` per game. Each game keeps invitations and keys in `game.json`, the board in `board.excalidraw`, session logs in `logs/` and GM files in `files/gm/`. Keep the entire folder private. Back it up before moving a game. Players can keep personal files in browser storage or a dedicated folder.

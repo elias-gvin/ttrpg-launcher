@@ -1,0 +1,28 @@
+# Game Master
+
+## Create a game and invite people
+
+Choose a workspace folder to store games, invitations, GM files, boards and logs. The game picker in **Game settings** opens existing games or creates a new one. Use **People** for seats, guest links and spectator links. A personal invitation can also give its holder access to the seat's available files, so send it individually.
+
+- **Permanent player** has a reusable seat, a profile and personal files for that game. The seat can be active on one device at a time.
+- **Guest** uses a shared link, waits for a session, and has no permanent files. The GM can require approval for guests and spectators in **People**. Approval is off by default.
+- **Spectator** uses the spectator link, waits for the session and sees the published table. Spectators can comment to their own audience and optionally include the GM.
+- **OBS** uses a separate recording link. It waits for the session and receives only its selected output.
+
+In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat retires it. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
+
+## Start, leave and end
+
+1. Use **Join table** for the call, chat and public dice before play. As soon as you choose **Start session**, the same table gains access to active-session features.
+2. Switch between **Table** and **Game settings** during a session to adjust people, quality, appearance or recording links. The call and timer continue while you change views.
+3. Use **End session** to close play for everyone. Regular participants can stay at the table. Guests and spectators are removed from play and OBS waits for the next start. Use **Leave table** to close your own connection.
+
+If the GM reloads, regular players can continue while connected. The GM can return to the same timer. Restart browser capture when prompted. If everyone who can keep the session alive disconnects, there is a two-minute return window. If regular players remain without the GM, the session warns at 25 minutes and ends at 30 minutes. Spectators and OBS do not extend either window.
+
+## Change appearance or workspace
+
+Change your own layout, scale and appearance in **Settings** at the table. The GM can enforce a game theme in **Game settings → Appearance**, including colors and big avatars. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.
+
+To move a workspace, choose **Leave table** to disconnect the GM, then choose **Workspace → Change folder…**. Choose **Copy existing files** to keep games and their contents in a new empty folder. Choose **Switch without copying** to open another workspace as it stands. Back up the folder before moving important games.
+
+[Publish a board](board.md) · [Share music](music.md) · [Record a session](recording.md)

@@ -458,6 +458,7 @@ function Gate(p: {
         {p.error && <div className="warn">{p.error}</div>}
         {p.action && <button className="primary" data-act={p.act} onClick={p.onAction}>{p.action}</button>}
         {p.alt && <button className="quiet" onClick={p.onAlt}>{p.alt}</button>}
+        <p><a className="small" href="./guide/" target="_blank" rel="noreferrer">Guide</a></p>
       </div>
     </div>
   );
