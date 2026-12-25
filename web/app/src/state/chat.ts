@@ -301,8 +301,8 @@ export type LogEvent =
   | { type: 'speech'; id: string; on: boolean }
   | { type: 'music-source'; source: 'device' | 'tab' }
   | { type: 'music-track'; track: TrackDetails; repeat?: true }
-  /** Metadata is unavailable while the music stream remains on. */
-  | { type: 'music-track'; track: null }
+  /** The source reported a track end, or its metadata became unavailable. */
+  | { type: 'music-track'; track: null; stopped?: true }
   /** The GM started (on) or stopped music (N12), from an input device or a browser tab. */
   | { type: 'music'; on: boolean; source?: 'device' | 'tab' }
   | { type: 'chat'; item: ChatItem; recovered?: true }

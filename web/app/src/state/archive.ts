@@ -33,8 +33,9 @@ export function validRecord(value: unknown): value is RecordLine {
     case 'scene': return typeof row.name === 'string' && row.name.length <= 255;
     case 'speech': return typeof row.on === 'boolean' && row.actor === row.id;
     case 'music-track': {
-      if (row.track === null) return !('repeat' in row);
-      if (!row.track || typeof row.track !== 'object' || (row.repeat !== undefined && row.repeat !== true)) return false;
+      if (row.track === null) return !('repeat' in row) && (row.stopped === undefined || row.stopped === true);
+      if (!row.track || typeof row.track !== 'object' || 'stopped' in row ||
+          (row.repeat !== undefined && row.repeat !== true)) return false;
       const fields = Object.keys(row.track);
       return fields.length > 0 && fields.every(key => trackFields.some(field => {
         const value = row.track?.[field];

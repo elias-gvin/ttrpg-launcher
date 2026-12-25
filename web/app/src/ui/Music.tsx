@@ -194,7 +194,7 @@ export function MusicMenu(p: { session: Session; music: GmMusic; inputs: MediaDe
             </summary>
             {other.map(inputItem)}
           </details>}
-          <a className="item music-help" href="/guide/music/" role="menuitem" target="_blank" rel="noopener" onClick={p.onClose}>How do I share music?</a>
+          <a className="item music-help" href="./guide/music/" role="menuitem" target="_blank" rel="noopener" onClick={p.onClose}>How do I share music?</a>
           {on && (
             <>
               <hr />

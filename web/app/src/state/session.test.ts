@@ -706,6 +706,11 @@ describe('music (N12)', () => {
       now.mockReturnValue(period + 5000);
       gm.tracks!.update(fakeStream, { ...track, playback: '2' });
       gm.tracks!.update(fakeStream, { ...track, playback: '2' });
+      now.mockReturnValue(period + 5300);
+      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
+      gm.tracks!.update(fakeStream, { stopped: true, playback: '2' });
+      now.mockReturnValue(period + 5500);
+      gm.tracks!.update(fakeStream, { ...track, playback: '3' });
       now.mockReturnValue(period + 6000);
       gm.tracks!.update(fakeStream, null);
       gm.tracks!.update(fakeStream, {});
@@ -722,10 +727,16 @@ describe('music (N12)', () => {
     expect(rows.map(({ track, offsetMs }) => [track, offsetMs])).toEqual([
       [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 1000],
       [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5000],
+      [null, 5300],
+      [{ title: 'Moonrise', artist: 'Example', album: 'Album' }, 5500],
       [null, 6000],
       [{ title: 'x'.repeat(160) }, 7200],
     ]);
-    expect(rows.filter(row => 'repeat' in row)).toEqual([expect.objectContaining({ offsetMs: 5000, repeat: true })]);
+    expect(rows.filter(row => 'repeat' in row)).toEqual([
+      expect.objectContaining({ offsetMs: 5000, repeat: true }),
+      expect.objectContaining({ offsetMs: 5500, repeat: true }),
+    ]);
+    expect(rows.filter(row => 'stopped' in row)).toEqual([expect.objectContaining({ offsetMs: 5300, stopped: true })]);
     expect(rows.every(row => row.actor === game.gmId && row.period === period)).toBe(true);
     expect(readArchive(rows.map(row => JSON.stringify(row)).join('\n'))).toEqual(rows);
     expect(validRecord({ ...rows[0], track: { title: 'song', artwork: 'image' } })).toBe(false);

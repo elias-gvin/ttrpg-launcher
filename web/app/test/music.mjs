@@ -264,7 +264,7 @@ try {
     if (await has(gm, '[data-music-no-device]')) throw new Error('missing optional device shown as a problem');
     if (!await has(gm, '[data-menu=music] button:first-of-type[data-act=music-tab]')) throw new Error('browser tab should be first');
     if (!await has(gm, '[data-menu=music] [data-music-other]:not([open])')) throw new Error('other inputs should start collapsed');
-    if (await attr(gm, '[data-menu=music] .music-help', 'href') !== '/guide/music/') throw new Error('music guide link missing');
+    if (await attr(gm, '[data-menu=music] .music-help', 'href') !== './guide/music/') throw new Error('music guide link missing');
     await click(gm, '[data-music-other] summary');
     if (!await has(gm, '[data-music-other][open] [data-act=music-device]')) throw new Error('other inputs should open');
     await click(gm, '[data-act=music-menu]');

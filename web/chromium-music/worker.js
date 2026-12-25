@@ -104,25 +104,35 @@ function label(share, track, retry = false) {
   return share.delivery;
 }
 
+function publish(share, track) {
+  const key = JSON.stringify(track);
+  if (key === share.published) return;
+  share.published = key;
+  void label(share, track);
+}
+
 async function update(share) {
   if (current !== share) return;
   const result = await optional(run(share.source, readTrack, share.observer)) ?? {};
+  if (current !== share) return;
   const track = share.details ? {
-    title: result.title, artist: result.artist, album: result.album, playback: result.playback,
+    title: result.title, artist: result.artist, album: result.album,
+    playback: result.playback, stopped: result.stopped,
   } : {};
-  if (share.cover) {
-    if (share.image !== result.image) {
-      share.image = result.image;
-      share.artwork = result.image ? await optional(run(share.source, thumbnail, result.image)) : undefined;
+  const image = share.cover && result.image || undefined;
+  const key = JSON.stringify({ track, image });
+  if (key !== share.last?.key) {
+    const cover = share.last?.cover?.image === image ? share.last?.cover : image ? { image } : undefined;
+    const observation = share.last = { key, cover };
+    publish(share, cover?.artwork ? { ...track, artwork: cover.artwork } : track);
+    if (cover && !cover.artwork) {
+      cover.request ??= optional(run(share.source, thumbnail, image)).then(artwork => cover.artwork = artwork);
+      void cover.request.then(artwork => {
+        if (artwork && current === share && share.last === observation) publish(share, { ...track, artwork });
+      });
     }
-    track.artwork = share.artwork;
   }
-  const key = JSON.stringify(track);
-  if (key !== share.last) {
-    share.last = key;
-    await label(share, track);
-  }
-  if (current === share) share.timer = setTimeout(() => update(share), 2000);
+  share.timer = setTimeout(() => update(share), 2000);
 }
 
 async function observe(share) {

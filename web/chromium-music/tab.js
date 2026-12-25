@@ -7,18 +7,25 @@ export function readTrack(observer) {
     // single audible media element and treat a return to the start as a replay.
     const key = Symbol.for('ttrpg.ninja.musicPlayback');
     const state = window[key]?.observer === observer ? window[key] : { observer, plays: 0 };
-    const playing = [...document.querySelectorAll('audio, video')]
-      .filter(el => !el.paused && !el.ended && !el.muted && el.volume > 0);
+    const audible = [...document.querySelectorAll('audio, video')].filter(el => !el.muted && el.volume > 0);
+    const playing = audible.filter(el => !el.paused && !el.ended);
+    window[key] = state;
+    if (playing.length === 0 && audible.includes(state.element) && (state.element.ended || state.stopped)) {
+      state.stopped = true;
+      return { stopped: true, playback: observer + ':' + state.plays };
+    }
     const [element] = playing.length === 1 ? playing : [];
     if (element && !element.seeking) {
       const position = element.currentTime;
-      if (state.element === element && position < 2.5 && state.position - position >= 2.5) state.plays++;
+      if (state.element === element && (state.stopped || (position < 2.5 && state.position - position >= 2.5))) {
+        state.plays++;
+      }
       state.position = position;
       state.element = element;
     } else if (!element && playing.length > 1) {
       state.element = undefined;
     }
-    window[key] = state;
+    state.stopped = false;
     playback = observer + ':' + state.plays;
   }
   const m = navigator.mediaSession?.metadata;
