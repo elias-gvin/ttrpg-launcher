@@ -5,6 +5,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, explainMediaError, openTrack, playTestSound, watchLevel, type Devices, type SoundTest } from '../rtc/media';
+import { BACKGROUND_LABELS, type CameraBackground } from '../rtc/cameraBackground';
 import { CameraPreview } from './CameraPreview';
 import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
 import { GRID_SHARE_SPAN, LAYOUTS, type LayoutPref } from './layout';
@@ -200,6 +201,8 @@ export interface DeviceProps {
   /** The microphone as it comes from the device, for the level bar. */
   micTrack?: MediaStreamTrack;
   camTrack?: MediaStreamTrack;
+  cameraBackground?: CameraBackground;
+  onCameraBackground?: (setting: CameraBackground) => Promise<boolean>;
   micOn: boolean;
   cleanup: boolean;
   onCleanup: (on: boolean) => void;
@@ -332,9 +335,11 @@ export function DeviceSettings(p: DeviceProps) {
             {p.devices.cameras.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
           </select>
           <button type="button" className="set-step" data-act="preview-camera" aria-label="Preview camera" aria-haspopup="dialog"
-            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>Preview</button>
+            onClick={() => setPreview({ track: p.camTrack, deviceId: p.camId })}>{p.onCameraBackground ? 'Preview & background' : 'Preview'}</button>
         </div>
-        {preview && <CameraPreview {...preview} onClose={() => setPreview(undefined)} />}
+        {p.cameraBackground && <div className="faint small">Background · {BACKGROUND_LABELS[p.cameraBackground.mode]}</div>}
+        {preview && <CameraPreview {...preview} background={p.cameraBackground} onApply={p.onCameraBackground}
+          onClose={() => setPreview(undefined)} />}
         <CameraResolution />
       </section>
 

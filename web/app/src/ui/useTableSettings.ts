@@ -37,6 +37,8 @@ export function useTableSettings(session: Session, media: CallMedia) {
     onDevice: (kind, deviceId) => void switchDevice(kind, deviceId),
     micTrack,
     camTrack,
+    cameraBackground: media.cameraBackground,
+    onCameraBackground: session.saveData ? undefined : media.changeCameraBackground,
     micOn,
     cleanup,
     onCleanup: (on) => void changeCleanup(on),

@@ -40,8 +40,32 @@ function excalidrawFonts(): Plugin {
   };
 }
 
+/** Self-host the WebAssembly runtime for the lazy camera segmentation worker. */
+function cameraSegmentation(): Plugin {
+  const root = join(__dirname, 'node_modules/@mediapipe/tasks-vision/wasm');
+  const files = ['vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm'];
+  return {
+    name: 'camera-segmentation-assets',
+    configureServer(server) {
+      server.middlewares.use('/camera-segmentation/', (req, res, next) => {
+        const name = (req.url ?? '').split('?')[0].replace(/^\/+/, '');
+        if (!files.includes(name)) return next();
+        res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' :
+          name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+        createReadStream(join(root, name)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const name of files) {
+        this.emitFile({ type: 'asset', fileName: `camera-segmentation/${name}`, source: readFileSync(join(root, name)) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), excalidrawFonts()],
+  plugins: [react(), excalidrawFonts(), cameraSegmentation()],
+  optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
   // Relative paths, so the built site works from any folder of a static host.
   base: './',
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
