@@ -7,6 +7,7 @@ import os
 import struct
 import subprocess as sp
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -93,26 +94,32 @@ def thumbnail(url, cache):
         return None
 
 
+def player_properties(bus, owner):
+    return dbus.Interface(bus.get_object(owner, PATH), PROPS)
+
+
 def read_track(bus, owner, player, options):
-    props = dbus.Interface(bus.get_object(owner, PATH), PROPS)
-    if props.Get(PLAYER, "PlaybackStatus", timeout=1) != "Playing":
-        return {}, None
+    props = player_properties(bus, owner)
+    status = props.Get(PLAYER, "PlaybackStatus", timeout=1)
+    details = options.get("details") is True
+    if status != "Playing":
+        return {"stopped": True} if details and status == "Stopped" else {}, None, None
     meta = props.Get(PLAYER, "Metadata", timeout=1)
     track = {}
-    if options.get("details") is True:
+    if details:
         for field in ("title", "artist", "album"):
             value = meta.get("xesam:" + field)
             if isinstance(value, list):
                 value = ", ".join(s for s in value if isinstance(s, str))
             if isinstance(value, str) and value.strip():
                 track[field] = value.strip()[:160]
-    if options.get("cover") is True:
+    cover = None
+    url = meta.get("mpris:artUrl")
+    if options.get("cover") is True and url:
         root = (Path.home() / ".var/app" / VLC / "cache" if player[0] == "flatpak"
                 else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"))
-        image = thumbnail(str(meta.get("mpris:artUrl", "")), root / "vlc/art")
-        if image:
-            track["artwork"] = image
-    return track, meta.get("mpris:trackid")
+        cover = str(url), root / "vlc/art"
+    return track, meta.get("mpris:trackid"), cover
 
 
 class TrackObservation:
@@ -121,8 +128,11 @@ class TrackObservation:
         self.playback = uuid4().hex
 
     def update(self, track, track_id, restarted=False):
-        if any(field in track for field in ("title", "artist", "album")):
-            if restarted or (track_id and self.track_id and track_id != self.track_id):
+        if track.get("stopped") is True:
+            track = {"stopped": True, "playback": self.playback}
+        elif any(field in track for field in ("title", "artist", "album")):
+            was_stopped = self.last and self.last.get("stopped") is True
+            if restarted or was_stopped or (track_id and self.track_id and track_id != self.track_id):
                 self.playback = uuid4().hex
             track = {**track, "playback": self.playback}
         self.track_id = track_id
@@ -146,35 +156,65 @@ def observe(options):
     pinned = owner = pending = None
     restarted = False
     observation = TrackObservation()
+    cover_key = cover_future = cover_ready = last_sent = None
 
     def snapshot():
         nonlocal pinned, owner
         graph = json.loads(sp.check_output(["pw-dump"], timeout=2))
         player = routed_player(graph)
         if not player or (pinned and pinned != player):
+            # VLC can remove its output ports at Stop. Confirm only playback
+            # status from the same previously matched owner after a port loss.
+            if owner and observation.last and "playback" in observation.last:
+                props = player_properties(bus, owner)
+                if props.Get(PLAYER, "PlaybackStatus", timeout=1) == "Stopped":
+                    return {"stopped": True}, None, None
             owner = None
-            return {}, None
+            return {}, None, None
         pinned = player
         names = {bus.get_name_owner(name) for name in bus.list_names()
                  if name == SERVICE or name.startswith(SERVICE + ".")}
         matches = [name for name in names if identity(bus, name) == player]
         if len(matches) != 1:
             owner = None
-            return {}, None
+            return {}, None, None
         owner = matches[0]
         return read_track(bus, owner, player, options)
 
+    def publish():
+        nonlocal last_sent
+        payload = observation.last
+        if cover_ready:
+            payload = {**payload, "artwork": cover_ready}
+        if payload != last_sent:
+            send(payload)
+            last_sent = payload
+
+    def decoded(future):
+        nonlocal cover_ready
+        if future is cover_future:
+            cover_ready = future.result()
+            publish()
+        return False
+
     def refresh():
-        nonlocal pending, restarted
+        nonlocal pending, restarted, cover_key, cover_future, cover_ready
         pending = None
         try:
-            track, track_id = snapshot()
+            track, track_id, cover = snapshot()
         except (OSError, ValueError, KeyError, configparser.Error, dbus.DBusException, sp.SubprocessError):
-            track, track_id = {}, None
-        payload = observation.update(track, track_id, restarted)
+            track, track_id, cover = {}, None, None
+        observation.update(track, track_id, restarted)
         restarted = False
-        if payload is not None:
-            send(payload)
+        key = (track_id, cover) if cover else None
+        if key != cover_key:
+            cover_key, cover_ready = key, None
+            if cover_future:
+                cover_future.cancel()
+            cover_future = executor.submit(thumbnail, *cover) if cover else None
+            if cover_future:
+                cover_future.add_done_callback(lambda future: GLib.idle_add(decoded, future))
+        publish()
         return False
 
     def schedule():
@@ -213,13 +253,16 @@ def observe(options):
         return True
 
     # No player controls or audio routing run in this process.
-    with sp.Popen(["pw-link", "-ml"], stdout=sp.PIPE, stdin=sp.DEVNULL) as events:
+    with ThreadPoolExecutor(max_workers=1) as executor, sp.Popen(
+            ["pw-link", "-ml"], stdout=sp.PIPE, stdin=sp.DEVNULL) as events:
         try:
             GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, closed)
             GLib.io_add_watch(events.stdout.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, ports)
             refresh()
             loop.run()
         finally:
+            if cover_future:
+                cover_future.cancel()
             events.terminate()
             bus.close()
 
