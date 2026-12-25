@@ -2,7 +2,17 @@
 
 A GM can share a Chromium tab’s audio with one active table. The GM chooses whether to include track details and cover art. Players use the existing music bar and need no extension.
 
-## Update to 0.2.0
+## Signed Linux preview
+
+Follow the [Linux installation guide](https://develop.ttrpg-ninja.pages.dev/guide/music/#linux-automatic-updates). Only the signed preview receives automatic updates from develop. Disable the unpacked copy first. Run `python3 web/linux-music/register.py --preview` once if using VLC metadata.
+
+### Publishing a preview
+
+Increase the version in manifest.json. From the repository root run `python3 web/package-music.py` on Linux with Chromium and OpenSSL. The signing key is stored locally at `~/.local/share/ttrpg-ninja/music-develop.pem`. Keep a secure backup outside Git. Losing the key requires a new extension ID and reinstall.
+
+Run `python3 web/package-music.py --check` and commit both files under web/app/public/extensions along with the source. CI compares the feed and packaged files to source. Pages serves them on the next develop deployment. Keep a separate key and feed for any future stable release.
+
+## Updating an unpacked copy
 
 Stop sharing before updating the unpacked folder in place. In `chrome://extensions` click **Reload** for TTRPG.Ninja Music, check the version, then reload the table and player tabs. Keep the extension ID and path if you have a VLC registration. Use the updated Linux helper from the same checkout.
 

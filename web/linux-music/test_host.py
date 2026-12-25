@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from host import VLC, TrackObservation, read_track, routed_player, thumbnail
-from register import register
+from register import PREVIEW, register
 
 
 def node(index, name, kind, **props):
@@ -125,6 +125,12 @@ class Desktop(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 register("b" * 32, Path(tmp))
             self.assertEqual(saved, manifest.read_bytes())
+            register(PREVIEW, Path(tmp), migrate=True)
+            self.assertIn(PREVIEW, manifest.read_text())
+            self.assertNotIn("a" * 32, manifest.read_text())
+            manifest.write_text(manifest.read_text().replace("host.py", "other.py"))
+            with self.assertRaises(FileExistsError):
+                register(PREVIEW, Path(tmp), migrate=True)
 
 
 if __name__ == "__main__":

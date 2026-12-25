@@ -11,6 +11,14 @@
 
 With ordinary tab or device capture, local monitoring starts muted. If you already hear the source through your headphones, leave it muted to avoid duplicate playback. An input marked as a system output monitor can transmit all desktop sounds including the call. Use a dedicated source to avoid echo.
 
+## Linux automatic updates
+
+1. Stop sharing and disable any unpacked TTRPG.Ninja Music copy. [Download the signed Linux preview](https://develop.ttrpg-ninja.pages.dev/extensions/music.crx) from the test site. This channel receives test releases.
+2. In desktop Chromium on Linux, open `chrome://extensions`, enable **Developer mode** if needed, drag the downloaded `music.crx` onto the page and confirm. Check the ID `pdjbdkcgcbjmekapkbncnladpdjlaajb`. Chromium periodically checks for updates. Use **Update** to check manually.
+3. Reload the GM and music tabs. Start a session and use **Share audio** on the playing tab. For VLC details run `python3 web/linux-music/register.py --preview` from the repository root. This replaces the old ID for the same helper. The Linux helper itself updates separately.
+
+If your browser blocks external extensions, use the unpacked option below. Players need no extension.
+
 ## Get the optional helpers
 
 Download the development branch as a ZIP from the [project on GitHub](https://github.com/elias-gvin/ttrpg-ninja/tree/develop) with **Code → Download ZIP**, then extract it. You can also clone it with Git.
@@ -20,13 +28,13 @@ git clone --branch develop https://github.com/elias-gvin/ttrpg-ninja.git
 cd ttrpg-ninja
 ```
 
-The Chromium extension is in `web/chromium-music`. To update, stop sharing, update that folder in place, open `chrome://extensions` and click **Reload** on TTRPG.Ninja Music. Check for version **0.2.0**. Reload the table and music tabs before sharing again. Run the Linux helper commands from the extracted or cloned repository root.
+The Chromium extension is in `web/chromium-music`. To update, stop sharing, update that folder in place, open `chrome://extensions` and click **Reload** on TTRPG.Ninja Music. Reload the table and music tabs before sharing again. Run the Linux helper commands from the extracted or cloned repository root.
 
 ## YouTube and YouTube Music in Chromium
 
 Optional track details and cover art require the GM extension and the site's music extension integration. Players need only the ordinary table.
 
-1. [Get the optional helpers](#get-the-optional-helpers). In desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `web/chromium-music` folder containing the manifest.
+1. Use the [signed Linux preview](#linux-automatic-updates) or [get the optional helpers](#get-the-optional-helpers). For an unpacked installation in desktop Chromium 116 or later, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the `web/chromium-music` folder containing the manifest.
 2. Start a GM session. For a local game at `http://127.0.0.1`, click the extension on the GM tab once to grant temporary access. Repeat after closing that tab.
 3. Play music in a dedicated YouTube or YouTube Music tab. Open the extension **on the playing tab**, check the target table, optionally select **Track details** and **Cover art**, then choose **Share audio**. This capture replaces the current source.
 4. Check the mix in the game. Chromium silences the captured tab's usual playback for this extension, so the game monitors it for the GM. Close the popup to return to the game. Use **Stop** on the table or **Stop sharing** in the extension to finish.

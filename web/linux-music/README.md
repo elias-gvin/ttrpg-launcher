@@ -27,6 +27,8 @@ The version 2 timeline records the available player state and position with **Tr
 
 The reader needs Python 3.9+, dbus-python, PyGObject, `pw-dump` and `pw-link`. FFmpeg is optional for local covers. The tested combination is desktop Chromium and VLC Flatpak. Native VLC is recognized only when the playback process and MPRIS owner match. Packaging and sandbox differences can prevent detection.
 
+For the [signed Linux preview](https://develop.ttrpg-ninja.pages.dev/guide/music/#linux-automatic-updates), run `python3 web/linux-music/register.py --preview` once and skip to step 3. This switches the allowed ID for this helper only. A different checkout requires manual review. Browser updates leave the helper untouched.
+
 1. Use a GM page with `features.musicExtension` enabled and [load the unpacked extension](../chromium-music/README.md). Copy its 32-letter ID from `chrome://extensions`.
 2. Run the following command as the same user, replacing `EXTENSION_ID`. Keep this checkout in place.
 

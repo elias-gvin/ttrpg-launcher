@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TTRPG.Ninja Music",
   "description": "Share tab audio or add desktop track details with your active TTRPG.Ninja table.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "tabCapture", "nativeMessaging"],
   "host_permissions": [

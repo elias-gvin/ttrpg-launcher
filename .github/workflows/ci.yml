@@ -32,6 +32,8 @@ jobs:
             BASE=origin/develop
           fi
           ci/commit-msg --range "$BASE" "$TIP"
+      - name: Check signed music package against sources
+        run: python3 web/package-music.py --check
       - name: Check commit and release rules
         run: ci/test
 

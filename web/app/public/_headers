@@ -1,0 +1,6 @@
+/extensions/*.crx
+  Content-Type: application/x-chrome-extension
+  Cache-Control: no-cache
+/extensions/updates.xml
+  Content-Type: application/xml
+  Cache-Control: no-cache
