@@ -12,15 +12,18 @@ try {
     executablePath: process.env.CHROME || '/usr/bin/chromium',
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
-  const page = await browser.newPage();
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  await page.setRequestInterception(true);
-  // Local board, recording and sync fixtures.
-  page.on('request', r => r.url() === base + 'config.js'
-    ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true, boardAnnotations: true}};'})
-    : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
-  await page.goto(base + '#store=test');
+  const fixturePage = async context => {
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    await page.setRequestInterception(true);
+    page.on('request', r => r.url() === base + 'config.js'
+      ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true, boardAnnotations: true}};'})
+      : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
+    await page.goto(base + '#store=test');
+    return page;
+  };
+  const page = await fixturePage(browser);
   const name = '[data-section=new-game] input';
   await page.waitForSelector(name);
   await page.type(name, 'Disposable');
@@ -54,6 +57,83 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(window.saved).elements.length), 2);
   console.log('Imported board survives save failure, retry and remount.');
 
+  const saved = await page.evaluate(() => window.saved);
+  assert.equal(JSON.parse(saved).appState.theme, undefined);
+  const counters = await page.evaluate(() => [window.sceneReports, window.boardWrites]);
+  await page.$eval('[data-board]', el => { el.original = true; });
+
+  const pixels = async (target, theme) => {
+    await target.bringToFront();
+    const selector = '[data-board] .excalidraw';
+    await target.waitForFunction((sel, dark) => {
+      const area = document.querySelector(sel);
+      return area?.classList.contains('theme--dark') === dark &&
+        area.querySelector('canvas.static')?.width > 0;
+    }, {}, selector, theme === 'dark');
+    await target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const clip = await (await target.$(selector)).boundingBox();
+    const png = await target.screenshot({ clip, encoding: 'base64' });
+    return target.evaluate(async data => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const rgba = ctx.getImageData(0, 0, img.width, img.height).data;
+      let warm = 0, green = 0, light = 0, dark = 0;
+      for (let i = 0; i < rgba.length; i += 4) {
+        const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
+        if (r > g + 35 && g > b + 12 && r > 165) warm++;
+        if (g > r + 28 && g > b + 18) green++;
+        if (r + g + b > 650) light++;
+        if (r + g + b < 160) dark++;
+      }
+      return { warm, green, light, dark };
+    }, png);
+  };
+  const checkMap = async (target, theme) => {
+    const { warm, green, light, dark } = await pixels(target, theme);
+    assert.ok(warm > 500 && green > 500, `Map colors in ${theme} theme: ${warm} warm, ${green} green pixels`);
+    assert.ok(theme === 'light' ? light > dark : dark > light, `Canvas contrast in ${theme} theme`);
+  };
+  const mountPeer = async on => {
+    const context = await browser.createBrowserContext();
+    const peer = await fixturePage(context);
+    await peer.evaluate(async (board, method) => {
+      window.saved = board;
+      await import('/test/isolated.jsx');
+      window.deviceTheme('light');
+      window[method]('player');
+    }, saved, on);
+    await peer.waitForSelector('[data-board=view][data-els="2"]');
+    return [context, peer];
+  };
+
+  const [playerContext, player] = await mountPeer('viewer');
+  const [obsContext, obs] = await mountPeer('recordBoard');
+  await page.evaluate(() => window.deviceTheme('light'));
+  await checkMap(page, 'light');
+  await page.evaluate(() => window.deviceTheme('dark'));
+  await checkMap(page, 'dark');
+  await checkMap(player, 'light');
+  await checkMap(obs, 'dark');
+  await player.evaluate(() => window.tableTheme('dark'));
+  await checkMap(player, 'dark');
+  await player.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+  await player.evaluate(() => { window.tableTheme(undefined); window.deviceTheme('system'); });
+  await player.waitForSelector('[data-board] .excalidraw.theme--dark');
+  await player.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await checkMap(player, 'light');
+  assert.equal(await page.$eval('[data-board]', el => el.original), true);
+  assert.deepEqual(await page.evaluate(() => [window.sceneReports, window.boardWrites]), counters);
+  await playerContext.close();
+  await obsContext.close();
+  await page.bringToFront();
+  console.log('The editor, player and OBS display the local theme and legible map colors. Theme switches do not remount or save the board.');
+
   for (const role of ['player', 'guest', 'spectator', 'rec']) {
     await page.evaluate(role => window.viewer(role), role);
     await page.waitForSelector('[data-board=view][data-grid=true][data-els="2"]');
@@ -61,14 +141,20 @@ try {
     await page.waitForSelector('[data-board=view][data-grid=false][data-els="2"]');
     assert.equal(await page.$('[data-board=view] [data-testid=toolbar-rectangle]'), null);
   }
-  assert.equal(await page.$('[data-pen]'), null);
+  assert.equal(await page.$('[data-brush]'), null);
   const viewport = page.viewport();
   await page.setViewport({width:390,height:844,deviceScaleFactor:2});
   await page.evaluate(() => window.viewer('player'));
-  await page.waitForSelector('[data-pen]',{visible:true});
-  await page.click('[data-pen]');
-  await page.waitForSelector('[aria-label="Pen width"]');
-  await page.select('[aria-label="Pen width"]','8');
+  await page.waitForSelector('[data-brush]',{visible:true});
+  await page.focus('[data-brush]');
+  await page.keyboard.press('Enter');
+  const widths = '[aria-label="Brush width"]';
+  await page.waitForSelector(`${widths} [aria-label="Medium Brush"][aria-pressed=true]`);
+  const dots = await page.$$eval(`${widths} button span`, spans => spans.map(el => el.getBoundingClientRect().width));
+  assert.deepEqual(dots, [4, 8, 16]);
+  await page.focus(`${widths} [aria-label="Thick Brush"]`);
+  await page.keyboard.press('Space');
+  await page.waitForSelector(`${widths} [aria-label="Thick Brush"][aria-pressed=true]`);
   const touch = await page.createCDPSession();
   await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true});
   await page.touchscreen.touchStart(70,300);
@@ -82,10 +168,13 @@ try {
   await page.waitForSelector('[aria-label="Redo my last action"]:enabled');
   await page.click('[aria-label="Redo my last action"]');
   await page.waitForFunction(() => window.inkSession.layer.marks.length===1);
+  await page.focus(`${widths} [aria-label="Thick Brush"]`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-brush][aria-pressed=false]:focus');
   await touch.send('Emulation.setTouchEmulationEnabled', {enabled:false});
   await touch.detach();
   await page.setViewport(viewport);
-  console.log('Read-only board and live grid changes survive remount across viewer modes.');
+  console.log('Viewer modes keep the board read-only. Brush widths work by keyboard and touch strokes retain their selected width.');
   await page.evaluate(() => window.showChat(true));
   await page.waitForSelector('[data-chat-to]');
   await page.select('[data-chat-to]', 'a');

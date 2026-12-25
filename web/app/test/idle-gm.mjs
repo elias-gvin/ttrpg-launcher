@@ -506,7 +506,7 @@ try {
   await (await wait('.marks-tools summary')).click();
   await (await wait('[data-allow-marks]')).click();
   await wait('.marks-tools button:disabled');
-  assert.equal(await page.$('[data-pen]'), null);
+  assert.equal(await page.$('[data-brush]'), null);
   await page.click('[data-allow-marks]');
   await page.click('.marks-tools summary');
   const shortcut = async key => {

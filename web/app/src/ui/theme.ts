@@ -60,6 +60,15 @@ export const ownBackground = (bg: { dark?: string; light?: string } | undefined,
 /** The base shown when the person's own choice is in force. */
 export const baseFor = (t: ThemePref): ThemeBase => (t === 'system' ? (system?.matches ? 'light' : 'dark') : t);
 
+/** The effective base, including a table or recording page override. */
+export const appliedTheme = (): ThemeBase => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+
+export function subscribeAppliedTheme(listener: () => void): () => void {
+  const observer = new MutationObserver(listener);
+  observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
 function apply(): void {
   const prefs = loadPrefs();
   const own = prefs.theme ?? 'system';

@@ -78,6 +78,13 @@ export const BoardIcon = ({ size }: P) => (
   </Svg>
 );
 
+export const BrushIcon = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="m10 13 8.5-9.5a1.8 1.8 0 0 1 2.5 2.5L12 15.5" />
+    <path d="M12 15.5c1 2.5-1 5-4 5H3c1.5-1 2-1.5 2-3a4 4 0 0 1 7-2Z" />
+  </Svg>
+);
+
 /** Nothing shown in the middle. */
 export const NothingIcon = ({ size }: P) => (
   <Svg size={size}>

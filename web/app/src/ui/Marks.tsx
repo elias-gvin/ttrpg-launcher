@@ -3,10 +3,18 @@ import type { AppState } from '@excalidraw/excalidraw/types';
 import type { Session } from '../state/session';
 import { fitStroke } from '../state/pen';
 import type { Point, Stroke } from '../state/marks';
+import { BrushIcon } from './icons';
+
+const BRUSH_WIDTHS = [
+  { width: 2, label: 'Thin' },
+  { width: 4, label: 'Medium' },
+  { width: 8, label: 'Thick' },
+];
 
 type Camera = Pick<AppState,'scrollX'|'scrollY'|'zoom'|'width'|'height'>;
 export function Marks({session, viewport}: {session:Session; viewport:{current:(app:AppState)=>void}}) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const brush = useRef<HTMLButtonElement>(null);
   const camera = useRef<Camera | undefined>(undefined);
   const draft = useRef<Stroke | undefined>(undefined);
   const pending = useRef(new Map<string,{stroke:Stroke; timer:ReturnType<typeof setTimeout>}>());
@@ -117,13 +125,26 @@ export function Marks({session, viewport}: {session:Session; viewport:{current:(
         <label className="inline"><input data-allow-marks type="checkbox" checked={!!scene} onChange={e => session.allowMarks(e.target.checked)} /> Allow annotations</label>
         {scene && <button disabled={!marks.length} onClick={() => session.allowMarks(true)}>Clear all annotations</button>}
       </details> :
-      <div className="marks-tools ink-tools" role="group" aria-label="Annotations" onKeyDown={e => { if (e.key === 'Escape') setActive(false); e.stopPropagation(); }}>
-        <button data-pen aria-pressed={active} className={active ? 'primary' : ''} onClick={() => setActive(!active)}>Pen</button>
+      <div className="marks-tools ink-tools" role="group" aria-label="Annotations" onKeyDown={e => {
+        if (e.key === 'Escape' && active) {
+          setActive(false);
+          brush.current?.focus();
+        }
+        e.stopPropagation();
+      }}>
+        <button ref={brush} data-brush aria-pressed={active} className={active ? 'primary' : ''} onClick={() => setActive(!active)}>
+          <BrushIcon size={16} /> Brush
+        </button>
         {active && <>
-          <input type="color" aria-label="Pen color" value={color} onChange={e=>setColor(e.target.value)} />
-          <select aria-label="Pen width" value={width} onChange={e=>setWidth(Number(e.target.value))}>
-            {[2,4,8].map(w=><option key={w} value={w}>{w} px</option>)}
-          </select>
+          <input type="color" aria-label="Brush color" value={color} onChange={e=>setColor(e.target.value)} />
+          <div className="brush-widths" role="group" aria-label="Brush width">
+            {BRUSH_WIDTHS.map(size => (
+              <button key={size.width} type="button" aria-label={`${size.label} Brush`} aria-pressed={width === size.width}
+                className={width === size.width ? 'primary' : ''} onClick={() => setWidth(size.width)}>
+                <span aria-hidden style={{ width: size.width * 2 }} />
+              </button>
+            ))}
+          </div>
           <button aria-label="Undo my last action" title="Undo" disabled={!undo.includes(session.author)} onClick={() => session.annotate({action:'undo'})}>↶</button>
           <button aria-label="Redo my last action" title="Redo" disabled={!redo.includes(session.author)} onClick={() => session.annotate({action:'redo'})}>↷</button>
           <button disabled={!mine} onClick={() => session.annotate({action:'clear'})}>Clear mine</button>
