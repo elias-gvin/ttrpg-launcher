@@ -13,10 +13,12 @@ const mock = vi.hoisted(() => ({
   announce: vi.fn(),
   published: null as MediaStream | null,
   events: new EventTarget(),
+  connections: new Map<string, Record<string, unknown>>(),
 }));
 vi.mock('@vdoninja/sdk', () => ({
   default: class {
     addEventListener = mock.events.addEventListener.bind(mock.events);
+    connections = mock.connections;
     view = mock.view;
     stopViewing = mock.stopViewing;
     sendData = mock.sendData;
@@ -56,6 +58,7 @@ const uuid = 'gm-peer';
 beforeEach(() => {
   vi.clearAllMocks();
   mock.events = new EventTarget();
+  mock.connections.clear();
   mock.published = null;
   vi.stubGlobal('MediaStream', Stream);
   vi.stubGlobal('window', new EventTarget());
@@ -104,6 +107,21 @@ describe('waiting room media', () => {
     const late = new Track('video');
     event('track', { streamID: 'gm', uuid, track: late });
     expect(late.stop).toHaveBeenCalled();
+    await room.leave();
+  });
+
+  it('resubscribes without sending a peer-wide bye or closing the microphone connection', async () => {
+    const room = new Room({ ...opts, waitForSession: false });
+    await room.join(stream(), { mic: true, cam: true });
+    event('videoaddedtoroom', { streamID: 'gm', uuid });
+    const publisher = { dataChannel: { close: vi.fn() } };
+    const viewer = { dataChannel: { close: vi.fn() } };
+    mock.connections.set(uuid, { publisher, viewer });
+    await room.setSaveData(true);
+    expect(viewer.dataChannel.close).toHaveBeenCalledOnce();
+    expect(viewer.dataChannel.close.mock.invocationCallOrder[0]).toBeLessThan(mock.stopViewing.mock.invocationCallOrder[0]);
+    expect(publisher.dataChannel.close).not.toHaveBeenCalled();
+    expect(mock.view).toHaveBeenLastCalledWith('gm', { audio: true, video: false });
     await room.leave();
   });
 
@@ -198,6 +216,7 @@ it('hands a seat between two rooms using a separate data-only viewer, then publi
   const old = mock.events;
   await phone.join(stream(), media);
   mock.events = new EventTarget();
+  mock.connections.clear();
   const next = stream();
   await pc.join(next, media);
   event('alert', { message: 'Stream ID is already in use.' });

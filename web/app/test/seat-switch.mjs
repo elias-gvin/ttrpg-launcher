@@ -53,6 +53,29 @@ try {
   await phone.waitForSelector('.table[data-phase=in][data-session=active]', { timeout: 35000 });
   console.log('Permanent seat joined');
 
+  // Replacing a viewer must not end the other person's call. Check the actual
+  // receiving tracks on each page, including the GM's view of the player.
+  const receive = (page, video) => page.waitForFunction(wantVideo => {
+    const stream = document.querySelector('.tile[data-peer]:not([data-me]) video')?.srcObject;
+    const live = t => t.readyState === 'live' && !t.muted;
+    return stream?.getAudioTracks().some(live) && stream.getVideoTracks().some(live) === wantVideo;
+  }, {}, video);
+  await phone.setViewport({ width: 1024, height: 768 });
+  await phone.waitForSelector('.table:not(.phone)');
+  await Promise.all([receive(gm, true), receive(phone, true)]);
+  assert.equal(await phone.$('[data-act=save-data]'), null);
+  await click(phone, '[data-act=settings-toggle]');
+  await click(phone, '[data-act=settings-data]');
+  await phone.waitForSelector('[data-act=save-data]:enabled:checked');
+  await Promise.all([receive(gm, false), receive(phone, false)]);
+  await click(phone, '[data-act=settings-toggle]');
+  await click(phone, '[data-act=save-data]');
+  await phone.waitForSelector('[data-act=enable-camera]:enabled');
+  await Promise.all([receive(gm, false), receive(phone, true)]);
+  await phone.setViewport({ width: 390, height: 820 });
+  await phone.waitForSelector('.table.phone');
+  console.log('Both sides keep voice in low bandwidth mode. Only remote video resumes automatically.');
+
   const guest = await open(guestUrl + '&fake=1&auto=1&name=Temporary');
   await gm.waitForSelector('.join-requests', { timeout: 35000 });
   await guest.waitForFunction(() => document.body.innerText.includes('Waiting for GM approval'));

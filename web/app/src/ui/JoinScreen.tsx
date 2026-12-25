@@ -3,7 +3,8 @@ import type { JoinLink } from '../protocol/link';
 import { canPickSpeakers, capture, fakeCapture, listDevices, watchLevel, type Devices } from '../rtc/media';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { AvatarPicker } from './Profile';
-import { usePhoneLayout } from './phone';
+import { isTouchPhone } from './phone';
+import { LowBandwidth } from './LowBandwidth';
 import { Avatar } from './Tile';
 
 export interface JoinResult {
@@ -32,10 +33,9 @@ export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
   const linkId = link.id ?? link.guest;
   const nameKey = linkId ? `${link.room}:${linkId}` : null;
   const watch = link.role === 'watch';
-  const mobilePlayer = usePhoneLayout() && !!link.gm && !gm;
-  const [preferLowBandwidth, setPreferLowBandwidth] = useState(() => link.saveData || (prefs.saveData ??
-    matchMedia('(pointer: coarse) and (max-width: 700px)').matches));
-  const saveData = mobilePlayer && preferLowBandwidth;
+  const canSaveData = !!link.gm && !gm;
+  const [saveData, setSaveData] = useState(() => canSaveData &&
+    (prefs.saveData ?? (link.saveData || isTouchPhone())));
   // A shared link (guest or spectator) is used by different people, so nothing is
   // remembered for it beyond this tab: every guest starts with a blank name and picture
   // (GM, 2026-12-17). The tab keeps them, so a reload does not ask again.
@@ -181,9 +181,8 @@ export function JoinScreen({ link, onJoin, gm, fixedAvatar }: Props) {
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ask your GM" />
               </label>
             )}
-            {mobilePlayer && <label className="data-choice"><span><input type="checkbox" data-act="join-data" checked={saveData}
-              onChange={e => { setPreferLowBandwidth(e.target.checked); savePrefs({ saveData: e.target.checked }); }} /> Low bandwidth mode</span>
-              <span className="dim small">Keep voice, chat and the board. Cameras and automatic file sync are off. Tap to load shared screens or music.</span></label>}
+            {canSaveData && <LowBandwidth action="join-data" checked={saveData}
+              onChange={next => { setSaveData(next); savePrefs({ saveData: next }); }} />}
             {!watch && !saveData && <DeviceSelect label="Camera" list={devices.cameras} value={camId} onChange={setCamId} />}
             {!watch && <DeviceSelect label="Microphone" list={devices.mics} value={micId} onChange={setMicId} />}
             {canPickSpeakers && devices.speakers.length > 0 && (

@@ -50,7 +50,6 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
           {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
         </select>
       </label>}
-      {session?.saveData && <small>Low bandwidth mode is on.</small>}
     </details>
     {session && <Network session={session} watch={watch} />}
     {!watch && features.browserRecording && <div className="file-options media-options">

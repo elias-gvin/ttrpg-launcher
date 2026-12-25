@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { playBell } from '../rtc/bell';
 import { CallCamera } from '../rtc/callCamera';
 import type { CameraBackground } from '../rtc/cameraBackground';
@@ -13,12 +13,11 @@ interface Call {
   session: Session;
   joined: JoinResult;
   watch: boolean;
-  phone: boolean;
   closeMenu(): void;
   onSession?: (session: Session | null) => void;
 }
 
-export function useCallMedia({ session, joined, watch, phone, closeMenu, onSession }: Call) {
+export function useCallMedia({ session, joined, watch, closeMenu, onSession }: Call) {
   const room = session.room;
   const id = session.author;
   const moved = room.seatStatus === 'moved';
@@ -105,7 +104,8 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
   }, [voices]);
 
   const hasMic = stream.getAudioTracks().length > 0;
-  const hasCam = stream.getVideoTracks().length > 0;
+  // A stopped sender can remain in the stream until the room finishes renegotiating.
+  const hasCam = camera.raw?.readyState === 'live';
 
   /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
   const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean) => {
@@ -122,12 +122,18 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     });
   };
 
-  const switchBandwidth = useCallback(async (next: boolean) => {
-    if (switchingDataNow.current || closed.current) return;
+  const changeData = async (next: boolean) => {
+    if (switchingDataNow.current || closed.current || next === session.saveData) return;
     switchingDataNow.current = true;
     setSwitchingData(true);
+    closeMenu();
     try {
-      if (next) await camera.suspend();
+      savePrefs({ saveData: next, camOn: false });
+      if (next) {
+        beforeAway.current.cam = false;
+        applyMedia({ mic: micOn, cam: false }, away);
+        await camera.suspend();
+      }
       if (!closed.current) await session.dataMode(next);
     } catch { setError('Could not update all media connections. Rejoin to apply the change.'); }
     finally {
@@ -135,24 +141,6 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
       switchingDataNow.current = false;
       if (!closed.current) setSwitchingData(false);
     }
-  }, [session, camera]);
-
-  // Don't leave the table in a mode the desktop layout can't turn off. Keep the
-  // saved phone preference and never restart a camera on resize.
-  useEffect(() => {
-    if (!phone && session.saveData && !switchingData) void switchBandwidth(false);
-  }, [phone, session, switchingData, switchBandwidth]);
-
-  const changeData = () => {
-    if (switchingDataNow.current) return;
-    const next = !session.saveData;
-    closeMenu();
-    if (next) {
-      beforeAway.current.cam = false;
-      applyMedia({ mic: micOn, cam: false }, away);
-    }
-    savePrefs({ saveData: next, camOn: false });
-    void switchBandwidth(next);
   };
 
   const replaceCamera = (deviceId: string | undefined, start: boolean) => {

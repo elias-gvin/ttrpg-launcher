@@ -136,7 +136,7 @@ The first index preserves all 78 numbers in Claude’s [question log](archive/or
 | U15 | Keep | Verify real bitrate, resolution, microphone response and layouts. A stored setting is insufficient evidence. Include Best versus Same as the call. | [Measurements](archive/original/DEV-PLAN.md#L679) |
 | U16 | Out | A master slider for all voices and duplicate quality settings per player were cut. Low bandwidth mode and M03 address actual local bandwidth needs separately. | [Cuts](archive/original/V1-SCOPE.md#L22) |
 | U17 | Keep | Simplified phone view for players. Prioritize the table, chat and audio. Allow play without a permanent participant grid or camera video. Account for screen space, bandwidth and storage. Keep GM hosting on desktop. | [Mobile player view](decisions.md#mobile-player-view) |
-| U18 | Keep | Offer **Low bandwidth mode** only in the mobile layout. Pause automatic transfers without changing the saved file sync preference. | [Phone controls](decentralization.md#phone-controls) |
+| U18 | Keep | Offer **Low bandwidth mode** on any player device before joining and in settings. Keep the top checkbox visible while active or on compact touch screens. Pause automatic transfers without changing the saved file sync preference. | [Phone controls](decentralization.md#phone-controls) |
 | U19 | Keep | Keep the application interface in English on all devices, including new warnings and mobile controls. Russian discussion and playtest notes can stay in Russian. | [Working across agents](README.md#working-across-agents) |
 
 ## Later decisions with Codex

@@ -65,7 +65,7 @@ Keep browser and OS behavior outside the table protocol. A source supplies a sta
 
 **GM preference.** Prioritize the table, chat and audio. There is no need to display everyone all the time. Playing without participant video should be a useful option. A permanent ban on video has not been decided.
 
-**GM clarification.** **Low bandwidth mode** appears only in the mobile layout. It pauses automatic file transfers while keeping the personal sync preference intact.
+**GM clarification, 25 December 2026.** Offer **Low bandwidth mode** on every player device at entry and in settings. Use a standard checkbox with a hover hint. The top bar shows it while active and always on compact touch screens. It pauses automatic file transfers while keeping the personal sync preference intact.
 
 **Codex proposal for playtesting.** Give the shared board or screen the main area. Show who is speaking and a participant count. A tap reveals who is present, including spectators, so a player can check the audience without keeping a grid open. External OBS links stay outside the count. Without a visual, show the current conversation and rolls. Start in voice mode without requesting a camera. Show the difference between receiving other cameras and publishing your own.
 

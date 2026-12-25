@@ -646,20 +646,28 @@ try {
   assert.equal(await record(), null);
   console.log('Joining, reloading, starting and ending keep the table distinct from the session.');
 
-  // An old link and a phone preference must never silently disable desktop video.
+  // The initial default depends on touch and viewport. Afterwards the choice is personal.
   const desktop = await localPage();
+  const joinData = 'input[type=checkbox][data-act=join-data]';
+  const headerData = '.topbar input[type=checkbox][data-act=save-data]';
+  const settingsData = '[data-settings] input[type=checkbox][data-act=settings-data]';
+  const checkHint = async (target, selector) => {
+    const hint = await target.$eval(selector, el => el.labels[0].title);
+    assert.match(hint, /voice.*board.*cameras.*sync.*music/i);
+  };
   await desktop.setViewport({ width: 1150, height: 700 });
-  await desktop.evaluateOnNewDocument(() => {
-    const prefs = JSON.parse(localStorage.getItem('table.prefs.v1') || '{}');
-    localStorage.setItem('table.prefs.v1', JSON.stringify({ ...prefs, saveData: true, camOn: false }));
-  });
-  await desktop.goto(latest + '&fake=1&data=1');
-  await desktop.waitForSelector('.join .preview');
-  assert.equal(await desktop.$('[data-act=join-data]'), null);
+  await desktop.goto(latest + '&fake=1');
+  await desktop.waitForSelector(joinData + ':not(:checked)');
+  await checkHint(desktop, joinData);
+  await desktop.click(joinData);
+  await desktop.waitForSelector('.join .preview', {hidden: true});
   await desktop.setViewport({ width: 390, height: 844 });
-  await desktop.waitForSelector('[data-act=join-data]:checked');
-  assert.match(await desktop.$eval('.data-choice', el => el.innerText), /Low bandwidth mode/);
+  await desktop.waitForSelector(joinData + ':checked');
   await desktop.setViewport({ width: 1150, height: 700 });
+  await desktop.reload();
+  await desktop.waitForSelector(joinData + ':checked');
+  assert.equal(await desktop.$('.join .preview'), null);
+  await desktop.click(joinData);
   await desktop.waitForSelector('.join .preview');
   await (await desktop.waitForSelector('.join .primary:enabled')).click();
   await desktop.waitForSelector('.table:not(.phone)');
@@ -688,13 +696,37 @@ try {
     assert.equal(fields.length, 3);
     assert.ok(fields.every(f => f.inside && f.width > 0 && f.left === fields[0].left && f.width === fields[0].width));
   }
+  await checkHint(desktop, settingsData);
+  await desktop.click(settingsData);
+  await desktop.waitForSelector(headerData + ':enabled:checked');
+  await checkHint(desktop, headerData);
+  assert.equal(await desktop.evaluate(() => window.testRoom.opts.saveData && window.joinedCamera.readyState === 'ended'), true);
+  await desktop.setViewport({width: 390, height: 844});
+  await desktop.waitForSelector('.table.phone ' + headerData + ':checked');
+  await desktop.setViewport({width: 1024, height: 768});
+  await desktop.waitForSelector('.table:not(.phone) ' + headerData + ':checked');
+  await desktop.click(headerData);
+  await desktop.waitForSelector(settingsData + ':enabled:not(:checked)');
+  assert.equal(await desktop.$(headerData), null);
+  assert.equal(await desktop.evaluate(() => window.testRoom.opts.saveData), false);
+  await desktop.waitForSelector('[data-act=enable-camera]');
+  await desktop.goto('about:blank');
+  await desktop.goto(latest + '&fake=1&data=1');
+  await desktop.waitForSelector(joinData + ':not(:checked)');
+  console.log('The desktop checkbox survives resize and reload. Settings and the active indicator stay in sync.');
   await desktop.evaluate(async () => (await import('/src/state/prefs.ts')).savePrefs({ saveData: undefined }));
   await desktop.close();
 
   // A new invitation works at an empty table, with no GM admission or prior visit.
   const phone = await localPage();
-  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await phone.evaluateOnNewDocument(() => { delete window.showDirectoryPicker; });
+  await phone.setViewport({ width: 820, height: 1180, isMobile: true, hasTouch: true });
+  await phone.goto(latest + '&fake=1');
+  await phone.waitForSelector(joinData + ':not(:checked)');
+  assert.ok(await phone.$eval('.data-choice small', el => el.offsetHeight > 0));
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  assert.equal(await phone.$eval(joinData, el => el.checked), false);
+  await phone.goto('about:blank');
   await phone.goto(latest + '&fake=1&auto=1');
   await phone.waitForSelector('.table.phone[data-session=checking]');
   await page.bringToFront();
@@ -721,8 +753,8 @@ try {
 
   await phone.bringToFront();
   await phone.waitForSelector(idle + ' [data-gm-away]', { visible: true });
-  await phone.waitForSelector('[data-act=save-data][aria-pressed=true]', { visible: true });
-  assert.match(await phone.$eval('[data-act=save-data]', el => el.innerText), /Low bandwidth mode/);
+  await phone.waitForSelector(headerData + ':checked', { visible: true });
+  assert.match(await phone.$eval(headerData, el => el.labels[0].innerText), /Low bandwidth mode/);
   await phone.waitForSelector('[data-voice-summary]', { visible: true });
   assert.equal(await phone.$('[data-kind=cam]'), null);
   await phone.waitForSelector('[data-act=files-toggle]', { visible: true });
@@ -796,11 +828,18 @@ try {
   assert.match(await phone.$eval('[data-act=music-mute]', el => el.innerText), /Unmute for me/);
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await phone.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
-  await phone.waitForSelector('.table.phone [data-act=save-data][aria-pressed=true]');
+  await phone.waitForSelector('.table.phone ' + headerData + ':checked');
   await phone.setViewport({ width: 1150, height: 700, isMobile: true, hasTouch: true });
+  await phone.waitForSelector('.table:not(.phone) ' + headerData + ':checked');
+  assert.equal(await phone.evaluate(() => window.testRoom.opts.saveData), true);
+  await phone.tap(headerData);
   await phone.waitForSelector('.table:not(.phone) [data-act=enable-camera]');
   assert.equal(await phone.$('[data-act=save-data]'), null);
   assert.equal(await phone.evaluate(() => window.testRoom.opts.saveData), false);
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await phone.waitForSelector('.table.phone ' + headerData + ':not(:checked)', {visible: true});
+  await phone.reload();
+  await phone.waitForSelector(headerData + ':not(:checked)');
   await phone.close();
   await page.bringToFront();
   console.log('A new seat can join an empty table on a phone and use chat and files.');

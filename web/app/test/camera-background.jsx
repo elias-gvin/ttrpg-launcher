@@ -50,7 +50,7 @@ export function setup(width = 300, height = 150, files) {
   window.fixture = { stream, room, session, video, mic, holdDevice, holdPublication, unmount() { root.unmount(); clearInterval(paint); void context.close(); } };
   let preview = true;
   function App() {
-    const current = useCallMedia({ session, joined, watch: false, phone: true, closeMenu: () => {} });
+    const current = useCallMedia({ session, joined, watch: false, closeMenu: () => {} });
     window.call = current;
     return preview && element(CameraPreview, {
       track: current.camTrack, background: current.cameraBackground,

@@ -20,7 +20,8 @@ import { MusicBar, useGmMusic } from './Music';
 import { Settings } from './Settings';
 import { CaptureControls } from './CaptureControls';
 import { Stage } from './Stage';
-import { usePhoneLayout } from './phone';
+import { isTouchPhone, usePhoneLayout } from './phone';
+import { LowBandwidth } from './LowBandwidth';
 import { useSpeaker } from './speaker';
 import { Tile } from './Tile';
 
@@ -106,13 +107,16 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
   const phone = usePhoneLayout() && !gm;
   const [panel, setPanel] = useState<PanelName | null>(() => phone ? null : savedPanel());
   const [chatSeen, setChatSeen] = useState(0);
-  const media = useCallMedia({ session, joined, watch, phone, onSession, closeMenu: () => setOpen(null) });
+  const media = useCallMedia({ session, joined, watch, onSession, closeMenu: () => setOpen(null) });
   const [preview, setPreview] = useState(false);
   const deviceSide = useTableSettings(session, media);
   const { layout, speakerId } = deviceSide;
   const { error, setError, stream, volumes, setVolume, hasMic, hasCam, micOn, camOn, changeData, switchingData,
     toggle, away, peers, voices, gmMuted, setGmMuted, gmStoppedCamera, setGmStoppedCamera,
     bellBanner, setBellBanner, offerCallBack, setOfferCallBack } = media;
+
+  const bandwidth = !!link.gm && !gm ? { checked: session.saveData, disabled: switchingData, onChange: changeData } : null;
+  const quickBandwidth = useMemo(() => phone && isTouchPhone(), [phone]);
 
   // The GM said no, removed this page, or ended the session.
   const phase: Phase = session.phase;
@@ -354,10 +358,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
             session={session} music={session.isGm ? gmMusic : undefined} away={away} speakerId={speakerId} />
         )}
         <span className="grow" />
-        {phone && !!link.gm && <button className="data-button" data-act="save-data" aria-pressed={session.saveData}
-          disabled={switchingData} onClick={changeData} title="Keep voices, chat and the board. Pause cameras, music, screen sharing and automatic file sync.">
-          {session.saveData && '✓ '}Low bandwidth mode
-        </button>}
+        {bandwidth && (quickBandwidth || session.saveData) && <LowBandwidth action="save-data" {...bandwidth} />}
         {session.capture && <CaptureControls capture={session.capture} session={session} active={active} />}
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
@@ -524,6 +525,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {visible && panel === 'settings' && (
         <Settings
+          bandwidth={bandwidth && <LowBandwidth action="settings-data" {...bandwidth} />}
           media={<MediaSettings session={session} watch={watch} />}
           files={session.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}
           watch={watch}

@@ -795,6 +795,11 @@ export class Room {
       }
     }
     if (this.admitted) for (const peer of [...this.peers.values()]) {
+      // SDK 1.6.2 sends a peer-wide bye from stopViewing over the viewer channel.
+      // Close just that channel first so the reverse call (including our mic) survives.
+      const connection = peer.uuid ? sdk.connections?.get(peer.uuid) : undefined;
+      const viewer = connection?.viewer as { dataChannel?: RTCDataChannel } | undefined;
+      viewer?.dataChannel?.close();
       sdk.stopViewing(peer.id);
       for (const track of peer.stream.getTracks()) track.stop();
       peer.stream = new MediaStream();

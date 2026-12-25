@@ -13,8 +13,9 @@ import { ProfileBlock } from './Profile';
 
 export interface SettingsProps extends DeviceProps {
   files?: React.ReactNode;
+  bandwidth?: React.ReactNode;
   media?: React.ReactNode;
-  /** Spectators send nothing: they get sound, layout and theme only. */
+  /** Spectators have no local microphone or camera controls. */
   watch: boolean;
   isGm: boolean;
   name: string;
@@ -76,6 +77,7 @@ export function Settings(p: SettingsProps) {
         )}
 
         <div className="set-group">This device</div>
+        {p.bandwidth}
 
         {p.watch ? (
           <SoundSettings speakers={p.devices.speakers} speakerId={p.speakerId} onSpeaker={p.onSpeaker} />

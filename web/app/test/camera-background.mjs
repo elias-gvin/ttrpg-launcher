@@ -341,7 +341,7 @@ try {
     await waitFor(() => !!window.finishPublish, 'the pending sender swap');
     const candidate = { source: window.opened, output: window.publishingCandidate };
     const candidateReady = candidate.output.readyState === 'live' && window.cameraWorkers.size === 2;
-    window.call.changeData();
+    window.call.changeData(true);
     const released = [active, candidate].every(({source, output}) =>
       source.readyState === 'ended' && output.readyState === 'ended') && window.cameraWorkers.size === 0;
     const waitedForSender = !session.saveData;
@@ -352,7 +352,7 @@ try {
     const {loadPrefs} = await import('/src/state/prefs.ts');
     const cancelled = loadPrefs().camId !== 'during-low-data';
     const lowBandwidthCall = window.call;
-    window.call.changeData();
+    window.call.changeData(false);
     await waitFor(() => window.call !== lowBandwidthCall && !session.saveData && !window.call.switchingData, 'low bandwidth to finish switching off');
     const remainedOff = stream.getVideoTracks().length === 0 && window.cameraWorkers.size === 0;
     window.finishOpen = undefined;
@@ -362,7 +362,7 @@ try {
     await reopening;
     await waitFor(() => window.call.camOn, 'the reopened camera');
     const reopened = { source: window.call.camTrack, output: stream.getVideoTracks()[0] };
-    window.call.changeData();
+    window.call.changeData(true);
     await waitFor(() => session.saveData && !window.call.switchingData && !window.call.camOn && !stream.getVideoTracks().length, 'camera off in low bandwidth');
     const directRelease = reopened.source.readyState === 'ended' && reopened.output.readyState === 'ended' &&
       window.cameraWorkers.size === 0;

@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 
-// Use the same breakpoint in the join preview and at the table, including landscape.
+// Only the layout follows live changes in viewport size.
 const PHONE_QUERY = '(max-width: 700px), (max-height: 480px)';
+
+export function isTouchPhone() {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && matchMedia(PHONE_QUERY).matches;
+}
 
 export function usePhoneLayout(): boolean {
   const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches);
