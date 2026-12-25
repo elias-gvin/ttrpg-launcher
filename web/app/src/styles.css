@@ -389,10 +389,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 .marks-tools > .inline { display: flex; }
 .ink-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:4px; max-width:calc(100% - 24px); }
 .ink-tools > * + * { margin-top:0; }
-.ink-tools :is(button,input,select) { min-height:36px; min-width:36px; padding:4px; }
+.ink-tools :is(button,input) { min-height:36px; min-width:36px; padding:4px; }
 .ink-tools button[title] { font-size:20px; }
 .ink-tools input[type=color] { width:36px; cursor:pointer; }
-.ink-tools select { width:auto; }
+.ink-tools > [data-brush], .ink-tools > .brush-widths { display:flex; align-items:center; gap:4px; }
+.ink-tools button.primary { padding:4px 8px; }
+.brush-widths button { display:grid; place-items:center; }
+.brush-widths span { aspect-ratio:1; border-radius:50%; background:currentColor; }
 .ink-tools small { max-width:210px; }
 .marks-tools button { font-size:13px; padding:4px 8px; }
 .board-home, .board-in { position: absolute; inset: 0; }

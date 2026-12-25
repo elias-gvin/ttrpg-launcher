@@ -7,7 +7,7 @@
 // session's BoardClient received, and follows the GM's view until the person moves the
 // view themselves.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CaptureUpdateAction, Excalidraw, getSceneVersion, loadFromBlob, MainMenu, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
@@ -15,6 +15,7 @@ import '@excalidraw/excalidraw/index.css';
 import { boardGrid, differs, fileBytes, fileIdsOf, MAX_BOARD_FILE_BYTES, scrollFor, sendableFile, validEl, viewOf, type BoardEl, type BoardFile, type Scroll } from '../state/board';
 import { download } from './download';
 import { Marks } from './Marks';
+import { appliedTheme, subscribeAppliedTheme, type ThemeBase } from './theme';
 import { features } from '../config';
 import { BoardFiles, type BoardAction } from './BoardFiles';
 import type { Session } from '../state/session';
@@ -24,10 +25,6 @@ import type { Session } from '../state/session';
 // Chinese, Japanese and Korean font is left out; Excalidraw then falls back to its CDN for it.
 declare global { interface Window { EXCALIDRAW_ASSET_PATH?: string | string[] } }
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
-
-// Render the scene in its saved colors on every device. Excalidraw dark mode
-// inverts colors on screen, but the raw board recording sees the original canvas.
-const boardTheme = 'light';
 
 const scrollOf = (a: AppState): Scroll => ({ scrollX: a.scrollX, scrollY: a.scrollY, zoom: a.zoom.value });
 
@@ -65,11 +62,12 @@ function sceneGate(): { ready: Promise<void>; initialData: () => null } {
 }
 
 export default function Board({ session, follow }: { session: Session; follow?: 'always' }) {
-  return session.isGm ? <GmBoard session={session} /> : <ViewBoard session={session} always={follow === 'always'} />;
+  const theme = useSyncExternalStore(subscribeAppliedTheme, appliedTheme);
+  return session.isGm ? <GmBoard session={session} theme={theme} /> : <ViewBoard session={session} theme={theme} always={follow === 'always'} />;
 }
 
 /** The GM's board: the editor. */
-function GmBoard({ session }: { session: Session }) {
+function GmBoard({ session, theme }: { session: Session; theme: ThemeBase }) {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const viewport = useRef<(app:AppState) => void>(() => {});
   const [gate] = useState(sceneGate);
@@ -254,7 +252,7 @@ function GmBoard({ session }: { session: Session }) {
         }}
         initialData={gate.initialData}
         onChange={report}
-        theme={boardTheme}
+        theme={theme}
         validateEmbeddable={false}
         UIOptions={{ canvasActions: { toggleTheme: false, loadScene: false, saveToActiveFile: false } }}
       >
@@ -293,7 +291,7 @@ function GmBoard({ session }: { session: Session }) {
 }
 
 /** Everyone else: the board as the GM draws it, view only, following the GM's view. */
-function ViewBoard({ session, always }: { session: Session; always: boolean }) {
+function ViewBoard({ session, theme, always }: { session: Session; theme: ThemeBase; always: boolean }) {
   const client = session.boardClient;
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const viewport = useRef<(app:AppState) => void>(() => {});
@@ -403,7 +401,7 @@ function ViewBoard({ session, always }: { session: Session; always: boolean }) {
         initialData={gate.initialData}
         onChange={onChange}
         viewModeEnabled
-        theme={boardTheme}
+        theme={theme}
         validateEmbeddable={false}
         UIOptions={{ canvasActions: { changeViewBackgroundColor: false, clearCanvas: false, export: false, loadScene: false, saveAsImage: false, saveToActiveFile: false, toggleTheme: false } }}
       >

@@ -11,7 +11,10 @@ import { newGame, newPlayer, playerLink } from '../src/state/game';
 import { Store } from '../src/state/store';
 import { Session } from '../src/state/session';
 import { Room } from '../src/rtc/room';
+import { savePrefs } from '../src/state/prefs';
+import { applyTheme, enforceTheme } from '../src/ui/theme';
 
+document.querySelector('#root').hidden = true;
 const holder = document.createElement('div');
 holder.style = 'position:fixed;inset:0;z-index:50000;background:black';
 document.body.appendChild(holder);
@@ -19,13 +22,21 @@ const root = createRoot(holder);
 
 import { emptyLayer, InkHistory } from '../src/state/marks';
 import { BoardClient } from '../src/state/board';
+window.deviceTheme = theme => { savePrefs({ theme }); applyTheme(); };
+window.tableTheme = enforceTheme;
+
+function savedBoard(on) {
+  const scene = JSON.parse(window.saved);
+  return { k: 'els', full: true, els: scene.elements,
+    bg: '#fff3bf', grid: { gridModeEnabled: on, gridSize: 24, gridStep: 4 } };
+}
+
 window.viewer = (role) => {
   const boardClient = new BoardClient();
-  const scene = JSON.parse(window.saved);
-  window.sendGrid = on => boardClient.take({
-    id: 'm', i: 0, n: 1, data: JSON.stringify({ k: 'els', full: true, els: scene.elements,
-      bg: '#fff3bf', grid: { gridModeEnabled: on, gridSize: 24, gridStep: 4 } }),
-  });
+  for (const file of Object.values(JSON.parse(window.saved).files)) {
+    boardClient.take({ id: 'file', i: 0, n: 1, data: JSON.stringify({ k: 'file', file }) });
+  }
+  window.sendGrid = on => boardClient.take({ id: 'm', i: 0, n: 1, data: JSON.stringify(savedBoard(on)) });
   window.sendGrid(true);
   const history = new InkHistory();
   let notify;
@@ -37,23 +48,51 @@ window.viewer = (role) => {
   root.render(<Board key={role} session={session} follow={role === 'rec' ? 'always' : undefined} />);
 };
 
+window.recordBoard = () => {
+  Room.prototype.join = async function () {
+    this.peers.set('gm', { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream() });
+    this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', board: true,
+      people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
+    const send = (payload, id) => this.onMessage({
+      t: 'board', from: 'gm', id, i: 0, n: 1, data: JSON.stringify(payload),
+    }, 'uid');
+    for (const file of Object.values(JSON.parse(window.saved).files)) send({ k: 'file', file }, 'file');
+    send(savedBoard(false), 'scene');
+  };
+  root.render(<Recorder id="rec" link={{ room: 'test', gm: 'gm' }} rec={{ show: 'screen', names: false, sound: false }} />);
+};
+
+const map = document.createElement('canvas');
+map.width = 220;
+map.height = 130;
+const mapContext = map.getContext('2d');
+mapContext.fillStyle = '#d07147';
+mapContext.fillRect(0, 0, 220, 130);
+mapContext.fillStyle = '#417752';
+mapContext.fillRect(20, 20, 160, 90);
+const mapFile = { id: 'mapFile', mimeType: 'image/png', dataURL: map.toDataURL(), created: 1 };
+window.sceneReports = 0;
+window.boardWrites = 0;
+
 const board = {
   boardSaves: new BoardSaves('isolated', text => board.saveBoardFile(text)),
   layer:emptyLayer(),
   isGm: true,
   log() {},
-  boardHost: { setScene() {}, setView() {} },
+  boardHost: { setScene() { window.sceneReports++; }, setView() {} },
   subscribe: () => () => {},
   finishBoardLoad: Session.prototype.finishBoardLoad,
   boardLoad: {
     seq: 1, name: 'map.excalidraw',
     text: JSON.stringify({ type: 'excalidraw', version: 2, elements: [
-      { type: 'rectangle', id: 'map', x: 10, y: 20, width: 220, height: 130, version: 10 },
-    ], appState: {}, files: {} }),
+      { type: 'image', id: 'map', x: 10, y: 20, width: 220, height: 130, version: 10,
+        fileId: mapFile.id, scale: [1, 1], status: 'saved' },
+    ], appState: {}, files: { [mapFile.id]: mapFile } }),
   },
   loadBoardFile: async () => window.saved ?? null,
   saveBoardFile: async text => {
     if (window.diskFull) throw new Error('disk full');
+    window.boardWrites++;
     window.saved = text;
   },
 };
