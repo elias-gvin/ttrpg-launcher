@@ -1,6 +1,6 @@
-MediaPipe Tasks Vision v1.5.0 and MediaPipe Selfie Segmenter (Landscape), float16 v1.
+MediaPipe Tasks Vision v1.5.0 and MediaPipe Selfie Segmenter (General), float16 v1.
 Copyright Google LLC and the MediaPipe Authors.
 Distributed under the Apache License, Version 2.0.
 https://github.com/google-ai-edge/mediapipe
 https://www.npmjs.com/package/@mediapipe/tasks-vision
-https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite
+https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite

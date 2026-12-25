@@ -163,7 +163,11 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     });
   };
 
+  // A fast click on an off camera must never publish raw video while a
+  // background is being prepared. A mute must still take effect immediately.
+  const changingBackground = useRef(false);
   const enableCamera = async () => {
+    if (changingBackground.current) return;
     if (session.saveData || away || switchingDataNow.current) return;
     try {
       if (!await replaceCamera(loadPrefs().camId, true)) return;
@@ -173,18 +177,25 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     } catch (error) { setError((error as Error).message || 'Could not start the camera. Check camera access.'); }
   };
 
-  const changeCameraBackground = (background: CameraBackground) => {
+  const changeCameraBackground = async (background: CameraBackground) => {
+    if (changingBackground.current || switchingDataNow.current || closed.current) return false;
     // The effect and its file live only in this call. Never auto-publish the
     // unprocessed camera after a reload, including the GM's automatic join.
     if (background.mode !== 'off') {
       savePrefs({ camOn: false });
       if (loadPrefs().camOn) setError('Could not save your camera preference. Turn the camera off before rejoining.');
     }
-    return camera.replace({ background, blocked: () => session.saveData });
+    changingBackground.current = true;
+    bump(n => n + 1);
+    try { return await camera.replace({ background, blocked: () => session.saveData }); }
+    finally {
+      changingBackground.current = false;
+      if (!closed.current) bump(n => n + 1);
+    }
   };
 
   const toggle = (kind: 'mic' | 'cam') => {
-    if (kind === 'cam' && (switchingDataNow.current || session.saveData)) return;
+    if (kind === 'cam' && (switchingDataNow.current || session.saveData || (!camOn && changingBackground.current))) return;
     const next = { mic: kind === 'mic' ? !micOn : micOn, cam: kind === 'cam' ? !camOn : camOn };
     if (next.mic) setGmMuted(false);
     if (next.cam) setGmStoppedCamera(false);
@@ -314,7 +325,7 @@ export function useCallMedia({ session, joined, watch, phone, closeMenu, onSessi
     release, error, setError, stream, volumes, setVolume, devices, speakerId, setSpeakerId,
     hasMic, hasCam, micOn, camOn, currentMic, currentCam, camTrack, micTrack: mic.raw,
     cleanup, changeCleanup, gate, changeGate, changeData, switchingData, switchDevice,
-    cameraBackground: camera.background, changeCameraBackground,
+    cameraBackground: camera.background, changeCameraBackground, changingBackground: changingBackground.current,
     toggle, enableCamera, goAway, away, peers, voices, gmMuted, setGmMuted,
     gmStoppedCamera, setGmStoppedCamera, bellBanner, setBellBanner, offerCallBack, setOfferCallBack,
   };

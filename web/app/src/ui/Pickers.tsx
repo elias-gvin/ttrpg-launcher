@@ -6,7 +6,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { canPickSpeakers, explainMediaError, openTrack, playTestSound, watchLevel, type Devices, type SoundTest } from '../rtc/media';
 import { BACKGROUND_LABELS, type CameraBackground } from '../rtc/cameraBackground';
-import { CameraPreview } from './CameraPreview';
+import { CameraPreview, type CameraFiles } from './CameraPreview';
 import { BASES, isHex, READY_TINTS, tintOf, tintPreview } from './colors';
 import { GRID_SHARE_SPAN, LAYOUTS, type LayoutPref } from './layout';
 import { CameraResolution } from './MediaSettings';
@@ -203,6 +203,8 @@ export interface DeviceProps {
   camTrack?: MediaStreamTrack;
   liveCamera?: MediaStreamTrack | null;
   cameraBackground?: CameraBackground;
+  cameraFiles?: CameraFiles;
+  onPictureError?: (message: string) => void;
   onCameraBackground?: (setting: CameraBackground) => Promise<boolean>;
   micOn: boolean;
   cleanup: boolean;
@@ -273,6 +275,11 @@ function useMicLevel({ micOn, micTrack, micId, cleanup, onMicOpened }: DevicePro
 }
 
 /** Microphone, camera and sound: three blocks, the same wherever they are shown. */
+export function DevicePreview({ devices: p, close }: { devices: DeviceProps; close: () => void }) {
+  return <CameraPreview track={p.camTrack} deviceId={p.camId} liveCamera={p.liveCamera}
+    background={p.cameraBackground} files={p.cameraFiles} onSaveError={p.onPictureError} onApply={p.onCameraBackground} onClose={close} />;
+}
+
 export function DeviceSettings(p: DeviceProps) {
   const microphoneId = useId();
   const cameraId = useId();
@@ -339,8 +346,7 @@ export function DeviceSettings(p: DeviceProps) {
             onClick={() => setPreview(true)}>{p.onCameraBackground ? 'Preview & background' : 'Preview camera'}</button>
         </div>
         {p.cameraBackground && <div className="faint small">Background · {BACKGROUND_LABELS[p.cameraBackground.mode]}</div>}
-        {preview && <CameraPreview track={p.camTrack} deviceId={p.camId} liveCamera={p.liveCamera} background={p.cameraBackground} onApply={p.onCameraBackground}
-          onClose={() => setPreview(false)} />}
+        {preview && <DevicePreview devices={p} close={() => setPreview(false)} />}
         <CameraResolution />
       </section>
 

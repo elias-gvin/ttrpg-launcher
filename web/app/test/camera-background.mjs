@@ -45,11 +45,12 @@ try {
     drawing.width = 320;
     drawing.height = 180;
     const pen = drawing.getContext('2d');
+    let showSubject = true;
     const paint = () => {
       pen.fillStyle = '#00dc00';
       pen.fillRect(0, 0, 320, 180);
       pen.fillStyle = '#ee0000';
-      pen.fillRect(128, 45, 70, 95);
+      if (showSubject) pen.fillRect(128, 45, 70, 95);
     };
     paint();
     setInterval(paint, 40);
@@ -115,15 +116,21 @@ try {
     sender.close();
     receiver.close();
 
-    const segmented = await processCamera(raw, {mode: 'image', image}, ...args);
+    // General can keep part of a centered red rectangle. Check the real
+    // model on an empty scene and test precise edges with the fixed mask below.
+    raw.stop();
+    showSubject = false;
+    paint();
+    const empty = drawing.captureStream(24).getVideoTracks()[0];
+    const segmented = await processCamera(empty, {mode: 'image', image}, ...args);
     const masked = await makeVideo(new MediaStream([segmented.track]));
     const maskedPixels = pixels(masked);
     segmented.close();
-    const blurred = await processCamera(raw, {mode: 'blur'}, ...args);
+    const blurred = await processCamera(empty, {mode: 'blur'}, ...args);
     const softened = await makeVideo(new MediaStream([blurred.track]));
     const blurPixels = pixels(softened);
     blurred.close();
-    raw.stop();
+    empty.stop();
     return {rawPixels, sentPixels, recordedPixels, mutedPixels, sourceStillLive, maskedPixels, blurPixels};
   });
   const red = ([r,g,b]) => r > 165 && g < 55 && b < 55;
@@ -137,7 +144,7 @@ try {
   assert.equal(result.sourceStillLive, true);
   assert.ok(result.maskedPixels.every(blue), JSON.stringify(result));
   assert.ok(green(result.blurPixels[0]), JSON.stringify(result));
-  assert.ok(assets.some(url => url.endsWith('.tflite')));
+  assert.ok(assets.some(url => url.endsWith('/selfie_segmenter.tflite')));
   assert.ok(assets.some(url => url.endsWith('.wasm')));
   assert.ok(assets.every(url => url.startsWith(base)));
   console.log('Green-screen compositing reached the remote video and recording. Image and blur loaded the local model.');
@@ -208,9 +215,7 @@ try {
   console.log('A deterministic mask preserved the foreground and attenuated high-frequency background detail.');
 
   await page.evaluate(() => import('/test/camera-background.jsx').then(fixture => fixture.setup()));
-  const selectedMode = '[aria-label="Camera preview"] select';
-  await page.waitForSelector(selectedMode);
-  await page.select(selectedMode, 'green');
+  await (await page.waitForSelector('[data-effect=green]')).click();
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Apply to camera' && !b.disabled));
   assert.equal(await page.evaluate(() => window.fixture.stream.getVideoTracks()[0] === window.fixture.video), true);
   await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Apply to camera').click());
@@ -258,6 +263,23 @@ try {
   console.log('Preview isolation, Apply, device replacement during mute, Away, GM stop and teardown passed.');
   await page.evaluate(() => import('/test/camera-background.jsx').then(fixture => fixture.setup()));
   await page.waitForFunction(() => window.fixture.stream.getVideoTracks().length === 1 && window.call.camOn);
+  await page.evaluate(() => window.call.toggle('cam'));
+  await page.waitForFunction(() => !window.call.camOn);
+  const guarded = await page.evaluate(async () => {
+    const { loadPrefs } = await import('/src/state/prefs.ts');
+    const raw = window.fixture.video;
+    const pending = window.call.changeCameraBackground({ mode: 'soft' });
+    window.call.toggle('cam');
+    const during = raw.enabled;
+    const applied = await pending;
+    return {during, applied, output: window.fixture.stream.getVideoTracks()[0].enabled,
+      rejoin: loadPrefs().camOn};
+  });
+  assert.deepEqual(guarded, {during:false, applied:true, output:false, rejoin:false});
+  await page.waitForFunction(() => window.call.cameraBackground.mode === 'soft');
+  await page.evaluate(() => window.call.toggle('cam'));
+  await page.waitForFunction(() => window.call.camOn);
+  console.log('Turning on during effect startup cannot expose raw video or opt into video on rejoin.');
   const lowData = await page.evaluate(async () => {
     const {stream, session, mic, holdDevice, holdPublication, unmount} = window.fixture;
     const waitFor = async (predicate, state) => {
@@ -324,10 +346,10 @@ try {
   });
   await page.waitForFunction(() => !!window.finishOpen);
   await page.evaluate(async () => (await import('/src/state/prefs.ts')).savePrefs({ camOn: true, micOn: true }));
-  await page.select(selectedMode, 'blur');
+  await page.click('[data-effect=blur]');
   const apply = '[data-act=apply-camera-background]';
   await page.waitForSelector(apply + ':enabled');
-  await page.click(apply);
+  await page.locator(apply + ':enabled').click();
   await page.waitForFunction(() => window.call.cameraBackground.mode === 'blur' &&
     document.querySelector('.camera-preview video')?.videoWidth);
   assert.equal(await page.evaluate(() => window.cameraWorkers.size), 1);
@@ -340,7 +362,7 @@ try {
       && (await import('/src/state/prefs.ts')).loadPrefs().camId !== 'superseded';
   }), true);
   // A raw draft must not replace the live effect, even when previewing Off.
-  await page.select(selectedMode, 'off');
+  await page.click('[data-effect=off]');
   await page.waitForSelector(apply + ':enabled');
   assert.equal(await page.evaluate(() => window.call.cameraBackground.mode), 'blur');
   await page.evaluate(() => window.fixture.preview(false));

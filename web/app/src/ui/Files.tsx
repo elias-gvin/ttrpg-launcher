@@ -1,9 +1,10 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
 import { ImportFiles, LocationChoice, Outbox, SendCopy, SyncOptions } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
+import { prepareFilePicture } from './filePicture';
 import { download } from './download';
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { cleanName, errorText, extsFor, freeName, allowed, sentMax, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, MAX_PICTURE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+import { cleanName, errorText, extsFor, freeName, allowed, sentMax, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
 import { sizeText } from '../state/chat';
 import { caretAfter, TextHistory } from '../state/history';
 import { FileProblem, type Session } from '../state/session';
@@ -72,35 +73,6 @@ function chooseFiles(exts: string[]): Promise<File[]> {
     input.click();
   });
 }
-
-/**
- * A picture over the limit is made smaller (long side 3000 px, WebP or JPEG) rather than
- * refused: a phone photo of a handout is often 4 MB. A GIF cannot be (it would lose its
- * animation). Throws with words for the person when it still does not fit.
- */
-async function fitPicture(file: Blob): Promise<Blob> {
-  if (file.size <= MAX_PICTURE_BYTES) return file;
-  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to ${sizeText(MAX_PICTURE_BYTES)}.`);
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) throw new Error('This picture could not be read.');
-  try {
-    const scale = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const make = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
-    const webp = await make('image/webp');
-    const out = webp?.type === 'image/webp' ? webp : await make('image/jpeg');
-    if (!out || out.size > MAX_PICTURE_BYTES) throw new Error(`This picture is too large, even made smaller (up to ${sizeText(MAX_PICTURE_BYTES)}).`);
-    return out;
-  } finally {
-    bitmap.close();
-  }
-}
-
-/** The extension a picture made smaller is saved with. */
-const extOfType = (type: string) => (type === 'image/webp' ? 'webp' : type === 'image/jpeg' ? 'jpg' : null);
 
 /** A file being added to the folder or waiting for retry. */
 interface Adding {
@@ -227,7 +199,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
   useEffect(() => { memory.opened = opened; }, [memory, opened]);
   useEffect(() => {
     if (reachable) void refresh();
-  }, [refresh, reachable, session.filesRevision]);
+  }, [refresh, reachable, session.filesRevision, session.localPictureRevision]);
 
   const names = files?.map((f) => f.name) ?? [];
   const isNew = (name: string) => !!seen && !seen.has(name) && !session.filesMadeHere.has(name);
@@ -311,9 +283,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
       let name = raw;
       try {
         if (kind === 'picture') {
-          blob = await fitPicture(file);
-          const ext = blob === file ? null : extOfType(blob.type);
-          if (ext) name = cleanName(raw.replace(/\.[^.]+$/, '') + '.' + ext);
+          ({ blob, name } = await prepareFilePicture(file));
         } else if (kind === 'note' && file.size > MAX_NOTE_BYTES) throw new Error(errorText('big', raw));
         else if (file.size > limitFor(kind, isGm)) throw new Error(`“${raw}” is ${sizeText(file.size)}; ${kind === 'pdf' ? 'PDFs' : 'files like this'} can be up to ${sizeText(limitFor(kind, isGm))}.`);
       } catch (e) {

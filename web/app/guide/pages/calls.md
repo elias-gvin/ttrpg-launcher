@@ -11,11 +11,17 @@ On desktop, the arrows beside mic and camera open device pickers. Use **Start ca
 
 ## Camera effects
 
-Join the call and open **My settings → This device → Camera → Preview & background**. Select **Camera background** and preview blur, a replacement image or green-screen removal. Choose **Apply to camera** when the preview looks right. A preview is private. If your camera is already on, everyone still sees the previous feed until you apply the change.
+Open the arrow beside the camera. **Blur background** switches on blur immediately. **Turn off blur** shows your room again if the camera is on. For a private preview choose **Backgrounds & effects**. You can also reach the preview from **My settings → This device → Camera → Preview & background**.
 
-Applying an effect sets your camera to **off** for the next join on this browser, including an automatic GM rejoin. The effect and image stay in the current call. After a reload, choose your background again before turning on the camera. Turning the camera on without an effect lets the table see your room.
+1. Choose **None**, **Soft blur**, **Blur** or a recent background. Use **My files** to search pictures in your own game files. **Upload**, drag and drop, or paste a picture to try a new one.
+2. Select **I have a green screen** only for a physical green backdrop. You can add a picture or remove it while keeping green-screen removal.
+3. Choose **Apply to camera** to change the call. **Cancel** discards your draft. Until you apply, the table sees the previous feed. Applying while muted leaves your camera off.
 
-Processing runs locally. The processed feed is capped at 1280 × 720, and other participants and OBS receive it as ordinary video. For green-screen removal, use an evenly lit backdrop and choose an optional replacement image. The output is opaque. If your device struggles, choose **Off** in the background picker and apply it.
+With storage available, applying a new upload saves it in your own files. If peer sync is enabled, other participants may receive the file and its metadata. Choosing an existing picture uses the same file. Guests and players without storage can try a temporary picture. Removing the picture in the preview leaves the file intact.
+
+Applying an effect sets your camera to **off** for the next join on this browser, including an automatic GM rejoin. After a reload, choose a background again before turning on your camera. Turning the camera on without an effect lets the table see your room.
+
+Processing runs locally. The processed feed is capped at 1280 × 720, and other participants and OBS receive it as ordinary video. For green-screen removal, use an evenly lit backdrop and choose an optional replacement image. The output is opaque. If your device struggles, choose **None** in the background picker and apply it.
 
 ## Change the call quality
 

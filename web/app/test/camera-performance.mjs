@@ -54,8 +54,8 @@ try {
   };
   await page.waitForSelector('.camera-preview video:not([hidden])');
   await sample('Off');
-  for (const mode of ['green', 'blur', 'image']) {
-    await page.select('.camera-preview select', mode);
+  for (const mode of ['green', 'soft', 'blur', 'image']) {
+    if (mode !== 'image') await page.click('[data-effect=' + mode + ']');
     if (mode === 'image') await page.evaluate(async () => {
       const canvas = document.createElement('canvas');
       canvas.getContext('2d').fillRect(0, 0, canvas.width, canvas.height);
@@ -66,7 +66,8 @@ try {
       input.dispatchEvent(new Event('change', {bubbles:true}));
     });
     await page.waitForSelector('[data-act=apply-camera-background]:enabled');
-    await page.click('[data-act=apply-camera-background]');
+    // The unstyled fixture changes height when the 720p video becomes ready.
+    await page.$eval('[data-act=apply-camera-background]:enabled', button => button.click());
     await page.waitForFunction(m => window.call.cameraBackground.mode === m, {}, mode);
     await sample(mode + ' + matching preview');
     await page.evaluate(() => window.fixture.preview(false));

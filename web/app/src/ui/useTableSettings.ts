@@ -39,6 +39,8 @@ export function useTableSettings(session: Session, media: CallMedia) {
     camTrack,
     liveCamera: media.camOn ? media.stream.getVideoTracks().find(track => track.enabled && track.readyState === 'live') ?? null : null,
     cameraBackground: media.cameraBackground,
+    cameraFiles: session.hasFiles ? session : undefined,
+    onPictureError: media.setError,
     onCameraBackground: session.saveData || media.switchingData ? undefined : media.changeCameraBackground,
     micOn,
     cleanup,

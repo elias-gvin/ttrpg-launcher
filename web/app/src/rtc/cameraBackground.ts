@@ -1,14 +1,14 @@
 /// <reference types="vite/client" />
 export type CameraBackground =
   | { mode: 'off' }
-  | { mode: 'blur' }
+  | { mode: 'soft' | 'blur' }
   | { mode: 'image'; image: File }
   | { mode: 'green'; image?: File };
 
 export const BACKGROUND_OFF: CameraBackground = { mode: 'off' };
 
 export const BACKGROUND_LABELS = {
-  off: 'Off', blur: 'Blur', image: 'Image', green: 'Green screen',
+  off: 'None', soft: 'Soft blur', blur: 'Blur', image: 'Image', green: 'Green screen',
 };
 
 const frameInterval = 1000 / 24;
@@ -64,6 +64,7 @@ export async function processCamera(
   const output = context(document.createElement('canvas'));
   const foreground = context(document.createElement('canvas'), true);
   const blur = context(document.createElement('canvas'));
+  const blurWidth = background.mode === 'soft' ? 48 : background.mode === 'blur' ? 16 : 0;
   output.canvas.width = 0; // Force sizing on the first frame, even at the default 300 × 150.
   let worker: Worker | undefined;
   let rejectMask: ((error: Error) => void) | undefined;
@@ -116,11 +117,9 @@ export async function processCamera(
   signal.addEventListener('abort', abort, { once: true });
 
   const maskOf = async (): Promise<ImageBitmap> => {
-    const { width, height } = foreground.canvas;
-    const ratio = Math.min(256 / width, 256 / height, 1);
+    // Match the square input of Selfie Segmenter General. The mask is scaled back when compositing.
     const frame = await createImageBitmap(foreground.canvas, {
-      resizeWidth: Math.max(1, Math.round(width * ratio)),
-      resizeHeight: Math.max(1, Math.round(height * ratio)),
+      resizeWidth: 256, resizeHeight: 256, resizeQuality: 'high',
     });
     if (closed) {
       frame.close();
@@ -147,9 +146,9 @@ export async function processCamera(
     if (output.canvas.width !== w || output.canvas.height !== h) {
       output.canvas.width = foreground.canvas.width = w;
       output.canvas.height = foreground.canvas.height = h;
-      if (background.mode === 'blur') {
-        blur.canvas.width = 16;
-        blur.canvas.height = Math.max(1, Math.round(16 * h / w));
+      if (blurWidth) {
+        blur.canvas.width = blurWidth;
+        blur.canvas.height = Math.max(1, Math.round(blurWidth * h / w));
         blur.imageSmoothingQuality = 'high';
       }
     }
@@ -162,7 +161,7 @@ export async function processCamera(
       const mask = await maskOf();
       try {
         if (closed || !enabled || epoch !== maskEpoch) return;
-        if (background.mode === 'blur') {
+        if (blurWidth) {
           // A low-resolution copy softly blurs the full scene behind the foreground.
           blur.drawImage(foreground.canvas, 0, 0, blur.canvas.width, blur.canvas.height);
         }
@@ -174,7 +173,7 @@ export async function processCamera(
     if (closed || !enabled) return;
     clear();
     if (image) cover(output, image);
-    else if (background.mode === 'blur') {
+    else if (blurWidth) {
       output.imageSmoothingQuality = 'high';
       output.drawImage(blur.canvas, 0, 0, w, h);
     }

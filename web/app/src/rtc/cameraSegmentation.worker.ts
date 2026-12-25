@@ -10,13 +10,13 @@ self.onmessage = async (event: MessageEvent<{ assets: string; frame: ImageBitmap
   const { assets, frame } = event.data;
   try {
     model ??= await ImageSegmenter.createFromOptions(await FilesetResolver.forVisionTasks(assets.slice(0, -1), true), {
-      baseOptions: { modelAssetPath: assets + 'selfie_segmenter_landscape.tflite', delegate: 'CPU' },
+      baseOptions: { modelAssetPath: assets + 'selfie_segmenter.tflite', delegate: 'CPU' },
       canvas: new OffscreenCanvas(1, 1),
       runningMode: 'VIDEO',
       outputConfidenceMasks: true,
     });
     model.segmentForVideo(frame, performance.now(), ({ confidenceMasks }) => {
-      // The landscape selfie model returns background and person confidences.
+      // The selfie model returns background and person confidences.
       const person = confidenceMasks?.[1] ?? confidenceMasks?.[0];
       if (!person) throw new Error('Missing person mask.');
       const { width, height } = person;

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '../state/session';
 import { MusicMenu, type useGmMusic } from './Music';
 import type { CallMedia } from './useCallMedia';
-import { AwayIcon, BellIcon, BoardIcon, CameraIcon, CameraOffIcon, ChevronIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, ShareIcon, StopShareIcon } from './icons';
+import { AwayIcon, BellIcon, BoardIcon, PhotoIcon, SettingsIcon, CameraIcon, CameraOffIcon, ChevronIcon, LeaveIcon, MicIcon, MicOffIcon, NothingIcon, PowerIcon, ShareIcon, StopShareIcon } from './icons';
 
 export type TableMenu = 'mic' | 'cam' | 'end' | 'away' | 'show' | 'music' | null;
 interface Props {
@@ -16,12 +16,23 @@ interface Props {
   open: TableMenu;
   setOpen(next: TableMenu): void;
   leave(): void;
+  preview(): void;
+  cameraSettings(): void;
   rail: ReactNode;
 }
 
-export function TableControls({ session, media, gmMusic, watch, covered, active, checking, open, setOpen, leave, rail }: Props) {
+export function TableControls({ session, media, gmMusic, watch, covered, active, checking, open, setOpen, leave, rail, preview, cameraSettings }: Props) {
   const { micOn, camOn, hasMic, hasCam, devices, currentCam, currentMic, switchDevice, toggle,
     setOfferCallBack, away, goAway, switchingData, enableCamera } = media;
+  const blurred = media.cameraBackground.mode === 'blur' || media.cameraBackground.mode === 'soft';
+  const toggleBlur = async () => {
+    setOpen(null);
+    try {
+      if (!await media.changeCameraBackground({ mode: blurred ? 'off' : 'blur' })) {
+        media.setError('Camera changed. Try again.');
+      }
+    } catch (error) { media.setError((error as Error).message || 'Could not change the background.'); }
+  };
   const showName = session.screenOn
     ? 'Your screen is shared with the players. Click to change what they see'
     : session.boardOn
@@ -49,22 +60,32 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
           kind="mic"
         />
       )}
-      {!watch && !session.saveData && !hasCam && !session.isGm && <button className="ico" data-act="enable-camera" aria-label="Start camera" disabled={away || switchingData} onClick={() => void enableCamera()}><CameraOffIcon /></button>}
-      {!watch && !session.saveData && (hasCam || session.isGm) && (
+      {!watch && !session.saveData && (
         <DeviceButton
           icon={camOn && hasCam ? <CameraIcon /> : <CameraOffIcon />}
-          name={!hasCam ? 'No camera found' : away ? 'Camera is off while you are away' : camOn ? 'Camera is on. Click to turn it off' : 'Camera is off. Click to turn it on'}
-          pick="Choose the camera"
+          action={!hasCam ? 'enable-camera' : undefined}
+          name={!hasCam ? 'Start camera'  : away ? 'Camera is off while you are away' : camOn ? 'Camera is on. Click to turn it off' : 'Camera is off. Click to turn it on'}
+          pick="Choose the camera and background"
           on={camOn && hasCam}
-          disabled={!hasCam || away}
-          onToggle={() => toggle('cam')}
+          disabled={away || switchingData || (!camOn && media.changingBackground)}
+          onToggle={() => hasCam ? toggle('cam') : void enableCamera()}
           open={open === 'cam'}
           onOpen={() => setOpen(open === 'cam' ? null : 'cam')}
           list={devices.cameras}
           current={currentCam}
           onPick={(d) => void switchDevice('cam', d)}
           kind="cam"
-        />
+        >
+          <hr />
+          <button className="item" data-act="camera-blur" disabled={away || switchingData || media.changingBackground}
+            aria-pressed={blurred} onClick={() => void toggleBlur()}>
+            {blurred ? 'Turn off blur' : 'Blur background'}
+          </button>
+          <button className="item" data-act="camera-effects" disabled={switchingData || media.changingBackground}
+            onClick={() => { setOpen(null); preview(); }}><PhotoIcon size={17} />Backgrounds &amp; effects…</button>
+          <button className="item" data-act="camera-settings"
+            onClick={() => { setOpen(null); cameraSettings(); }}><SettingsIcon size={17} />Camera settings</button>
+        </DeviceButton>
       )}
       {!watch && session.phase !== 'free' && (session.isGm ? (
         <div className={'split' + (away ? ' on' : '')} data-kind="away" onClick={(e) => e.stopPropagation()}>
@@ -172,11 +193,13 @@ function DeviceButton(p: {
   current?: string;
   onPick: (deviceId: string) => void;
   kind: 'mic' | 'cam';
+  children?: ReactNode;
+  action?: string;
 }) {
   return (
     <div className={'split' + (p.on ? '' : ' off')} data-kind={p.kind} onClick={(e) => e.stopPropagation()}>
-      <button className="split-main ico" onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.icon}</button>
-      <button className="split-arrow" onClick={p.onOpen} disabled={p.list.length === 0} aria-label={p.pick} title={p.pick}><ChevronIcon /></button>
+      <button className="split-main ico" data-act={p.action} onClick={p.onToggle} disabled={p.disabled} aria-pressed={p.on} aria-label={p.name} title={p.name}>{p.icon}</button>
+      <button className="split-arrow" onClick={p.onOpen} aria-expanded={p.open} disabled={!p.children && p.list.length === 0} aria-label={p.pick} title={p.pick}><ChevronIcon /></button>
       {p.open && (
         <div className="popover up">
           {p.list.map((d, i) => (
@@ -184,6 +207,7 @@ function DeviceButton(p: {
               {d.label || `Device ${i + 1}`}{d.deviceId === p.current ? ' ✓' : ''}
             </button>
           ))}
+          {p.children}
         </div>
       )}
     </div>

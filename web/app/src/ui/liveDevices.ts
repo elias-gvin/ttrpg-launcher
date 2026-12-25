@@ -27,21 +27,24 @@ export interface LiveDevices extends Omit<DeviceProps, 'onMicOpened' | 'soundNot
 }
 
 let live: LiveDevices | null = null;
+// Keep the values as rendered. Session properties can change in place.
+let lastShown = shown(null);
 let version = 0;
 const listeners = new Set<() => void>();
 
 /** Everything but the functions: a change here means the sheet must draw again. */
 function shown(d: LiveDevices | null): unknown[] {
   if (!d) return [null];
-  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.camTrack, d.liveCamera, d.cameraBackground, !!d.onCameraBackground, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent, d.background, d.font];
+  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.camTrack, d.liveCamera, d.cameraBackground, d.cameraFiles, d.cameraFiles?.filesReachable, !!d.onCameraBackground, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent, d.background, d.font];
 }
 
 /** Called by the GM's table after every render, and with null when it closes. */
 export function setLiveDevices(next: LiveDevices | null): void {
-  const a = shown(live);
+  const a = lastShown;
   const b = shown(next);
   live = next;
   if (a.length === b.length && a.every((v, i) => v === b[i])) return;
+  lastShown = b;
   version++;
   for (const l of listeners) l();
 }

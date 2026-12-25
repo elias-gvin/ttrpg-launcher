@@ -1,3 +1,4 @@
+import { DevicePreview } from './Pickers';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { buildLink, type JoinLink } from '../protocol/link';
@@ -106,6 +107,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
   const [panel, setPanel] = useState<PanelName | null>(() => phone ? null : savedPanel());
   const [chatSeen, setChatSeen] = useState(0);
   const media = useCallMedia({ session, joined, watch, phone, onSession, closeMenu: () => setOpen(null) });
+  const [preview, setPreview] = useState(false);
   const deviceSide = useTableSettings(session, media);
   const { layout, speakerId } = deviceSide;
   const { error, setError, stream, volumes, setVolume, hasMic, hasCam, micOn, camOn, changeData, switchingData,
@@ -212,6 +214,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
     localStorage.setItem('table.panel', next ?? 'none');
     if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
     setPanel(next);
+  };
+  const cameraSettings = () => {
+    if (panel !== 'settings') togglePanel('settings');
+    requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLElement>('[data-settings] [data-act=preview-camera]');
+      button?.focus();
+      button?.scrollIntoView({ block: 'center' });
+    });
   };
   // On a phone an open panel covers the table (N13). The table behind it is then inert, so
   // a screen reader or Tab cannot wander into what is hidden, and Esc goes back to it.
@@ -531,7 +541,8 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
       {!phone && rail}
       </div>
 
-      <TableControls session={session} media={media} gmMusic={gmMusic} watch={watch} covered={!!phonePanel}
+      {preview && <DevicePreview devices={deviceSide} close={() => setPreview(false)} />}
+      <TableControls preview={() => setPreview(true)} cameraSettings={cameraSettings} session={session} media={media} gmMusic={gmMusic} watch={watch} covered={!!phonePanel}
         active={active} checking={checking} open={open} setOpen={setOpen} leave={leave} rail={phone && rail} />
     </div>
   );

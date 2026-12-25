@@ -518,8 +518,43 @@ body.resizing { cursor: col-resize; user-select: none; }
 .board-files .stack { display: flex; flex-direction: column; gap: 14px; }
 .board-files h2 { margin: 0; }
 .board-files input, .board-files select { max-width: 100%; }
-.camera-preview video { width: 100%; max-height: 55dvh; object-fit: contain; border-radius: 8px; background: var(--tile); transform: scaleX(-1); }
-.camera-preview button { align-self: flex-end; }
+.camera-preview.with-effects { width: min(1050px, 96vw); }
+.camera-preview { display: none; max-height: 94dvh; }
+.camera-preview[open] { display: flex; flex-direction: column; gap: 16px; }
+.camera-layout { display: grid; gap: 24px; align-items: start; }
+.with-effects .camera-layout { grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); }
+.camera-view { min-width: 0; display: grid; gap: 10px; }
+.camera-view video { width: 100%; max-height: 55dvh; object-fit: contain; border-radius: 9px; background: var(--rec-bg); transform: scaleX(-1); }
+.camera-effects { display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; min-width: 0; border: 0; }
+.camera-effects label, .camera-effects .quiet { display: flex; align-items: center; gap: 7px; }
+.camera-effects input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.camera-files-head, .camera-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.camera-actions { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
+.camera-actions .primary { padding: 9px 18px; }
+.camera-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; }
+.camera-tiles button { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 2px; min-height: 68px; font-size: 13px; border-radius: 8px; }
+.camera-tiles button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.camera-tiles .effect-icon { display: grid; place-items: center; width: 58px; height: 32px; border-radius: 8px; }
+.camera-tiles [data-effect=soft] .effect-icon, .camera-tiles [data-effect=blur] .effect-icon {
+  background: radial-gradient(ellipse at center, var(--raised) 35%, transparent 62%),
+    radial-gradient(color-mix(in srgb, currentColor 50%, transparent) 1px, transparent 1.5px) 0 0 / var(--step,6px) var(--step,6px);
+}
+.camera-tiles [data-effect=blur] { --step: 4px; }
+.camera-tiles .camera-picture { position: relative; overflow: hidden; aspect-ratio: 1.6; min-height: 0; padding: 0; }
+.camera-picture canvas { width: 100%; height: 100%; object-fit: cover; }
+.camera-picture span { position: absolute; bottom: 0; left: 0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 5px 3px; background: linear-gradient(transparent, #111e); color: white; font-size: 11px; }
+.camera-picture[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.camera-tiles .camera-upload { border: 1px dashed var(--faint); color: var(--dim); background: transparent; }
+.camera-upload span { font-size: 22px; line-height: 1; }
+.split[data-kind=cam] .popover { max-height: 65dvh; overflow-y: auto; }
+.split[data-kind=cam] .popover .item { white-space: normal; overflow-wrap: anywhere; max-width: 300px; }
+@media (max-width: 740px) {
+  .camera-preview { padding: 14px; }
+  .with-effects .camera-layout { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .camera-view video { max-height: 32dvh; }
+  .camera-actions { position: sticky; bottom: -14px; background: var(--panel); padding-block: 10px; }
+  .table.phone .split[data-kind=cam] .popover { position: fixed; bottom: 60px; left: 8px; max-width: calc(100vw - 16px); }
+}
 .report-dialog h1 { margin: 0; }
 .report-dialog .stack { color: var(--text); }
 .report-dialog textarea { width: 100%; resize: vertical; min-height: 140px; font: inherit; line-height: 1.45; background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; }

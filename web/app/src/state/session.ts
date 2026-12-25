@@ -795,6 +795,17 @@ export class Session {
   readonly sync?: Replicas;
   private openedFiles = false;
   filesRevision = 0;
+  // Refresh open Files without raising the incoming-copy badge.
+  localPictureRevision = 0;
+  get localFileScope() { return JSON.stringify([this.opts.room, this.opts.id]); }
+  async saveLocalPicture(name: string, blob: Blob) {
+    if (kindOf(name) !== 'picture') throw new FileProblem('picture');
+    const entry = await this.workspace.saveCopy(name, blob);
+    this.filesMadeHere.add(entry.name);
+    this.localPictureRevision++;
+    this.emit();
+    return entry;
+  }
   waitingForStorage = false;
   lastCopy = '';
   private directory: SeatsMsg['seats'] = [];

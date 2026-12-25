@@ -372,6 +372,51 @@ try {
   assert.equal(await page.$('[data-act=show-menu], [data-act=music-menu], [data-act=end], .timer'), null);
   await wait('[data-act=chat-toggle]');
   await wait('[data-act=files-toggle]');
+  // Exercise the toolbar path and the actual GM workspace, without a model or a camera prompt.
+  const effects = async () => {
+    await page.click('[data-kind=cam] .split-arrow');
+    await act('camera-effects');
+    await wait('.camera-preview video:not([hidden])');
+  };
+  const upload = async () => {
+    await page.click('[data-effect=green]');
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.getContext('2d').fillRect(0,0,64,64);
+      const file = new File([await new Promise(r => canvas.toBlob(r))], 'Camera test.png', {type:'image/png'});
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      document.querySelector('.camera-preview').dispatchEvent(new DragEvent('drop', {bubbles:true, dataTransfer:transfer}));
+    });
+    await page.waitForFunction(() => document.querySelector('.camera-preview').innerText.includes('Apply saves'));
+    await wait('[data-act=apply-camera-background]:enabled');
+  };
+  const dismiss = async () => {
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.camera-preview', {hidden:true});
+  };
+  await effects();
+  await upload();
+  await dismiss();
+  await effects();
+  await act('camera-files');
+  await page.waitForFunction(() => document.querySelector('.camera-preview').innerText.includes('No matching pictures'));
+  await act('camera-files');
+  await upload();
+  await page.locator('[data-act=apply-camera-background]:enabled').click();
+  await wait('.camera-picture[aria-label="Camera test.png"]:enabled');
+  await dismiss();
+  await effects();
+  await act('camera-files');
+  await page.locator('.camera-picture[aria-label="Camera test.png"]:enabled').click();
+  await page.locator('[data-act=apply-camera-background]:enabled').click();
+  await page.waitForFunction(() => document.querySelector('.camera-preview [role=status]').innerText.includes('Background applied'));
+  await dismiss();
+  await act('files-toggle');
+  await wait('[data-file="Camera test.png"]');
+  assert.equal((await page.$$('[data-file][data-kind=picture]')).length, 1);
+  await act('files-toggle');
+  console.log('Cancel discards a background, Apply saves it once and My files reuses it.');
   assert.equal(await page.$('[data-act=recordings]'), null);
   console.log('Browser recording is off by default. OBS and game log controls remain available.');
   features.browserRecording = true;
