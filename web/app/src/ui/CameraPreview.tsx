@@ -5,13 +5,14 @@ import { explainMediaError, openTrack } from '../rtc/media';
 interface Props {
   track?: MediaStreamTrack;
   deviceId?: string;
+  callCameraOn?: boolean;
   background?: CameraBackground;
   onApply?: (setting: CameraBackground) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** The preview owns a private clone, even when the call camera is muted. */
-export function CameraPreview({ track, deviceId, background = BACKGROUND_OFF, onApply, onClose }: Props) {
+export function CameraPreview({ track, deviceId, callCameraOn, background = BACKGROUND_OFF, onApply, onClose }: Props) {
   const box = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [size, setSize] = useState('');
@@ -102,6 +103,8 @@ export function CameraPreview({ track, deviceId, background = BACKGROUND_OFF, on
   };
 
   const problem = cameraProblem || effectProblem;
+  const visibility = callCameraOn === undefined ? 'Only you see this preview.'
+    : `Camera is ${callCameraOn ? 'on' : 'off'} at the table. Only you see this preview.`;
   return <dialog ref={box} className="board-files camera-preview" aria-label="Camera preview"
     onClose={onClose} onKeyDown={e => e.stopPropagation()}>
     <div className="stack">
@@ -110,9 +113,12 @@ export function CameraPreview({ track, deviceId, background = BACKGROUND_OFF, on
         const { videoWidth, videoHeight } = e.currentTarget;
         if (videoWidth) setSize(`${videoWidth} × ${videoHeight}`);
       }} />
-      {problem ? <div role="alert">{problem}</div> :
-        <div role="status">{applied ? 'Background applied.' : size ? `${size} · Only you see this preview.`
-          : !source ? 'Opening camera…' : mode === 'image' && !image ? 'Choose a background image.' : 'Preparing preview…'}</div>}
+      {problem && <div role="alert">{problem}</div>}
+      <div role="status">
+        {!problem && (applied ? 'Background applied. ' : size ? `${size} · `
+          : !source ? 'Opening camera… ' : mode === 'image' && !image ? 'Choose a background image. ' : 'Preparing preview… ')}
+        {visibility}
+      </div>
       {onApply && <>
         <label className="set-row">
           <span className="set-label grow">Camera background</span>
@@ -130,6 +136,7 @@ export function CameraPreview({ track, deviceId, background = BACKGROUND_OFF, on
           {image && <span className="small">{image.name} <button type="button" className="set-step" disabled={applying}
             onClick={() => setImage(undefined)}>Remove image</button></span>}
         </label>}
+        <div className="faint small">Camera backgrounds reset to Off when you rejoin.</div>
         {applyProblem && <div role="alert">{applyProblem}</div>}
       </>}
       <div className="set-row">
