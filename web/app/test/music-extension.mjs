@@ -254,8 +254,9 @@ try {
 
 async function checkDesktop(gm, open, extension) {
   const expectTone = hz => gm.waitForFunction(f => window.tonePlaying(f), { polling: 120 }, hz);
-  const next = () => execFileSync('dbus-send', ['--session', '--print-reply', '--dest=org.mpris.MediaPlayer2.vlc',
-    '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player.Next']);
+  const player = action => execFileSync('dbus-send', ['--session', '--print-reply', '--dest=org.mpris.MediaPlayer2.vlc',
+    '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player.' + action]);
+  const next = () => player('Next');
   const share = async () => {
     await open();
     await popup.waitForSelector('form:not([hidden])');
@@ -294,6 +295,30 @@ async function checkDesktop(gm, open, extension) {
   await popup.close();
   await gm.waitForSelector('.music-caption');
   assert.match(await gm.$eval('.music-caption', el => el.textContent), /First.*Lab.*Test album/);
+  player('Stop');
+  await gm.waitForSelector('.music-caption', { hidden: true });
+  assert.ok(await gm.$('[data-music-bar]'));
+  await gm.waitForFunction(async () => {
+    async function read(dir) {
+      for await (const [name, handle] of dir) {
+        if (handle.kind === 'directory') {
+          if (await read(handle)) return true;
+        } else if (name.endsWith('.jsonl')) {
+          const text = await (await handle.getFile()).text();
+          for (const line of text.split('\n').filter(Boolean)) {
+            const event = JSON.parse(line);
+            if (event.type === 'music-track' && event.track === null && event.stopped === true && event.offsetMs >= 0) return true;
+          }
+        }
+      }
+      return false;
+    }
+    return read(await navigator.storage.getDirectory());
+  });
+  player('Play');
+  await expectTone(440);
+  await gm.waitForFunction(() => document.querySelector('.music-caption')?.textContent.includes('First'));
+  console.log('The table logged VLC’s track stop and played it again on the same stream.');
   next();
   await expectTone(554);
   await gm.waitForSelector('.music-art');
